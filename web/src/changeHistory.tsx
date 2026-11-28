@@ -30,7 +30,7 @@ const actions: Record<string, string> = {
 const labels: Record<string, string> = {
   paidBy: "payer", splits: "shares", createdAt: "date", chargedAmount: "charged amount",
   chargedCurrency: "charged currency", splitMode: "split method", bill: "receipt items",
-  kind: "Group type", phase: "Trip phase",
+  sources: "Original expenses", kind: "Group type", phase: "Trip phase",
 };
 
 function format(field: string, side: "before" | "after", event: Event, group: Group): string {
@@ -42,6 +42,7 @@ function format(field: string, side: "before" | "after", event: Event, group: Gr
     if (value === "friend") return "Friends tab";
   }
   if (value === null) return "None";
+  if (field === "sources" && Array.isArray(value)) return `${value.length} expenses`;
   const currency = (event.changes.currency?.[side] as string | undefined) ?? event.currency ?? group.currency;
   const name = (id: string) => memberName(group, id);
   if (typeof value === "number" && (field === "amount" || field === "chargedAmount")) {
@@ -87,7 +88,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
     let active = true;
     setError("");
     setPage(undefined);
-    if (!demo) request<Page>(endpoint).then(value => { if (active) setPage(value); })
+    request<Page>(endpoint).then(value => { if (active) setPage(value); })
       .catch((e: Error) => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [demo, endpoint, request, revision]);
@@ -125,9 +126,8 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
         {params.has("expense") && <button type="button" className="btn btn-sm" onClick={() => update("expense", "")}>Show all items</button>}
       </div>}
       {error && <p className="error-banner" role="alert">{error}</p>}
-      {demo ? <p className="muted">History is available in synced groups.</p>
-        : !page && !error ? <p className="muted" role="status">Loading changes…</p>
-        : page?.events.length === 0 ? <p className="muted">No changes recorded.</p> : null}
+      {!page && !error ? <p className="muted" role="status">Loading changes…</p>
+        : page?.events.length === 0 ? <p className="muted">{demo ? "Combinations you make in this sample workspace appear here." : "No changes recorded."}</p> : null}
       {page && <ol className="history-timeline">
         {page.events.map((event, index) => {
           const name = event.actorName ?? (event.actor ? "Group member" : event.action === "recurring" ? "Split" : "Unknown actor");

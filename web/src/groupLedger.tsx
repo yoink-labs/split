@@ -1,11 +1,12 @@
 import { expenseTripPhase } from "../../worker/src/tripPhases";
 import { phaseOptions } from "./tripFields";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CATEGORIES, categoryMeta } from "./categories";
 import { breakdown, entryPayers, isSpend, memberPath, moneyCompact, settlementEntry, sign, type Expense, type Group } from "./data";
 import { openItems, TransactionTable } from "./transactionTable";
 import { useHomeMoney } from "./homeMoney";
+import { canCombineExpense } from "../../worker/src/combinationMath";
 import { ExpenseCombinations } from "./expenseCombinations";
 import { useLedger } from "./context";
 import { Picker } from "./picker";
@@ -41,6 +42,14 @@ export function GroupLedger({
 }) {
   const { user } = useLedger();
   const canCombine = g.members.some((member) => member.userID === user && !member.removed);
+  const [selectedIDs, select] = useState<string[]>([]);
+  const [showFilters, setShowFilters] = useState(false);
+  const eligible = useMemo(() => {
+    const refunds = entries.filter(entry => entry.refundOf);
+    return new Set(entries.filter(entry => canCombineExpense(entry, refunds)).map(entry => entry.id));
+  }, [entries]);
+  const chosen = entries.filter(entry => selectedIDs.includes(entry.id) && eligible.has(entry.id))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
   const heading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
   const [phaseFilter, setPhaseFilter] = useState("");
@@ -74,6 +83,7 @@ export function GroupLedger({
   function clearFilters() {
     setSearch("");
     setPhaseFilter("");
+    setGroupByPhase(false);
     setPayer("");
     setPerson("");
     setStatus("all");
@@ -102,9 +112,11 @@ export function GroupLedger({
         }} />
       ) : (
         <>
-          {canCombine && <ExpenseCombinations key={g.id} group={g} entries={entries} onInspect={onInspect} />}
           <section className="card ledger-filters" aria-label="Transaction filters">
             <div className="ledger-filter-top">
+              <input type="search" name="search" aria-label="Search transactions" placeholder="Search transactions…" value={search} onChange={e => setSearch(e.target.value)} />
+              <button type="button" className="btn btn-sm" aria-expanded={showFilters} aria-controls="transaction-filters"
+                onClick={() => setShowFilters(!showFilters)}>Filters{[category, payer, person, phase, status !== "all", groupByPhase].filter(Boolean).length > 0 ? " · Active" : ""}</button>
               {memberID && (
                 <div className="ledger-scopes" role="group" aria-label="Filter by your involvement">
                   <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes} onClick={() => { setInvolved(false); setOwes(false); }}>Everyone</button>
@@ -112,9 +124,8 @@ export function GroupLedger({
                   <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => setOwes(!owes)}>I owe</button>
                 </div>
               )}
-              <input type="search" aria-label="Search transactions" placeholder="Search transactions…" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-            <div className="ledger-filter-fields">
+            <div id="transaction-filters" hidden={!showFilters}><div className="ledger-filter-fields">
               <Picker label="Filter by category" value={category} search
                 onChange={onSelectCategory}
                 options={[{ value: "", label: "All categories" },
@@ -138,17 +149,29 @@ export function GroupLedger({
             <div className="ledger-filter-foot">
               {isTrip && <label><input type="checkbox" checked={groupByPhase}
                 onChange={(event) => setGroupByPhase(event.target.checked)} /> Group by trip phase</label>}
+            </div></div>
+            {hasFilters && <div className="ledger-filter-foot">
               <p className="muted" role="status">{filtered.length} of {entries.length} transactions</p>
-              {hasFilters && <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>}
-            </div>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>
+            </div>}
             {owes && <p className="muted ledger-note">Shows expenses where your share exceeds what you paid, excluding expenses marked handled. Settle Up shows what you owe after payments.</p>}
-            {entries.some((e) => e.pending) && <p className="muted ledger-note">Pending entries count toward balances. Their cost may still change until someone confirms, adjusts or refunds them.</p>}
+            {status === "pending" && <p className="muted ledger-note">Pending amounts may change after confirmation or a refund.</p>}
           </section>
 
+          {canCombine && chosen.length > 0 && <ExpenseCombinations group={g} chosen={chosen} select={select} onInspect={onInspect} />}
           {sections.map(({ label, rows }) => <TransactionTable
             key={[label, search, category, payer, person, status, involved, owes, phase].join("|")}
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
+            selectRow={canCombine ? entry => {
+              const checked = selectedIDs.includes(entry.id);
+              const disabled = !eligible.has(entry.id) || (!!chosen.length && chosen[0].currency !== entry.currency) || (!checked && chosen.length >= 50);
+              return <label className="txn-check" title={disabled ? "Choose eligible expenses in one currency" : "Select to combine"}>
+                <input type="checkbox" aria-label={`Select ${entry.title}, ${moneyCompact(entry.amount, entry.currency)}`}
+                  disabled={disabled} checked={checked && !disabled}
+                  onChange={() => select(checked ? chosen.filter(e => e.id !== entry.id).map(e => e.id) : [...chosen.map(e => e.id), entry.id])} />
+              </label>;
+            } : undefined}
             inspectedID={inspectedID} onInspect={onInspect}
             empty={entries.length ? "No transactions match these filters." : "No transactions yet."}
             extra={memberID ? { header: "Your position", cell: (entry) => {

@@ -13,6 +13,7 @@ Agent design guidance (instructions for coding agents, not shipped in the app) i
 
 | Project and revision | Use in Split | License and copyright |
 | --- | --- | --- |
+| [Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/tree/434b7f91364665f2f733b310ec54809bf8f37937) | Unmodified interface review checklist with a local skill entry point for accessibility, responsive layouts and interaction design. | [MIT](docs/licenses/vercel-web-interface-guidelines.txt), copyright 2025 Vercel Labs |
 | [anthropics/skills `frontend-design`](https://github.com/anthropics/skills/tree/41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f/skills/frontend-design) | Web design direction for the 0.7 UI consistency pass. Copied unmodified to `.agents/skills/frontend-design/`. | [Apache License 2.0](docs/licenses/anthropic-frontend-design.txt), © Anthropic |
 | [twostraws/SwiftUI-Agent-Skill `swiftui-pro`](https://github.com/twostraws/SwiftUI-Agent-Skill/tree/f2920b63995263f57b3e198674e89a602efba6d2/swiftui-pro) | SwiftUI and Apple Human Interface Guidelines review rules (design tokens, 44 pt targets, `ContentUnavailableView`, toolbar labels). `SKILL.md` and `references/` copied unmodified to `.agents/skills/swiftui-pro/`. | [MIT](docs/licenses/swiftui-pro.txt), copyright 2026 Paul Hudson |
 

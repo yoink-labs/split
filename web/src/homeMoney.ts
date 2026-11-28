@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { allocate, balances, entryPayers, isSpend, moneyCompact, settlementEntry, sign, type Expense } from "./data";
 import { convert, fx, type FxCache, today, useFxVersion, useHomeCurrency, useRates } from "./fx";
 
@@ -85,11 +85,11 @@ export function entryIsEstimated(entry: Expense, home: string) {
 
 export function useHomeMoney() {
   const [home] = useHomeCurrency();
-  useFxVersion();
+  const version = useFxVersion();
 
   const format = (amount: number, approximate = false, signed = false) =>
     (approximate ? "≈ " : "") + (amount < 0 ? "−" : signed && amount > 0 ? "+" : "") + moneyCompact(Math.abs(amount), home);
-  const project = (entry: Expense) => projectHomeEntry(entry, home, fx);
+  const project = useCallback((entry: Expense) => projectHomeEntry(entry, home, fx), [home, version]);
   const entry = (expense: Expense, amount = expense.amount) => {
     if (amount === 0 || (expense.currency === home && expense.exchange?.statementAmount === undefined)) return format(amount);
     if (amount === expense.amount) {

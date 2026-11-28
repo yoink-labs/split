@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyze, autoGranularity, bucketKey, bucketRange, drillRows, percents } from "../../web/src/analytics";
+import { dailySeries } from "../../web/src/dailySeries";
 import { personalLedger } from "../../web/src/homeDashboardData";
 import { settlementEntry, type Expense, type Group } from "../../web/src/data";
 
@@ -123,4 +124,25 @@ describe("web analytics", () => {
     expect(drillRows(result, { kind: "person", memberID: "a" }).map((r) => r.entry.id).sort()).toEqual(["dinner", "hotel"]);
     expect(drillRows(result, null)).toHaveLength(4);
   });
+});
+
+
+it("adds individual nightly cents once per expense, day and original currency", () => {
+  const hotel = expense("hotel", "2026-01-28", 1001, [["a", 601], ["b", 400]], {
+    category: "Lodging", spread: { start: "2026-01-31", end: "2026-02-03" },
+    splits: [{ memberID: "a", amount: 601, nights: 3 }, { memberID: "b", amount: 400, nights: 2,
+      stay: { start: "2026-02-01", end: "2026-02-03" } }],
+  });
+  const records = [hotel, expense("refund", "2026-02-01", 25, [["b", 25]], { kind: "refund" }),
+    expense("cafe", "2026-02-01", 53, [["b", 53]], { currency: "EUR" }),
+    expense("payment", "2026-02-01", 100, [["a", 100]], { kind: "settlement" })];
+  const group = dailySeries(records, "", "", "");
+  const day = group.get("USD")!.get("2026-02-01")!;
+  expect(day.amount).toBe(375);
+  expect(day.items).toEqual([expect.objectContaining({ id: "hotel", amount: 400, category: "Lodging" }),
+    expect.objectContaining({ id: "refund", amount: -25 })]);
+  expect([...group.get("USD")!.values()].reduce((sum, item) => sum + item.amount, 0)).toBe(976);
+  expect(group.get("EUR")!.get("2026-02-01")!.amount).toBe(53);
+  const personal = dailySeries(records, "b", "2026-02-01", "2026-02-01");
+  expect([...personal.get("USD")!.values()].map(row => row.amount)).toEqual([175]);
 });

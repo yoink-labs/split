@@ -10,6 +10,9 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- CLI expense edit previews show night counts, stay dates and per-person amounts. Confirmations list changes, including the old and new payer.
+
+
 - Participants can dispute an expense on web, iOS, CLI, or MCP. Payers and recorders can review and resolve it, and the expense stays pending until then. Dispute actions appear in the thread, Activity and expense history.
 
 ### Added

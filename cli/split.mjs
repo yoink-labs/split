@@ -85,26 +85,36 @@ function amountText(cents, currency) {
 
 const phaseLabels = { pre: 'Pre-trip', during: 'During trip', post: 'Post-trip' };
 const kindLabels = { trip: 'Trip', home: 'Long-term / Home', friend: 'Friends tab' };
+function expensePortions(entry, portions, names = {}) {
+  return portions.map(p => `${p.name ?? names[p.memberID] ?? p.memberID} (${amountText(p.amount, entry.currency)})`).join(', ');
+}
+const expensePayers = entry => entry.payerNames ?? entry.payers ?? [{ memberID: entry.paidBy, amount: entry.amount }];
+const expenseSplitMode = entry => entry.splits.some(p => p.nights !== undefined || p.stay) ? 'nights' : entry.splitMode;
+const stayText = stay => `${stay.start} to ${stay.end} (check-out)`;
 function describeExpense(entry, names = {}, receipts = entry.receiptIDs?.join(', ') || 'none') {
   const money = (cents, currency = entry.currency) => amountText(cents, currency);
-  const portions = people => people.map(p => `${names[p.memberID] ?? p.memberID} (${money(p.amount)})`).join(', ');
+  const splits = entry.splitNames ?? entry.splits;
+  const portions = people => expensePortions(entry, people, names);
   const lines = [
     `  ${entry.title} — ${money(entry.amount)}`,
     `  Date: ${entry.createdAt.slice(0, 10)}`,
     `  Category: ${entry.category ?? 'General'}`,
-    `  Paid by: ${portions(entry.payers ?? [{ memberID: entry.paidBy, amount: entry.amount }])}`,
-    `  Split (${entry.splits.some(part => part.nights !== undefined) ? "nights" : entry.splitMode}): ${portions(entry.splits)}`,
+    `  Paid by: ${portions(expensePayers(entry))}`,
+    `  Split (${expenseSplitMode(entry)}): ${portions(splits)}`,
     `  Receipt photos: ${receipts}`,
     `  Recurrence: ${entry.recurrence ?? 'off'}`
   ];
   if (entry.phase) lines.push('  Trip phase: ' + (phaseLabels[entry.phase] ?? entry.phase));
-  if (entry.splits.some(part => part.nights !== undefined)) {
-    const count = entry.splits.reduce((sum, part) => sum + part.nights, 0);
-    const rate = entry.nightRate ?? Math.floor((entry.amount + Math.floor(count / 2)) / count);
-    lines.push(...entry.splits.map(part => `    ${names[part.memberID] ?? part.memberID}: ${part.nights} × ${money(rate)}/night → ${money(part.amount)}`));
-  }
-  for (const part of entry.splits.filter(part => part.stay)) {
-    lines.push('    ' + (names[part.memberID] ?? part.memberID) + ': ' + part.stay.start + ' to ' + part.stay.end + ' (check-out)');
+  if (expenseSplitMode(entry) === 'nights') {
+    const count = splits.reduce((sum, part) => sum + (part.nights ?? 0), 0);
+    const rate = entry.nightRate ?? (count ? Math.floor((entry.amount + Math.floor(count / 2)) / count) : undefined);
+    for (const part of splits) {
+      const nights = part.nights === undefined ? '' : `${part.nights} ${part.nights === 1 ? 'night' : 'nights'}`;
+      const dates = part.stay ? stayText(part.stay) : '';
+      const nightlyRate = nights && rate !== undefined ? `${money(rate)}/night` : '';
+      const details = [nights, dates, nightlyRate].filter(Boolean).join(' · ');
+      if (details) lines.push(`    ${part.name ?? names[part.memberID] ?? part.memberID}: ${details} → ${money(part.amount)}`);
+    }
   }
   if (entry.spread) lines.push(`  Spread: ${entry.spread.start} to ${entry.spread.end} (end excluded)`);
   if (entry.notes) lines.push(`  Notes: ${entry.notes}`);
@@ -138,6 +148,59 @@ function describeExpenseEdit(raw) {
   const updated = { receiptIDs: before.receiptIDs, recurrence: before.recurrence, ...after };
   return ['Expense edit preview', 'Before', ...describeExpense(before), 'After', ...describeExpense(updated),
     'To apply, rerun this command with --yes --revision ' + revision].join('\n');
+}
+function describeAppliedExpenseEdit(raw, expenseID) {
+  const { id, category, before, after } = clean(raw);
+  const heading = 'Updated expense ' + (id ?? clean(expenseID)) + '.';
+  if (!before || !after) return heading + (category ? ' Saved category is ' + category + '.' : '');
+
+  const members = new Map([before, after].flatMap(entry =>
+    [...expensePayers(entry), ...(entry.splitNames ?? entry.splits)].map(p => [p.memberID, p.name ?? p.memberID])));
+  const nameCounts = new Map();
+  for (const name of members.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  const memberName = id => {
+    const name = members.get(id) ?? id;
+    return nameCounts.get(name) > 1 ? `${name} [${id}]` : name;
+  };
+  const withNames = portions => portions.map(p => ({ ...p, name: memberName(p.memberID) }));
+
+  const fields = entry => {
+    const money = (cents, currency = entry.currency) => amountText(cents, currency);
+    const phase = phaseLabels[entry.phase] ?? entry.phase;
+    const payers = withNames(expensePayers(entry));
+    const splits = withNames(entry.splitNames ?? entry.splits);
+    const { exchange, bill } = entry;
+    const items = bill?.items.map(item => {
+      const claimants = item.memberIDs.map(id => item.shares?.[id] === undefined
+        ? memberName(id) : `${memberName(id)} (weight ${item.shares[id]})`);
+      return `${item.title} (${money(item.amount)} · ${claimants.join(', ') || 'unclaimed'})`;
+    });
+    return {
+      Title: entry.title,
+      Amount: money(entry.amount),
+      Date: entry.createdAt.slice(0, 10),
+      Category: entry.category ?? 'General',
+      'Paid by': expensePortions(entry, payers),
+      'Primary payer': payers.length > 1 ? memberName(entry.paidBy) : undefined,
+      'Split method': expenseSplitMode(entry),
+      'Split allocations': splits.map(p => [
+        expensePortions(entry, [p]), p.nights === undefined ? undefined : `${p.nights} nights`, p.stay && stayText(p.stay)
+      ].filter(Boolean).join(' · ')).join(', '),
+      'Trip phase': phase && `${phase}${entry.phaseOverride ? '' : ' (automatic)'}`,
+      Spread: entry.spread && `${entry.spread.start} to ${entry.spread.end} (end excluded)`,
+      Notes: entry.notes,
+      Status: entry.pending ? 'Pending' : 'Confirmed',
+      'Pending note': entry.pendingNote,
+      Exchange: exchange && `1 ${entry.currency} = ${exchange.rateE8 / 100_000_000} ${exchange.target} (${exchange.source}, ${exchange.date})`,
+      'Actually charged': exchange?.statementAmount === undefined ? undefined : money(exchange.statementAmount, exchange.target),
+      'Itemized receipt': bill && [bill.closed ? 'Closed' : 'Open', `tax ${money(bill.tax)}`, `tip ${money(bill.tip)}`, ...items].join(' · '),
+    };
+  };
+  const previous = fields(before);
+  const updated = fields(after);
+  const changes = Object.keys(updated).filter(label => previous[label] !== updated[label])
+    .map(label => `  ${label}: ${previous[label] ?? 'none'} → ${updated[label] ?? 'none'}`);
+  return [heading, ...changes].join('\n');
 }
 function describeBalance(raw) {
   return clean(raw).map(({ currency, member, net, lines }) => {
@@ -379,8 +442,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     }
     if (tool.name === 'expenses_edit' && !compact) {
       if (result.preview) return console.log(describeExpenseEdit(result));
-      const category = result.category ? ' Saved category is ' + clean(result.category) + '.' : '';
-      return console.log('Updated expense ' + clean(result.id ?? values.expense) + '.' + category);
+      return console.log(describeAppliedExpenseEdit(result, values.expense));
     }
     if (tool.name === 'groups_export' && out) {
       await writeFile(out, result.content);

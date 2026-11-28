@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { categoryMeta } from "./categories";
 import { dailySeries, filterDailyCategories, type CostDay } from "./dailySeries";
-import { moneyCompact, type Expense, type Group } from "./data";
+import { entryPayers, moneyCompact, type Expense, type Group } from "./data";
 import { useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
 import "./dailyCostView.css";
@@ -106,8 +106,8 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, hidden, onT
   </>;
 }
 
-export function DailyCostView({ g, entries, memberID, from = "", to = "", onInspect }: {
-  g: Group; entries: Expense[]; memberID?: string; from?: string; to?: string; onInspect: (id: string) => void;
+export function DailyCostView({ g, entries, memberID: scope, onMemberChange, from = "", to = "", onInspect }: {
+  g: Group; entries: Expense[]; memberID: string; onMemberChange: (id: string) => void; from?: string; to?: string; onInspect: (id: string) => void;
 }) {
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   function onToggle(category: string) {
@@ -118,13 +118,11 @@ export function DailyCostView({ g, entries, memberID, from = "", to = "", onInsp
       return next;
     });
   }
-  const [person, setPerson] = useState("");
   const [requestedMonth, setMonth] = useState("");
   const [rangeMonths, setRangeMonths] = useState(1);
   const [preferredCurrency, setCurrency] = useState("");
   const [converted, setConverted] = useState(false);
   const { home, project } = useHomeMoney();
-  const scope = memberID ?? person;
   const report = useMemo(() => {
     const relevant = entries.filter(entry => entry.kind !== "settlement" && (!scope || entry.splits.some(s => s.memberID === scope)));
     const priced = converted ? relevant.map(project) : relevant;
@@ -143,12 +141,12 @@ export function DailyCostView({ g, entries, memberID, from = "", to = "", onInsp
   const availableCodes = codesInPeriod.length ? codesInPeriod : codes;
   const currency = availableCodes.includes(preferredCurrency) ? preferredCurrency
     : availableCodes.includes(g.currency) ? g.currency : availableCodes[0] || (converted ? home : g.currency);
-  const people = g.members.filter(m => !m.removed || entries.some(e => e.splits.some(s => s.memberID === m.id)));
+  const people = g.members.filter(m => !m.removed || entries.some(e =>
+    e.splits.some(s => s.memberID === m.id) || entryPayers(e).some(payer => payer.memberID === m.id)));
   return <section className="card daily-card" aria-label="Daily costs">
     <header className="daily-head"><h3>Daily costs</h3>
-      {memberID === undefined && <Picker label="Daily costs for" value={person} onChange={setPerson} search={people.length > 8}
-        options={[{ value: "", label: "Whole group" }, ...people.map(m => ({ value: m.id, label: m.name }))]} />}
-      {memberID !== undefined && <span className="daily-scope">{g.members.find(member => member.id === memberID)?.name ?? "Whole group"}</span>}
+      <Picker label="Daily costs for" value={scope} onChange={onMemberChange} search={people.length > 8}
+        options={[{ value: "", label: "Whole group" }, ...people.map(m => ({ value: m.id, label: m.name }))]} />
     </header>
     <div className="daily-controls">
       <div className="daily-month">

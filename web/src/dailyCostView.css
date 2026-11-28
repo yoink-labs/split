@@ -48,7 +48,6 @@
 }
 .daily-period { width: 110px; }
 .daily-money-controls { margin-left: auto; }
-.daily-scope { color: var(--muted); font-size: 14px; }
 @media (max-width: 640px) { .daily-money-controls { margin-left: 0; } }
 .daily-day-picker { display: none; }
 @media (max-width: 640px), (pointer: coarse) {

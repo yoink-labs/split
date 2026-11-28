@@ -24,8 +24,8 @@
 .daily-zero { position: absolute; inset-inline: 0; border-bottom: 1px solid var(--ink-2); opacity: .5; }
 .daily-column { position: relative; flex: 1 1 0; min-width: 0; padding: 0; background: transparent; border: 0; cursor: pointer; }
 .daily-column:hover, .daily-column:focus-visible, .daily-column[data-active], .daily-column[aria-pressed="true"] { background: var(--primary-soft); }
-.daily-bar { position: absolute; left: 13%; right: 13%; background: var(--primary); border-radius: 3px 3px 0 0; }
-.daily-column.refund .daily-bar { background: var(--warn); border-radius: 0 0 3px 3px; }
+.daily-bar { position: absolute; left: 13%; right: 13%; }
+
 .daily-tick { position: absolute; bottom: -19px; left: 50%; transform: translateX(-50%); color: var(--muted); font: 11px var(--font-sans); }
 .daily-tooltip { position: absolute; top: 4px; z-index: 2; display: grid; gap: 4px; width: max-content; max-width: min(340px, 85%); padding: 10px 12px; background: var(--surface); color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-md); font-size: 12px; pointer-events: none; }
 .daily-tooltip strong, .daily-tooltip span { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
@@ -55,3 +55,7 @@
   .daily-day-picker { display: block; margin-top: 12px; }
   .daily-hint { display: none; }
 }
+
+.daily-card .daily-legend { gap: 4px 8px; margin: -4px 0 16px; }
+.daily-legend button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.daily-legend button[aria-pressed="false"] i { background: transparent !important; border: 1px solid var(--muted); }

@@ -1,4 +1,5 @@
 import { expenseTripPhase, tripPhaseLabels, tripPhases } from "../../worker/src/tripPhases";
+import { categoryStacks } from "./dailySeries";
 import { DailyCostView } from "./dailyCostView";
 import { useId, useRef, useState, type CSSProperties } from "react";
 import { analyze, drillRows, type Analytics, type Drill, type Granularity } from "./analytics";
@@ -299,14 +300,7 @@ export function TimeChart({ data, grain, onGrain, format, active, onSelect }: {
               <span>avg {format(mean)}</span>
             </div>}
             {data.buckets.map((b, index) => {
-              let positive = 0, negative = 0;
-              const segments = stackIDs.flatMap((id) => {
-                const amount = b.parts.get(id) ?? 0;
-                if (amount === 0) return [];
-                const top = amount > 0 ? (positive += amount) : negative;
-                if (amount < 0) negative += amount;
-                return [{ id, top: position(top), height: Math.abs(amount) / span * 100 }];
-              });
+              const { segments } = categoryStacks(b.parts, stackIDs);
               return (
                 <button type="button" key={b.key} className="tchart-col" aria-pressed={active === b.key}
                   disabled={!b.count}
@@ -316,9 +310,9 @@ export function TimeChart({ data, grain, onGrain, format, active, onSelect }: {
                   onFocus={(event) => showBucket(b.key, event.currentTarget)} onBlur={() => setHover(null)}
                   onClick={() => onSelect(b.key)}>
                   <span className="tchart-track">
-                    {segments.map(({ id, top, height }) => (
+                    {segments.map(({ id, top, amount }) => (
                       <span key={id} className="tchart-segment" data-dimmed={!!category && category !== id}
-                        style={{ top: `${top}%`, height: `${height}%`, background: categoryMeta(id).color }}
+                        style={{ top: `${position(top)}%`, height: `${Math.abs(amount) / span * 100}%`, background: categoryMeta(id).color }}
                         onMouseEnter={() => setHighlight(id)} onMouseLeave={() => setHighlight("")} />
                     ))}
                   </span>

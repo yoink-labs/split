@@ -14,7 +14,7 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Added
 
-- Explore daily costs by month or quarter on the web, for the whole group or one person. Select a day for its expenses, including nightly lodging shares.
+- Explore daily costs by month or quarter on the web, for the whole group or one person. Toggle categories in the stacked chart and select a day for its expenses, including nightly lodging shares.
 - Search and filter group transactions, then select rows to combine them. Find combination and restore events in expense History and group Activity.
 - Add receipt photos by dropping, pasting or choosing files, pair them from the unpaired queue, and manage item assignments in a responsive receipt workspace.
 

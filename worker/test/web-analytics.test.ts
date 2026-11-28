@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyze, autoGranularity, bucketKey, bucketRange, drillRows, percents } from "../../web/src/analytics";
-import { dailySeries } from "../../web/src/dailySeries";
+import { dailySeries, filterDailyCategories } from "../../web/src/dailySeries";
 import { personalLedger } from "../../web/src/homeDashboardData";
 import { settlementEntry, type Expense, type Group } from "../../web/src/data";
 
@@ -145,4 +145,22 @@ it("adds individual nightly cents once per expense, day and original currency", 
   expect(group.get("EUR")!.get("2026-02-01")!.amount).toBe(53);
   const personal = dailySeries(records, "b", "2026-02-01", "2026-02-01");
   expect([...personal.get("USD")!.values()].map(row => row.amount)).toEqual([175]);
+});
+
+it("stacks category cents on both sides of zero and filters totals and drill-down together", () => {
+  const source = [{ date: "2026-02-01", amount: 440, items: [
+    { id: "hotel", title: "Room", category: "Lodging", amount: 401 },
+    { id: "food", title: "Breakfast", category: "Food", amount: 60 },
+    { id: "meal", title: "Lunch", category: "Dining", amount: 4 },
+    { id: "refund", title: "Taxi refund", category: "Transport", amount: -25 },
+  ] }];
+  const all = filterDailyCategories(source, new Set());
+  expect(all.categories).toEqual(["Dining", "Lodging", "Transport"]);
+  expect(all.days[0]).toMatchObject({ amount: 440, positive: 465, negative: -25, segments: [
+    { id: "Dining", amount: 64, top: 64 }, { id: "Lodging", amount: 401, top: 465 }, { id: "Transport", amount: -25, top: 0 },
+  ] });
+  const filtered = filterDailyCategories(source, new Set(["Lodging", "Dining"]));
+  expect(filtered.categories).toEqual(all.categories);
+  expect(filtered.days[0]).toMatchObject({ amount: -25, positive: 0, negative: -25, items: [source[0].items[3]] });
+  expect(filterDailyCategories(source, new Set(all.categories)).days[0]).toMatchObject({ amount: 0, segments: [], items: [] });
 });

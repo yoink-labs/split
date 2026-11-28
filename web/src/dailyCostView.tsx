@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { categoryMeta } from "./categories";
-import { dailySeries, type CostDay } from "./dailySeries";
+import { dailySeries, filterDailyCategories, type CostDay } from "./dailySeries";
 import { moneyCompact, type Expense, type Group } from "./data";
 import { useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
@@ -15,9 +15,9 @@ function shiftMonth(month: string, delta: number) {
   return date.toISOString().slice(0, 7);
 }
 
-function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }: {
+function DailyPlot({ series, month, rangeMonths, currency, from, to, hidden, onToggle, onInspect }: {
   series?: Map<string, CostDay>; month: string; rangeMonths: number; currency: string; from: string; to: string;
-  onInspect: (id: string) => void;
+  hidden: ReadonlySet<string>; onToggle: (category: string) => void; onInspect: (id: string) => void;
 }) {
   const [hover, setHover] = useState("");
   const [selected, setSelected] = useState("");
@@ -26,14 +26,16 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }
   const next = asDate(month + "-01");
   const end = next.setUTCMonth(next.getUTCMonth() + 1);
   const count = (end - start) / 86400000;
-  const days = Array.from({ length: count }, (_, index) => {
-    const date = new Date(start + index * 86400000).toISOString().slice(0, 10);
-    return series?.get(date) ?? { date, amount: 0, items: [] };
-  }).filter(day => (!from || day.date >= from) && (!to || day.date <= to));
-  const values = days.map(day => day.amount);
+  const { days, categories } = useMemo(() => {
+    const source = Array.from({ length: count }, (_, index) => {
+      const date = new Date(start + index * 86400000).toISOString().slice(0, 10);
+      return series?.get(date) ?? { date, amount: 0, items: [] };
+    }).filter(day => (!from || day.date >= from) && (!to || day.date <= to));
+    return filterDailyCategories(source, hidden);
+  }, [count, start, series, from, to, hidden]);
   const multipleMonths = days[0]?.date.slice(0, 7) !== days.at(-1)?.date.slice(0, 7);
-  const high = Math.max(0, ...values);
-  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...days.map(day => day.positive));
+  const low = Math.min(0, ...days.map(day => day.negative));
   const span = high - low || 1;
   const zero = -low / span * 100;
   const inspected = days.find(day => day.date === selected);
@@ -42,9 +44,14 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }
   const fmt = (value: number) => moneyCompact(value, currency);
   return <>
     <div className="daily-summary">
-      <strong>{fmt(values.reduce((sum, value) => sum + value, 0))}</strong>
+      <strong>{fmt(days.reduce((sum, day) => sum + day.amount, 0))}</strong>
       <span>{currency} · {activeDays.length} {activeDays.length === 1 ? "day" : "days"} with activity</span>
     </div>
+    {categories.length > 0 && <ul className="analytics-legend tchart-legend daily-legend" aria-label="Filter daily costs by category">
+      {categories.map(id => <li key={id}><button type="button" aria-pressed={!hidden.has(id)} onClick={() => onToggle(id)}>
+        <i aria-hidden="true" style={{ background: categoryMeta(id).color }} />{categoryMeta(id).label}
+      </button></li>)}
+    </ul>}
     {activeDays.length > 0 ? <>
       <div className="daily-plot" onMouseLeave={() => setHover("")}>
         <div className="daily-axis" aria-hidden="true">
@@ -57,7 +64,7 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }
         <div className="daily-columns" role="group" aria-label="Daily amounts, use arrow keys to move between days">
           <div className="daily-zero" style={{ bottom: zero + "%" }} />
           {days.map((day, i) => <button type="button" key={day.date}
-            className={"daily-column" + (day.amount < 0 ? " refund" : "")}
+            className="daily-column"
             aria-label={dateLabel.format(asDate(day.date)) + ", " + fmt(day.amount)}
             tabIndex={day.date === (focusedDay || activeDays[0]?.date) ? 0 : -1}
             aria-pressed={selected === day.date} data-active={hover === day.date || undefined}
@@ -69,11 +76,9 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }
               if (sibling instanceof HTMLButtonElement) { event.preventDefault(); sibling.focus(); }
               if (event.key === "Escape") setHover("");
             }}>
-            <span className="daily-bar" style={{
-              ...(day.amount < 0 ? { top: (100 - zero) + "%" } : { bottom: zero + "%" }),
-              height: Math.abs(day.amount) / span * 100 + "%",
-              minHeight: day.items.length ? 3 : 0,
-            }} />
+            {day.segments.map(segment => <span key={segment.id} className="daily-bar" aria-hidden="true"
+              style={{ background: categoryMeta(segment.id).color, top: (high - segment.top) / span * 100 + "%",
+                height: Math.abs(segment.amount) / span * 100 + "%" }} />)}
             {(multipleMonths ? day.date.endsWith("-01") || i === 0 : i === 0 || i === days.length - 1 || (i % 5 === 0 && days.length - i > 2)) &&
               <span className="daily-tick" aria-hidden="true">{multipleMonths ? asDate(day.date).toLocaleDateString(undefined, { month: "short", timeZone: "UTC" }) : Number(day.date.slice(-2))}</span>}
           </button>)}
@@ -97,13 +102,22 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, onInspect }
         </button>)}
         {!inspected.items.length && <p>No expenses on this day.</p>}
       </section> : <p className="daily-hint">Select a day to see its expenses.</p>}
-    </> : <p className="daily-empty">No daily costs in this period and currency.</p>}
+    </> : <p className="daily-empty">{categories.length ? "Select a category to show its daily costs." : "No daily costs in this period and currency."}</p>}
   </>;
 }
 
 export function DailyCostView({ g, entries, memberID, from = "", to = "", onInspect }: {
   g: Group; entries: Expense[]; memberID?: string; from?: string; to?: string; onInspect: (id: string) => void;
 }) {
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  function onToggle(category: string) {
+    setHidden(previous => {
+      const next = new Set(previous);
+      if (next.has(category)) next.delete(category);
+      else next.add(category);
+      return next;
+    });
+  }
   const [person, setPerson] = useState("");
   const [requestedMonth, setMonth] = useState("");
   const [rangeMonths, setRangeMonths] = useState(1);
@@ -154,6 +168,6 @@ export function DailyCostView({ g, entries, memberID, from = "", to = "", onInsp
     {converted && <p className="daily-note">Converted to {home} using exchange rates or the recorded card charge.</p>}
     {report.missing > 0 && <p role="status">{report.missing} {report.missing === 1 ? "expense omitted" : "expenses omitted"} because a rate is unavailable.</p>}
     <DailyPlot key={[g.id, scope, month, rangeMonths, currency, converted, from, to].join("|")} series={report.dates.get(currency)}
-      {...{ month, rangeMonths, currency, from, to, onInspect }} />
+      {...{ month, rangeMonths, currency, from, to, hidden, onToggle, onInspect }} />
   </section>;
 }

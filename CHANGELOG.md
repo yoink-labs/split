@@ -60,6 +60,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Changed
 
+- Group Activity groups changes by day. Filter by person, change type or date, and open an expense directly from its history.
+
 - Home on web and iOS shows your balances by person and currency, your share of spending, and a filterable feed of your transactions across groups.
 
 - The totals at the top of web Analytics now show every figure in full at any width or zoom, moving to two columns on narrower screens.

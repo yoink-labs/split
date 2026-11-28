@@ -128,7 +128,8 @@ export function GroupAnalytics({ g, entries, onInspect, inspectedID }: {
         </div>
       </div>
 
-      <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={memberID} {...bounds} onInspect={onInspect} />
+      <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={member?.id ?? ""}
+        onMemberChange={resetDrill(setMemberID)} {...bounds} onInspect={onInspect} />
 
       {data.rows.length === 0 ? (
         <p className="card ledger-empty muted">

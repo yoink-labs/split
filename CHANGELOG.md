@@ -81,6 +81,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Fixed
 
+- The Daily costs chart has a working person picker on both Analytics and Overview. Overview also separates it from Who owes whom with the standard section gap.
+
 - Normalize whitespace in member and account names. The CLI and MCP now show who was linked, which member stayed, and how much expense history came with the link.
 
 - Personal PDF reports use a thin outline around transactions you’re involved in and lightly shade only your own rows.

@@ -582,6 +582,7 @@ export function GroupWorkspace() {
 }
 
 function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
+  const [dailyMemberID, setDailyMemberID] = useState("");
   const { data, user } = useLedger();
   const nav = useNavigate();
   const [query, setQuery] = useSearchParams();
@@ -888,6 +889,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               </button>
             </div>
           </section>
+          <DailyCostView g={g} entries={entries} memberID={dailyMemberID} onMemberChange={setDailyMemberID} onInspect={setInspectID} />
         </div>
       )}
 
@@ -895,7 +897,6 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         <GroupAnalytics g={g} entries={entries} inspectedID={inspected?.id} onInspect={setInspectID} />
       )}
 
-      {tab === "overview" && <DailyCostView key={g.id} g={g} entries={entries} onInspect={setInspectID} />}
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
           g={g} entries={entries} memberID={me?.id}

@@ -124,3 +124,25 @@ it('edits a member’s dates and uses an actual charged amount in converted dail
     {day: '2026-11-14', currency: 'USD', amount: 2167},
   ]}]);
 });
+
+it('returns the previous and saved payer when confirming a nights expense edit', async () => {
+  await handle(request('/v1/groups', group), env, owner);
+  const added = await operate('expenses_add', {
+    group: group.id, title: 'Rio Airbnb', amount: '100.01', currency: 'BRL', payer: ids[0], mode: 'nights',
+    participants: ids.slice(0, 2), values: ['1', '2'],
+    stays: [{member: ids[0], start: '2026-11-12', end: '2026-11-13'}],
+    spreadStart: '2026-11-12', spreadEnd: '2026-11-14',
+  }, env, owner, handle) as Entry;
+  const args = {group: group.id, expense: added.id, payer: ids[1]};
+  const preview = await operate('expenses_edit', args, env, owner, handle) as {revision: string};
+  const before = {paidBy: ids[0], payerNames: [{memberID: ids[0], name: 'alex', amount: 10001}]};
+  const after = {paidBy: ids[1], payerNames: [{memberID: ids[1], name: 'maya', amount: 10001}]};
+  const nightsDetails = {splitMode: 'nights', splits: [
+    {memberID: ids[0], amount: 3334, nights: 1, stay: {start: '2026-11-12', end: '2026-11-13'}},
+    {memberID: ids[1], amount: 6667, nights: 2},
+  ]};
+  expect(preview).toMatchObject({before: {...before, ...nightsDetails}, after: {...after, ...nightsDetails}});
+  expect(await operate('expenses_edit', {...args, yes: true, revision: preview.revision}, env, owner, handle))
+    .toMatchObject({applied: true, id: added.id, before: {...before, ...nightsDetails}, after: {...after, ...nightsDetails}});
+  expect(await operate('expenses_show', {group: group.id, expense: added.id}, env, owner, handle)).toMatchObject({...after, ...nightsDetails});
+});

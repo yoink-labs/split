@@ -299,7 +299,8 @@ describe('CLI and MCP', () => {
     expect(review.before.category).toBe('Gifts');
     expect(review.after.category).toBe('Shopping');
     expect(await run('expenses_edit',{...edit,revision:review.revision,yes:true})).toEqual({
-      applied:true, id:first.id, category:'Shopping'
+      applied:true, id:first.id, category:'Shopping', before: review.before,
+      after: expect.objectContaining({category:'Shopping'})
     });
     expect((await run('expenses_show',target)).category).toBe('Shopping');
     await expect(run('expenses_delete',{...target,revision:preview.revision,yes:true})).rejects.toThrow('fresh preview');

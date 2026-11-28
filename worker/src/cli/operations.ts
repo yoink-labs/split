@@ -563,16 +563,26 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const after = name === 'expenses_edit' ? makeExpense(resolving ? {...a,pending:false} : a, group, before) : null;
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([name,before,after,a.reason ?? null,...(a.disputeReply !== undefined ? [a.disputeReply] : [])])));
     const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+    // Keep the stored representation in the revision, and present nights and member names as in expenses_show.
+    const editDetails = (entry: Entry) => ({
+      ...entry, ...expenseDetails(entry), phaseOverride: entry.phase,
+      splitNames: entry.splits.map(p => ({...p, name: nameOf(p.memberID)})),
+    });
+    const edit = after && {
+      before: editDetails(before),
+      after: editDetails({ ...after, receiptIDs: before.receiptIDs }),
+    };
     if (!a.yes) {
+      if (!edit) return { preview: true, before, after: null, revision };
       // These fields are stored outside the editable entry payload.
-      const { receiptIDs, recurrence, editable, commentCount, likeCount, likedByMe } = before;
-      return { preview: true, before,
-        after: after && { ...after, phase: expenseTripPhase(group, after), receiptIDs, recurrence, editable, commentCount, likeCount, likedByMe }, revision };
+      const { recurrence, editable, commentCount, likeCount, likedByMe } = before;
+      return { preview: true, before: edit.before,
+        after: { ...edit.after, recurrence, editable, commentCount, likeCount, likedByMe }, revision };
     }
     if (a.revision !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
     const action = after ? 'edit' : 'delete';
     await ledger(`/v1/entries/${before.id}/${action}`, { original: { ...before, phase: before.phase ?? null }, entry: after && { ...after, phase: a.phase === 'auto' ? null : after.phase }, reason: a.reason, disputeReply: a.disputeReply });
-    return { applied: true, id: a.expense, category: after?.category, phase: after && expenseTripPhase(group,after) };
+    return { applied: true, id: a.expense, category: after?.category, phase: after && expenseTripPhase(group,after), ...edit };
   }
   const entries = snapshot.entries.filter(e => e.groupID === group.id);
   if (name === 'groups_export') {

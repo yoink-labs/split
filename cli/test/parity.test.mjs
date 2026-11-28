@@ -218,3 +218,41 @@ test('an older Worker without import plans gets a clear error and nothing is imp
   assert.equal(legacy.calls.length, 1);
   assert.equal(legacy.questions.length, 0);
 });
+
+test('expense edits preview nights and confirm payer and amount changes', async t => {
+  const alex = { memberID: 'member-alex', name: 'Alex' };
+  const maya = { memberID: 'member-maya', name: 'Maya' };
+  const before = {
+    id: 'expense-rio', title: 'Rio Airbnb', amount: 10001, currency: 'BRL', splitMode: 'shares',
+    createdAt: '2026-11-12T12:00:00Z', paidBy: alex.memberID, payerNames: [{ ...alex, amount: 10001 }],
+    splits: [
+      { memberID: alex.memberID, amount: 3334, nights: 1, stay: { start: '2026-11-12', end: '2026-11-13' } },
+      { memberID: maya.memberID, amount: 6667, nights: 2 },
+    ],
+  };
+  before.splitNames = before.splits.map((split, index) => ({ ...split, name: [alex, maya][index].name }));
+  const after = {
+    ...before, amount: 10002, paidBy: maya.memberID, payerNames: [{ ...maya, amount: 10002 }],
+    splits: [before.splits[0], { ...before.splits[1], amount: 6668 }],
+    splitNames: [before.splitNames[0], { ...before.splitNames[1], amount: 6668 }],
+  };
+  const revision = 'a'.repeat(64);
+  const applied = { applied: true, id: before.id, before, after };
+  const run = await session(t, ({ arguments: args }) => args.yes ? applied : { preview: true, before, after, revision });
+  const base = ['expenses', 'edit', '--group', 'group-rio', '--expense', before.id, '--payer', maya.memberID, '--amount', '100.02'];
+
+  const preview = await run(base);
+  assert.doesNotMatch(preview.out, /Split \(shares\)/);
+  for (const section of [preview.out.split('\nAfter\n')[0], preview.out.split('\nAfter\n')[1]]) {
+    assert.match(section, /Split \(nights\)/);
+    assert.match(section, /Alex: 1 night · 2026-11-12 to 2026-11-13 \(check-out\) · BRL 33\.34\/night → BRL 33\.34/);
+    assert.match(section, /Maya: 2 nights · BRL 33\.34\/night → BRL 66\.6[78]/);
+  }
+
+  const confirmed = await run([...base, '--yes', '--revision', revision]);
+  assert.equal(confirmed.calls.length, 1);
+  assert.match(confirmed.out, /Amount: BRL 100\.01 → BRL 100\.02\n  Paid by: Alex \(BRL 100\.01\) → Maya \(BRL 100\.02\)/);
+  assert.match(confirmed.out, /Split allocations:.*Maya \(BRL 66\.67\).* → .*Maya \(BRL 66\.68\)/);
+  assert.doesNotMatch(confirmed.out, /Title:|Category:|Split method:/);
+  assert.deepEqual(JSON.parse((await run([...base, '--yes', '--json'])).out), applied);
+});

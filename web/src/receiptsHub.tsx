@@ -1,5 +1,5 @@
 import { useHomeMoney } from "./homeMoney";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ClipboardEventHandler } from "react";
 import { Link } from "react-router-dom";
 import { useLedger } from "./context";
 import {
@@ -15,10 +15,24 @@ import {
   type InboxReceipt,
 } from "./data";
 import { Picker } from "./picker";
-import { Avatar } from "./ui";
+import { Avatar, CategoryIcon } from "./ui";
 
 const FRACTION_STEPS = [50, 100, 150, 200, 250, 300, 400];
 const formatShare = (w: number) => `${w / 100}x`;
+
+function ReceiptDialog({ title, onClose, onPaste, children }: {
+  title: string; onClose: () => void; onPaste?: ClipboardEventHandler<HTMLDialogElement>; children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+  }, []);
+  return <dialog className="receipt-dialog" ref={dialog} aria-label={title} onClose={onClose} onPaste={onPaste}>
+    <header><h3>{title}</h3><button type="button" className="btn btn-icon" aria-label="Close dialog" onClick={() => dialog.current?.close()}>×</button></header>
+    {children}
+  </dialog>;
+}
 
 /** Loads one receipt photo through the signed-in request helper and hands back an object URL. */
 function useReceiptImage(path: string | null) {
@@ -61,21 +75,25 @@ function ExpenseChoice({
   entries,
   value,
   onChange,
+  disabled,
+  placeholder = "Choose an expense…",
 }: {
   label: string;
   entries: Expense[];
   value: string;
   onChange: (id: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
 }) {
   const homeMoney = useHomeMoney();
   const options = [
-    { value: "", label: "Choose an expense…" },
+    { value: "", label: placeholder },
     ...entries.map((e) => ({
       value: e.id,
       label: `${e.title} · ${shortDate(e.createdAt)} · ${homeMoney.entry(e)}${receiptCount(e) ? ` · ${receiptCount(e)}/${MAX_RECEIPTS} photos` : ""}`,
     })),
   ];
-  return <Picker label={label} value={value} options={options} onChange={onChange} search={entries.length > 6} />;
+  return <Picker disabled={disabled} label={label} value={value} options={options} onChange={onChange} search={entries.length > 6} />;
 }
 
 function ReceiptViewer({
@@ -226,53 +244,27 @@ function InboxTile({
   onDelete: () => Promise<void>;
 }) {
   const image = useReceiptImage(`/v1/groups/${g.id}/receipts/${receipt.id}`);
-  const [pairing, setPairing] = useState(false);
-  const [target, setTarget] = useState("");
   const [zoomed, setZoomed] = useState(false);
   return (
-    <li className={"inbox-tile" + (pairing ? " pairing" : "")}>
+    <li className="inbox-tile">
       <div className="inbox-tile-row">
-        <button type="button" className="inbox-thumb" aria-label="View receipt photo" onClick={() => setZoomed(!zoomed)} disabled={!image.url}>
-          {image.url ? <img src={image.url} alt="" onError={image.fail} /> : <span className="muted">{image.failed ? "No preview" : "Loading…"}</span>}
+        <button type="button" className="inbox-thumb" aria-label="View receipt photo" onClick={() => setZoomed(true)} disabled={!image.url}>
+          {image.url ? <img src={image.url} alt="" width="74" height="86" onError={image.fail} /> : <span>{image.failed ? "No preview" : "Loading…"}</span>}
         </button>
         <div className="inbox-tile-body">
-          <div className="inbox-meta">
-            <strong>{receipt.note?.trim() || "Receipt photo"}</strong>
-            <span className="muted">{memberName(g, receipt.uploadedBy)} · {shortDate(receipt.createdAt)}</span>
+          <div className="inbox-meta"><strong>{receipt.note?.trim() || "Receipt photo"}</strong>
+            <span className="muted">{memberName(g, receipt.uploadedBy)} · {shortDate(receipt.createdAt)}</span></div>
+          <div className="receipt-move-actions">
+            {entries.length ? <ExpenseChoice label="Pair with expense" entries={entries} value="" disabled={busy}
+              placeholder={busy ? "Pairing…" : "Pair with expense…"} onChange={id => { if (id) void onPair(id).catch(() => {}); }} />
+              : <span>No expenses available to pair</span>}
+            {mine && <button type="button" className="btn btn-xs btn-ghost" disabled={busy} onClick={() => void onDelete()}>Delete</button>}
           </div>
-          {!pairing && (
-            <div className="receipt-move-actions">
-              <button type="button" className="btn btn-xs btn-primary" disabled={busy || !entries.length} onClick={() => setPairing(true)}>
-                Pair with expense
-              </button>
-              {mine && (
-                <button type="button" className="btn btn-xs btn-ghost" disabled={busy} onClick={() => void onDelete()}>
-                  Delete
-                </button>
-              )}
-            </div>
-          )}
         </div>
       </div>
-      {pairing && (
-        <div className="inbox-pair">
-          <ExpenseChoice label="Pair receipt with" entries={entries} value={target} onChange={setTarget} />
-          <div className="receipt-move-actions">
-            <button type="button" className="btn btn-xs btn-primary" disabled={busy || !target}
-              onClick={() => void onPair(target).then(() => setPairing(false), () => {})}>
-              {busy ? "Pairing…" : "Pair"}
-            </button>
-            <button type="button" className="btn btn-xs btn-ghost" disabled={busy} onClick={() => setPairing(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-      {zoomed && image.url && (
-        <div className="inbox-zoom" role="dialog" aria-label="Receipt photo" onClick={() => setZoomed(false)}>
-          <img src={image.url} alt="Receipt" />
-        </div>
-      )}
+      {zoomed && image.url && <ReceiptDialog title={receipt.note || "Receipt photo"} onClose={() => setZoomed(false)}>
+        <img className="receipt-full-photo" src={image.url} alt="Unpaired receipt" />
+      </ReceiptDialog>}
     </li>
   );
 }
@@ -299,26 +291,41 @@ function ReceiptsInbox({
   const [uploading, setUploading] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [notice, setNotice] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const uploadPending = useRef(false);
   const targets = receiptTargets(entries);
 
   async function upload(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || uploadPending.current) return;
+    uploadPending.current = true;
+    setNotice("");
     setUploading(true);
     setError("");
+    let added = 0;
     try {
       for (const file of files.slice(0, MAX_RECEIPTS)) {
         const { id, data } = await receiptPhoto(file);
         await request(`/v1/groups/${g.id}/receipts`, { id, data, ...(note.trim() ? { note: note.trim().slice(0, 200) } : {}) });
+        added++;
       }
       setNote("");
+      setAdding(false);
+      setExpanded(true);
+      const count = Math.min(files.length, MAX_RECEIPTS);
+      setNotice(count === 1 ? "Photo added. Choose an expense to pair it." : `${count} photos added. Choose their expenses below.`);
       if (files.length > MAX_RECEIPTS) setError(`Uploaded the first ${MAX_RECEIPTS} photos.`);
     } catch (error) {
-      setError(errorText(error, "Could not upload the receipt."));
+      const reason = errorText(error, "Try choosing the photo again.");
+      setError(`${added ? `${added} already uploaded. ` : ""}${files[added].name || "Receipt photo"}: ${reason}`);
+      if (added) setExpanded(true);
     } finally {
       if (input.current) input.current.value = "";
-      setUploading(false);
       await reload();
+      uploadPending.current = false;
+      setUploading(false);
     }
   }
 
@@ -328,6 +335,7 @@ function ReceiptsInbox({
     try {
       await save(`/v1/groups/${g.id}/receipts/${receipt.id}/pair`, { entryID });
       await reload();
+      setNotice("Photo paired with the expense.");
       onPaired(entryID);
     } catch (error) {
       setError(errorText(error, "Could not pair the receipt."));
@@ -351,40 +359,47 @@ function ReceiptsInbox({
     }
   }
 
-  return (
-    <section className="card receipts-inbox" aria-labelledby="receipts-inbox-title">
-      <div className="card-head">
-        <div>
-          <h3 id="receipts-inbox-title" style={{ fontSize: 15 }}>
-            Receipts inbox {receipts.length > 0 && <span className="tag">{receipts.length}</span>}
-          </h3>
-          <p className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-            Upload a receipt now and pair it with an expense later. Each expense holds up to {MAX_RECEIPTS} photos.
-          </p>
-        </div>
-        <div className="inbox-upload">
-          <input type="text" value={note} maxLength={200} placeholder="Note (optional)" aria-label="Receipt note"
-            onChange={(event) => setNote(event.target.value)} disabled={uploading} />
-          <label className={"btn btn-sm" + (uploading ? " disabled" : "")}>
-            <input ref={input} type="file" accept="image/*" multiple hidden disabled={uploading}
-              onChange={(event) => void upload(Array.from(event.currentTarget.files ?? []))} />
-            {uploading ? "Uploading…" : "Upload receipt"}
-          </label>
-        </div>
+  return <section aria-label="Receipt photos" className="receipt-tools">
+    <header className="receipt-tools-head">
+      <h2>Receipts</h2>
+      <div className="receipt-tools-actions">
+        <button type="button" className="btn" aria-expanded={expanded} disabled={loading} onClick={() => setExpanded(!expanded)}>
+          {loading ? "Loading…" : `Unpaired (${receipts.length})`}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={uploading} onClick={() => { setError(""); setAdding(true); }}>
+          {uploading ? "Uploading…" : "+ Add photos"}
+        </button>
       </div>
-      {error && <p className="error-banner" role="alert">{error}</p>}
-      {receipts.length ? (
-        <ul className="inbox-grid">
-          {receipts.map((r) => (
-            <InboxTile key={r.id} g={g} receipt={r} entries={targets} mine={r.uploadedBy === me?.id}
-              busy={busyID === r.id} onPair={(entryID) => pair(r, entryID)} onDelete={() => remove(r)} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted inbox-empty">{loading ? "Loading the inbox…" : "No unpaired receipts. Uploaded photos wait here until someone pairs them."}</p>
-      )}
-    </section>
-  );
+    </header>
+    <div role="status" className="receipt-notice">{notice}</div>
+    {error && !adding && <p className="error-banner" role="alert">{error}</p>}
+    {expanded && (receipts.length ? <ul className="inbox-grid">
+      {receipts.map(r => <InboxTile key={r.id} g={g} receipt={r} entries={targets} mine={r.uploadedBy === me?.id}
+        busy={Boolean(busyID)} onPair={entryID => pair(r, entryID)} onDelete={() => remove(r)} />)}
+    </ul> : <p className="inbox-empty muted">No photos waiting to be paired.</p>)}
+    {adding && <ReceiptDialog title="Add receipt photos" onClose={() => setAdding(false)} onPaste={event => {
+      const files = Array.from(event.clipboardData.files);
+      if (files.length) { event.preventDefault(); void upload(files); }
+    }}>
+      <div className="receipt-upload-form" onDragOver={event => event.preventDefault()}
+        onDrop={event => { event.preventDefault(); void upload(Array.from(event.dataTransfer.files)); }}>
+        <label className="field">Note (optional)
+          <input type="text" name="receipt-note" value={note} maxLength={200} placeholder="Dinner at…"
+            onChange={event => setNote(event.target.value)} disabled={uploading} autoComplete="off" />
+        </label>
+        <div className="receipt-drop" tabIndex={0}>
+          <strong>Drop or paste photos here</strong><span className="muted">Up to {MAX_RECEIPTS} images at a time</span>
+          <input ref={input} type="file" accept="image/*" multiple hidden disabled={uploading}
+            onChange={event => void upload(Array.from(event.currentTarget.files ?? []))} />
+          <button type="button" className="btn btn-primary" disabled={uploading} onClick={() => input.current?.click()}>
+            {uploading ? "Uploading…" : "Choose photos"}
+          </button>
+        </div>
+        {error && <p className="error-banner" role="alert">{error}</p>}
+      </div>
+    </ReceiptDialog>}
+  </section>;
+
 }
 
 export function ReceiptsHub({
@@ -420,6 +435,8 @@ export function ReceiptsHub({
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [viewingPhoto, setViewingPhoto] = useState(false);
+  const [adjustingShares, setAdjustingShares] = useState(false);
   const [editingPeople, setEditingPeople] = useState(false);
   const [peopleChanges, setPeopleChanges] = useState<Record<string, string>>({});
   const [closingOpen, setClosingOpen] = useState(false);
@@ -444,9 +461,9 @@ export function ReceiptsHub({
       <div className="form-stack" style={{ gap: 16 }}>
       {inboxPanel}
       <div className="card card-pad" style={{ textAlign: "center", padding: "48px 24px" }}>
-        <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>No receipts in this group yet</h3>
+        <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>No paired receipts yet</h3>
         <p className="muted" style={{ maxWidth: 440, margin: "0 auto 16px" }}>
-          Add an itemized receipt or attach a receipt photo to an expense—or send a receipt photo to your local LLM via Split MCP.
+          Pair a photo with an expense or add an itemized receipt to assign individual items.
         </p>
         <Link className="btn btn-primary" to={`/g/${g.id}/new?receipt=1`}>
           + Add itemized receipt
@@ -543,6 +560,8 @@ export function ReceiptsHub({
   }
 
   function selectReceipt(id: string) {
+    setAdjustingShares(false);
+    setViewingPhoto(false);
     setEditingPeople(false);
     setSelectedID(id);
     setClosingOpen(false);
@@ -553,6 +572,9 @@ export function ReceiptsHub({
   return (
     <div className="receipts-page">
       {inboxPanel}
+      <div className="receipt-mobile-choice"><Picker label="Select receipt" value={selected?.id ?? ""}
+        options={sections.flatMap(section => section.entries.map(entry => ({ value: entry.id, label: entry.title + " · " + section.status(entry) })))}
+        disabled={Boolean(busyKey)} onChange={selectReceipt} /></div>
       <div className="receipts-hub">
         {/* Left Pane: Receipts List */}
         <div className="card receipts-list-pane">
@@ -573,7 +595,7 @@ export function ReceiptsHub({
                       <span className="num">{homeMoney.entry(e)}</span>
                     </span>
                     <span className="receipt-list-sub muted">{section.status(e)} · {shortDate(e.createdAt)}</span>
-                    <span className="receipt-list-people">{e.splits.map((split) => memberName(g, split.memberID)).join(", ")}</span>
+
                   </button>
                 ))}
               </section>
@@ -584,31 +606,22 @@ export function ReceiptsHub({
 
         {selected && (
           <div className="card receipts-detail-pane">
-            <div className="card-head">
-              <div style={{ minWidth: 0 }}>
-                <h3 style={{ fontSize: 15 }}>{selected.title}</h3>
-                <p className="muted card-sub">
-                  Paid by {memberName(g, selected.paidBy)} · {shortDate(selected.createdAt)} · Total{" "}
-                  <b className="num">{homeMoney.entry(selected, selected.amount)}</b>
-                </p>
-              </div>
-              {bill?.closed ? (
-                <span className="tag tag-pos">Closed</span>
-              ) : bill ? (
-                <span className="tag tag-warn">Open</span>
-              ) : (
-                <span className="tag">Standard split</span>
-              )}
+            <div className="receipt-detail-head">
+              <CategoryIcon category={selected.category} />
+              <div><h3>{selected.title}</h3><p className="muted">{shortDate(selected.createdAt)} · Paid by {memberName(g, selected.paidBy)}</p></div>
+              <strong className="receipt-amount">{homeMoney.entry(selected)}</strong>
             </div>
-
-            {canClaim && (bill || (!selected.combinedCount && (demo || selected.editable))) && (
-              <div className="receipt-management-actions">
+            <div className="receipt-management-actions">
+              {receiptCount(selected) > 0 && <button type="button" className="btn btn-sm" onClick={() => setViewingPhoto(true)}>View photo{receiptCount(selected) > 1 ? `s (${receiptCount(selected)})` : ""}</button>}
+              {canClaim && (bill || (!selected.combinedCount && (demo || selected.editable))) && <>
                 {bill?.closed && <button type="button" className="btn btn-sm" disabled={Boolean(busyKey)}
                   onClick={() => void manageReceipt(selected.id, "reopen", {})}>Reopen receipt</button>}
                 <button type="button" className="btn btn-sm" disabled={Boolean(busyKey)} aria-expanded={editingPeople}
                   onClick={() => { setEditingPeople(!editingPeople); setPeopleChanges({}); }}>Edit people</button>
-              </div>
-            )}
+                {bill && <button type="button" className="btn btn-sm" aria-pressed={adjustingShares} onClick={() => setAdjustingShares(!adjustingShares)}>Adjust shares</button>}
+              </>}
+              <span className="receipt-state">{bill?.closed ? "Closed" : bill ? `${gross.length - unclaimedItems.length} of ${gross.length} items assigned` : "Paired photo"}</span>
+            </div>
             {editingPeople && (
               <form className="receipts-close-bar receipt-edit-people" onSubmit={(event) => {
                 event.preventDefault();
@@ -775,7 +788,7 @@ export function ReceiptsHub({
                                     </span>
                                   )}
                                 </button>
-                                {claimed && canClaim && !item.roundingSeats && (
+                                {claimed && canClaim && adjustingShares && !item.roundingSeats && (
                                   <span className="qty-stepper" title="Adjust fractional share">
                                     <button
                                       type="button"
@@ -837,9 +850,9 @@ export function ReceiptsHub({
             )}
           </div>
         )}
-        {selected && (
-          <ReceiptViewer key={selected.id} entry={selected} entries={entries} onMoved={() => void reloadInbox()} />
-        )}
+        {selected && viewingPhoto && <ReceiptDialog title={selected.title} onClose={() => setViewingPhoto(false)}>
+          <ReceiptViewer key={selected.id} entry={selected} entries={entries} onMoved={() => { setViewingPhoto(false); void reloadInbox(); }} />
+        </ReceiptDialog>}
       </div>
     </div>
   );

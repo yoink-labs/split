@@ -1,5 +1,6 @@
 import { expenseTripPhase, tripPhaseLabels, tripPhases } from "../../worker/src/tripPhases";
-import { dailyCosts } from "../../worker/src/ledger";
+import { categoryStacks } from "./dailySeries";
+import { DailyCostView } from "./dailyCostView";
 import { useId, useRef, useState, type CSSProperties } from "react";
 import { analyze, drillRows, type Analytics, type Drill, type Granularity } from "./analytics";
 import { categoryMeta } from "./categories";
@@ -48,46 +49,6 @@ function rangeBounds(range: Range, g: Group, custom: { from: string; to: string 
     case "custom": return custom.from && custom.to && custom.from > custom.to ? { from: custom.to, to: custom.from } : custom;
     default: return { from: "", to: "" };
   }
-}
-
-export function DailyCostView({ g, entries, memberID, from = "", to = "" }: {
-  g: Group; entries: Expense[]; memberID?: string; from?: string; to?: string;
-}) {
-  const [selected, setSelected] = useState("");
-  const [useHome, setUseHome] = useState(false);
-  const home = useHomeMoney();
-  const people = g.members.filter(m => !m.removed || entries.some(e => e.splits.some(s => s.memberID === m.id)));
-  const person = people.find(m => m.id === (memberID || selected)) ?? people[0];
-  const relevant = person ? entries.filter(e => e.kind !== "settlement" && e.splits.some(s => s.memberID === person.id)) : [];
-  const projected = useHome ? relevant.map(home.project) : relevant;
-  const missing = projected.filter(entry => !entry).length;
-  const days = person ? dailyCosts(projected.filter((entry): entry is Expense => entry !== null), person.id).filter(day =>
-    (!from || day.day >= from) && (!to || day.day <= to)) : [];
-  return (
-    <section className="card card-pad" aria-label="Daily costs">
-      <h3>Daily costs</h3>
-      {!memberID && people.length > 0 && <Picker label="Daily costs for" value={person?.id ?? ""} onChange={setSelected}
-        options={people.map(m => ({ value: m.id, label: m.name }))} />}
-      <label className="check">
-        <input type="checkbox" checked={useHome} onChange={event => setUseHome(event.target.checked)} />
-        Show home currency ({home.home})
-      </label>
-      {useHome && <p className="muted">Totals in {home.home}. Foreign costs use exchange rates or the recorded card charge.</p>}
-      {missing > 0 && <p role="status">{missing} expenses omitted because a rate is unavailable.</p>}
-      <div className="panel" style={{ maxHeight: "28rem", overflowY: "auto" }}>
-        {days.map(day => (
-          <div className="row" key={day.day + day.currency}>
-            <div>
-              <strong>{bucketLabel(day.day, "day", true)}</strong>
-              <div className="muted">{day.items.map(item => item.title + " " + moneyCompact(item.amount, day.currency)).join(" + ")}</div>
-            </div>
-            <b className="num">{moneyCompact(day.amount, day.currency)}</b>
-          </div>
-        ))}
-        {!days.length && <p className="muted">No daily costs in this range.</p>}
-      </div>
-    </section>
-  );
 }
 
 export function GroupAnalytics({ g, entries, onInspect, inspectedID }: {
@@ -167,7 +128,7 @@ export function GroupAnalytics({ g, entries, onInspect, inspectedID }: {
         </div>
       </div>
 
-      <DailyCostView g={g} entries={entries} memberID={member?.id} {...bounds} />
+      <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={memberID} {...bounds} onInspect={onInspect} />
 
       {data.rows.length === 0 ? (
         <p className="card ledger-empty muted">
@@ -339,14 +300,7 @@ export function TimeChart({ data, grain, onGrain, format, active, onSelect }: {
               <span>avg {format(mean)}</span>
             </div>}
             {data.buckets.map((b, index) => {
-              let positive = 0, negative = 0;
-              const segments = stackIDs.flatMap((id) => {
-                const amount = b.parts.get(id) ?? 0;
-                if (amount === 0) return [];
-                const top = amount > 0 ? (positive += amount) : negative;
-                if (amount < 0) negative += amount;
-                return [{ id, top: position(top), height: Math.abs(amount) / span * 100 }];
-              });
+              const { segments } = categoryStacks(b.parts, stackIDs);
               return (
                 <button type="button" key={b.key} className="tchart-col" aria-pressed={active === b.key}
                   disabled={!b.count}
@@ -356,9 +310,9 @@ export function TimeChart({ data, grain, onGrain, format, active, onSelect }: {
                   onFocus={(event) => showBucket(b.key, event.currentTarget)} onBlur={() => setHover(null)}
                   onClick={() => onSelect(b.key)}>
                   <span className="tchart-track">
-                    {segments.map(({ id, top, height }) => (
+                    {segments.map(({ id, top, amount }) => (
                       <span key={id} className="tchart-segment" data-dimmed={!!category && category !== id}
-                        style={{ top: `${top}%`, height: `${height}%`, background: categoryMeta(id).color }}
+                        style={{ top: `${position(top)}%`, height: `${Math.abs(amount) / span * 100}%`, background: categoryMeta(id).color }}
                         onMouseEnter={() => setHighlight(id)} onMouseLeave={() => setHighlight("")} />
                     ))}
                   </span>

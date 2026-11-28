@@ -8,7 +8,8 @@ import { PendingPayments } from "./settlements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { analyze } from "./analytics";
-import { DailyCostView, GroupAnalytics } from "./analyticsView";
+import { DailyCostView } from "./dailyCostView";
+import { GroupAnalytics } from "./analyticsView";
 import { CategoryDonut } from "./categoryDonut";
 import { TransactionTable } from "./transactionTable";
 import { categoryMeta } from "./categories";
@@ -53,6 +54,10 @@ import "./groupWorkspace.css";
 
 const tabs = ["overview", "analytics", "ledger", "transactions", "receipts", "settle", "members", "activity", "settings"] as const;
 type Tab = typeof tabs[number];
+const tabNames: Record<Tab, string> = {
+  overview: "Overview", analytics: "Analytics", ledger: "Ledger", transactions: "Transactions",
+  receipts: "Receipts", settle: "Settle up", members: "Members", activity: "Activity", settings: "Settings",
+};
 
 function ExpenseDrawer({
   g,
@@ -590,6 +595,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
   const [inspectID, setInspectID] = useState<string | null>(null);
   const [crediting, setCrediting] = useState(false);
+  const groupActions = useRef<HTMLDetailsElement>(null);
   const recentTransactions = useRef<HTMLElement>(null);
   const receiptFocusID = query.get("receipt");
 
@@ -689,18 +695,17 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
           </div>
         </div>
         <div className="head-actions">
-          <button type="button" className="btn btn-sm" onClick={exportCSV}>
-            Export CSV
-          </button>
-          <Link className="btn btn-sm" to={`/g/${g.id}/summary`}>
-            Export PDF
-          </Link>
-          <button type="button" className="btn btn-sm" onClick={() => setCrediting(true)}>
-            + Credit
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => setTab("settle")}>
-            Settle up
-          </button>
+          <details ref={groupActions} className="group-actions"
+            onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+            onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
+            <summary className="btn btn-sm">Group actions</summary>
+            <div onClick={() => { if (groupActions.current) groupActions.current.open = false; }}>
+              <button type="button" onClick={() => setCrediting(true)}>Add credit</button>
+              <button type="button" onClick={() => setTab("settle")}>Settle up</button>
+              <button type="button" onClick={exportCSV}>Export CSV</button>
+              <Link to={`/g/${g.id}/summary`}>Export PDF</Link>
+            </div>
+          </details>
           <Link className="btn btn-sm btn-primary" to={`/g/${g.id}/new`}>
             + Add expense
           </Link>
@@ -709,41 +714,17 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
       {/* Workspace Tabs */}
       <div className="ws-tabs">
-        <div className="ws-tab-list" role="tablist">
-          <button className="ws-tab" role="tab" aria-selected={tab === "overview"} onClick={() => setTab("overview")}>
-            Overview
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "analytics"} onClick={() => setTab("analytics")}>
-            Analytics
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "ledger"} onClick={() => setTab("ledger")}>
-            Ledger
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "transactions"} onClick={() => setTab("transactions")}>
-            Transactions <span className="ws-tab-badge">{entries.length}</span>
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "receipts"} onClick={() => setTab("receipts")}>
-            Receipts
-            {openReceiptsCount > 0 && (
-              <span className="ws-tab-badge warn">{openReceiptsCount} open</span>
-            )}
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "settle"} onClick={() => setTab("settle")}>
-            Settle up
-            {suggestions.length > 0 && (
-              <span className="ws-tab-badge">{suggestions.length}</span>
-            )}
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "members"} onClick={() => setTab("members")}>
-            Members
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "activity"} onClick={() => setTab("activity")}>
-            Activity
-          </button>
-          <button className="ws-tab" role="tab" aria-selected={tab === "settings"} onClick={() => setTab("settings")}>
-            Settings
-          </button>
-        </div>
+        <nav className="ws-tab-list" aria-label="Group sections">
+          {tabs.map(id => <Link className="ws-tab" key={id} aria-current={tab === id ? "page" : undefined}
+            to={`/g/${g.id}?tab=${id}`}>
+            {tabNames[id]}
+            {id === "transactions" && <span className="ws-tab-badge">{entries.length}</span>}
+            {id === "receipts" && openReceiptsCount > 0 && <span className="ws-tab-badge warn">{openReceiptsCount} open</span>}
+            {id === "settle" && suggestions.length > 0 && <span className="ws-tab-badge">{suggestions.length}</span>}
+          </Link>)}
+        </nav>
+        <div className="group-section-picker"><Picker label="Group section" value={tab}
+          options={tabs.map(id => ({ value: id, label: tabNames[id] }))} onChange={id => setTab(id as Tab)} /></div>
       </div>
 
       {/* TAB 1: OVERVIEW & CHARTS */}
@@ -914,7 +895,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         <GroupAnalytics g={g} entries={entries} inspectedID={inspected?.id} onInspect={setInspectID} />
       )}
 
-      {tab === "overview" && <DailyCostView g={g} entries={entries} />}
+      {tab === "overview" && <DailyCostView key={g.id} g={g} entries={entries} onInspect={setInspectID} />}
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
           g={g} entries={entries} memberID={me?.id}

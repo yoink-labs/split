@@ -1,6 +1,6 @@
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startAppearance } from "./appearance";
 import { createRoot } from "react-dom/client";
 import {
@@ -28,10 +28,7 @@ import {
   type PaymentMethod,
 } from "./data";
 import { createDemoState, DEMO_USER } from "./demo";
-import { ExpenseForm } from "./expense";
 import { ConverterScreen } from "./fxui";
-import { GroupSummary } from "./groupSummary";
-import { GroupWorkspace } from "./groupWorkspace";
 import { canCombineExpense, combinationSuggestions, combinedEntry, type CombinationEvent } from "../../worker/src/combinationMath";
 import { adjustedEntry, confirmed } from "../../worker/src/refundMath";
 import { isAbort, mergeSnapshot, singleFlight } from "./refresh";
@@ -44,9 +41,25 @@ import {
 } from "./screens";
 import { AppShell } from "./shell";
 import { FriendsScreen, InvitationsScreen } from "./people";
-import { SplitwiseImport } from "./splitwise";
 import { importGroupID, type ImportRow } from "../../worker/src/splitwiseCsv";
 import "./style.css";
+
+const ExpenseForm = lazy(async () => ({ default: (await import("./expense")).ExpenseForm }));
+const GroupSummary = lazy(async () => ({ default: (await import("./groupSummary")).GroupSummary }));
+const GroupWorkspace = lazy(async () => ({ default: (await import("./groupWorkspace")).GroupWorkspace }));
+const SplitwiseImport = lazy(async () => ({ default: (await import("./splitwise")).SplitwiseImport }));
+
+class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <section className="card card-pad" role="alert">
+      <h2>Page unavailable</h2><p className="muted">Reload to try again.</p>
+      <button type="button" className="btn" onClick={() => location.reload()}>Reload page</button>
+    </section>;
+  }
+}
 
 function RoutesBody() {
   const loc = useLocation();
@@ -55,6 +68,8 @@ function RoutesBody() {
   }, [loc.pathname]);
   return (
     <AppShell>
+      <PageBoundary key={loc.pathname}>
+      <Suspense fallback={<p className="route-loading" role="status">Loading page…</p>}>
       <Routes>
         <Route path="/" element={<HomeOverview />} />
         <Route path="/new" element={<NewGroup />} />
@@ -84,6 +99,8 @@ function RoutesBody() {
           }
         />
       </Routes>
+      </Suspense>
+      </PageBoundary>
     </AppShell>
   );
 }
@@ -143,6 +160,31 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         const { id } = body as { id: string };
         connections.current = connections.current.filter((connection) => connection.id !== id);
         return { revoked: true } as T;
+      }
+
+      const history = path.match(/^\/v1\/groups\/([\w-]+)\/history\?(.*)$/);
+      if (history) {
+        const [, groupID, query] = history;
+        const filter = new URLSearchParams(query);
+        const actor = data.groups.find(group => group.id === groupID)?.members.find(m => m.userID === DEMO_USER);
+        const events = [...combinationsRef.current.values()].filter(record => record.groupID === groupID)
+          .flatMap(record => record.events.flatMap(event => {
+            const source = record.originals.find(entry => entry.id === filter.get("expense"));
+            if (filter.has("expense") && !source && filter.get("expense") !== event.entryID) return [];
+            const day = event.at.slice(0, 10);
+            if ((filter.has("member") && filter.get("member") !== actor?.id) ||
+                (filter.has("type") && filter.get("type") !== "expense") ||
+                day < (filter.get("from") || "") || day > (filter.get("to") || "9999-12-31")) return [];
+            const sources = record.originals.map(entry => entry.id);
+            const undo = event.action === "uncombine";
+            return [{
+              id: event.entryID + event.action, timestamp: event.at, actorName: actor?.name,
+              actor: event.actor, type: "expense", entity: source?.id ?? event.entryID, expense: source?.id ?? event.entryID,
+              action: undo ? "undo-combine" : "combine", title: source?.title ?? event.title,
+              changes: { sources: { before: undo ? sources : null, after: undo ? null : sources } },
+            }];
+          })).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+        return { events, next: null } as T;
       }
 
       const combinations = path.match(/^\/v1\/groups\/([\w-]+)\/(combine|combine-suggestions|combine-activity)$/);

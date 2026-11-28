@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useLedger } from "./context";
 import { type Group } from "./data";
@@ -34,6 +34,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const homeMoney = useHomeMoney();
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!navOpen) return;
+    const trigger = menuButton.current;
+    sidebar.current?.querySelector<HTMLElement>("a")?.focus();
+    const resize = () => { if (!matchMedia("(max-width: 860px)").matches) setNavOpen(false); };
+    window.addEventListener("resize", resize);
+    return () => { window.removeEventListener("resize", resize); trigger?.focus({ preventScroll: true }); };
+  }, [navOpen]);
   const disputeCount = data.disputes?.filter(d => d.canResolve).length ?? 0;
   const invitationCount = data.invitationCount ?? 0;
 
@@ -46,12 +56,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     const me = g.members.find((member) => member.userID === user);
     const amounts = me ? memberBalances(data.entries.filter((entry) => entry.groupID === g.id), me.id) : {};
     const net = homeMoney.total(amounts);
-    const active = loc.pathname.startsWith("/g/" + g.id);
+    const groupPath = "/g/" + g.id;
+    const active = loc.pathname === groupPath || loc.pathname.startsWith(groupPath + "/");
     const dotClass = net.missing.length || net.amount === 0 ? "nav-dot" : net.amount > 0 ? "nav-dot pos" : "nav-dot neg";
     return (
       <Link
         key={g.id}
-        to={"/g/" + g.id}
+        to={groupPath}
+        aria-current={active ? "page" : undefined}
         className={"nav-item" + (active ? " active" : "")}
         onClick={() => setNavOpen(false)}
       >
@@ -70,8 +82,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      {navOpen && <div className="sidebar-backdrop" onClick={() => setNavOpen(false)} />}
-      <aside className={"sidebar" + (navOpen ? " open" : "")}>
+      <a className="skip-main" href="#main-content">Skip to main content</a>
+      {navOpen && <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside id="app-navigation" ref={sidebar} aria-label="Workspace navigation"
+        onKeyDown={e => { if (e.key === "Escape" && navOpen) setNavOpen(false); }} className={"sidebar" + (navOpen ? " open" : "")}>
         <div className="sidebar-head">
           <Link to="/" className="brand-link" onClick={() => setNavOpen(false)}>
             <SplitLogo />
@@ -162,9 +176,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="workspace-col">
+      <div className="workspace-col" inert={navOpen}>
         <header className="mobile-topbar">
-          <button className="btn btn-sm" onClick={() => setNavOpen(true)}
+          <button ref={menuButton} className="btn btn-sm" aria-expanded={navOpen} aria-controls="app-navigation" onClick={() => setNavOpen(true)}
             aria-label={invitationCount ? `Menu, ${invitationCount} pending invitations` : "Menu"}>
             ☰ Menu{invitationCount > 0 && <span className="nav-badge">{invitationCount}</span>}
           </button>
@@ -176,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             + New
           </Link>
         </header>
-        <main className="main-content">{children}</main>
+        <main className="main-content" id="main-content" tabIndex={-1}>{children}</main>
       </div>
     </div>
   );

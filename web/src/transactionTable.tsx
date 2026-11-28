@@ -20,7 +20,7 @@ export interface ExtraColumn {
  * `pageSize` rows, and an optional link to the full ledger. It never grows past its frame.
  */
 export function TransactionTable({
-  g, entries, all = entries, label, pageSize = 50, inspectedID, onInspect, extra, viewAll, header, empty = "No transactions yet.", size = "full",
+  g, entries, all = entries, label, selectRow, pageSize = 50, inspectedID, onInspect, extra, viewAll, header, empty = "No transactions yet.", size = "full",
 }: {
   g: Group;
   entries: Expense[];
@@ -31,6 +31,7 @@ export function TransactionTable({
   inspectedID?: string;
   onInspect: (id: string) => void;
   extra?: ExtraColumn;
+  selectRow?: (entry: Expense) => ReactNode;
   viewAll?: { to: string; label: string };
   header?: ReactNode;
   empty?: string;
@@ -89,6 +90,7 @@ export function TransactionTable({
                 <tr key={entry.id} className={[inspectedID === entry.id ? "selected" : "", refund ? "refund-row" : "", entry.pending ? "pending-row" : ""].filter(Boolean).join(" ") || undefined}>
                   <td>
                     <div className="ledger-transaction">
+                      {selectRow?.(entry)}
                       <CategoryIcon category={entry.category} settlement={payment} />
                       <div className="txn-title">
                         <button type="button" className="ledger-entry-link" onClick={() => onInspect(entry.id)}>{title}</button>
@@ -104,6 +106,7 @@ export function TransactionTable({
                           )}
                           {entry.pending && <span className="tag tag-pending" title={entry.pendingNote}>Pending</span>}
                           {entry.pending && entry.pendingNote && <span className="ledger-pending-note">{entry.pendingNote}</span>}
+                          {!!entry.combinedCount && <span className="tag">Combined</span>}
                           {entry.handled && <span className="tag tag-pos">Handled</span>}
                           {open > 0 && <span className="tag tag-warn">{open} open</span>}
                           {!open && (entry.bill || !!entry.receiptIDs?.length) && <span className="tag">Receipt</span>}

@@ -17,6 +17,10 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Added
 
+- Explore daily costs by month or quarter on the web, for the whole group or one person. Toggle categories in the stacked chart and select a day for its expenses, including nightly lodging shares.
+- Search and filter group transactions, then select rows to combine them. Find combination and restore events in expense History and group Activity.
+- Add receipt photos by dropping, pasting or choosing files, pair them from the unpaired queue, and manage item assignments in a responsive receipt workspace.
+
 - Set different check-in and check-out dates for each person on a nights split, and view daily costs in your home currency.
 
 - The Friends page on web and iOS puts accepted friends and balances first. Manage sent and received requests, and share profile payment methods with accepted friends from your payment settings.

@@ -126,7 +126,7 @@
 .ledger-row-metadata .ledger-refund-of, .ledger-row-metadata .ledger-pending-note { overflow-wrap: anywhere; max-width: 100%; }
 .ledger-row-metadata .tag { max-width: 100%; white-space: normal; }
 .ledger-mobile { display: none; }
-.ledger-empty { color: var(--muted); padding: 14px 12px; }
+.ledger-rows-empty { color: var(--muted); padding: 14px 12px; }
 
 @container transaction-ledger (max-width: 720px) {
   .ledger-sort-menu { display: block; }

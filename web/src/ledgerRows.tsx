@@ -188,7 +188,7 @@ export function LedgerRows({
           </tr>;
         })}</tbody>
       </table>
-    </div> : <p className="ledger-empty" role="status">{empty}</p>}
+    </div> : <p className="ledger-rows-empty" role="status">{empty}</p>}
     {(rows.length > 0 || viewAll) && <footer className="txn-foot">
       {rows.length > 0 && <span className="muted" role="status">
         {pages > 1 ? `${start + 1}–${start + visible.length} of ${rows.length}` : `${rows.length} ${rows.length === 1 ? "transaction" : "transactions"}`}

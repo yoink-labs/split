@@ -78,8 +78,9 @@ function GroupTransactionRows({
         approximate: !!projected && foreign,
         unavailable: !projected,
       },
-      original: projected && foreign ? ledgerAmountText({ cents: multiplier * entry.amount, currency: entry.currency }) : undefined,
-      amountNote: entry.pending ? "Pending" : !projected ? "Rate unavailable" : undefined,
+      original: !projected ? "Rate unavailable"
+        : foreign ? ledgerAmountText({ cents: multiplier * entry.amount, currency: entry.currency }) : undefined,
+      amountNote: entry.pending ? "Pending" : undefined,
       metadata: annotations.length ? annotations : undefined,
     };
   });

@@ -73,20 +73,25 @@ struct ExpenseCombinationsView: View {
     }
 
     private var selectionSection: some View {
-        Section("Choose expenses in one currency") {
+        Section("Pick expenses in one currency") {
             ForEach(eligible) { entry in
                 let selected = selection.contains(entry.id)
                 Button {
                     if selected { selection.remove(entry.id) } else { selection.insert(entry.id) }
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.title).foregroundStyle(.primary)
-                            Text(Money.text(entry.amount, entry.currency) + " · " + entry.day)
-                                .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: Spacing.s) {
+                        EntryBadge(title: entry.title, category: entry.category, size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                            Text(LedgerDate.short(entry.createdAt)).font(.caption).foregroundStyle(.secondary)
                         }
-                        Spacer()
+                        Spacer(minLength: Spacing.xs)
+                        Text(Money.display(entry.amount, entry.currency))
+                            .font(.splitAmount(15)).foregroundStyle(Palette.ink).fixedSize()
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(selected ? Palette.evergreen : Color.secondary.opacity(0.5))
+                            .contentTransition(.symbolEffect(.replace))
                             .accessibilityHidden(true)
                     }
                     .frame(minHeight: HitTarget.minimum)
@@ -119,7 +124,7 @@ struct ExpenseCombinationsView: View {
                             set: { values[member.id] = $0 })).keyboardType(mode == .adjustment ? .numbersAndPunctuation : .decimalPad)
                     }
                 }
-                Button("Combine \(Money.text(total, first.currency))") {
+                Button("Combine \(Money.display(total, first.currency))") {
                     combine(chosen.map(\.id), title: title, mode: mode,
                             members: active.filter { participants.contains($0.id) }.map(\.id), values: values)
                 }
@@ -127,7 +132,7 @@ struct ExpenseCombinationsView: View {
             } header: {
                 Text("Combined expense")
             } footer: {
-                Text("Paid amounts and receipt photos carry over. Item claims return when the originals are restored.")
+                Text("Amounts and photos carry over.")
             }
         }
     }

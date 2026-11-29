@@ -422,6 +422,29 @@ private struct ActiveInviteResponse: Decodable {
         try persist(next)
     }
 
+    /// Sets this account's avatar: a colour preset, a photo as a data URL, or
+    /// nil for initials. Every seat the account holds shows it.
+    func setAvatar(_ value: String?) async throws {
+        if !demo {
+            let payload: [String: Any] = ["avatarURL": value ?? NSNull()]
+            _ = try await post("/v1/profile/avatar", JSONSerialization.data(withJSONObject: payload))
+        }
+        var next = state
+        next.snapshot.avatarURL = value
+        for g in next.snapshot.groups.indices {
+            for m in next.snapshot.groups[g].members.indices where next.snapshot.groups[g].members[m].userID == currentUserID && currentUserID != nil {
+                next.snapshot.groups[g].members[m].avatarURL = value
+            }
+        }
+        try persist(next)
+    }
+
+    /// This account's avatar from any seat it holds, or the account itself.
+    var myAvatarURL: String? {
+        groups.lazy.flatMap(\.members).first { $0.userID == currentUserID && currentUserID != nil }?.avatarURL
+            ?? state.snapshot.avatarURL
+    }
+
     func updateGroup(_ group: ExpenseGroup, name: String, kind: String, currency: String, simplify: Bool,
                      description: String, start: Date?, end: Date?, reason: String) async throws {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)

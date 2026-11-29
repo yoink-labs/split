@@ -91,7 +91,7 @@ struct SplitwiseImportView: View {
                 .font(.splitDisplay(30))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Every expense, payment and person comes with you. Split checks the result against Splitwise’s own totals, to the cent. Free, like everything here.")
+            Text("Every expense, payment and person, to the cent.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -100,20 +100,16 @@ struct SplitwiseImportView: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Export from Splitwise", subtitle: "One spreadsheet per group, about a minute each")
+            SectionHeader(title: "Export from Splitwise")
             Card(padding: 0) {
                 VStack(spacing: 0) {
-                    step(1, "Open the group in Splitwise", "On splitwise.com, choose the group from the left side. In the Splitwise app, open the group.")
+                    step(1, "Open the group in Splitwise", "On the web or in the app")
                     RowDivider(inset: 60)
-                    step(2, "Choose Export as spreadsheet", "Website: select the gear (group settings), then Export as spreadsheet. App: scroll the buttons under the group name to the end and tap Export.")
+                    step(2, "Export it as a spreadsheet", "Web: gear › Export as spreadsheet · App: Export")
                     RowDivider(inset: 60)
-                    step(3, "Save it, then pick it here", "Save the CSV to Files or iCloud Drive. Select several files to bring several groups at once.")
+                    step(3, "Pick the CSV here", "Pick several to bring several groups")
                 }
             }
-            Text("Splitwise names the columns in your account’s language. Split reads them either way.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -139,7 +135,7 @@ struct SplitwiseImportView: View {
     }
 
     private var privacyNote: some View {
-        Label("Files are read on this device. Split saves the group and entries you confirm.", systemImage: "lock")
+        Label("Read on this device. Nothing saves until you confirm.", systemImage: "lock")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -216,7 +212,7 @@ struct SplitwiseImportView: View {
         let existing = store.groups.first { $0.id == SplitwiseImportRequest.groupID(fingerprint: parsed.fingerprint, userID: session.userID ?? "") }
         var draft = ImportDraft(parsed: parsed, name: parsed.name, targetID: target?.id ?? existing?.id)
         draft.autoMap(groups: candidateGroups, userID: session.userID, myName: session.displayName)
-        if existing != nil { draft.note = "You imported this file before. Importing again only adds entries that are missing." }
+        if existing != nil { draft.note = "Imported before. Only missing entries are added." }
         drafts.append(draft)
     }
 
@@ -579,7 +575,7 @@ private struct ImportDraftCard: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        let amount = conversion.map { (row.currency == currency ? "" : "≈ ") + Money.text($0.settled[index].amount, currency) }
+                        let amount = conversion.map { (row.currency == currency ? "" : "≈ ") + Money.display($0.settled[index].amount, currency) }
                         Text(amount ?? "—").font(.splitAmount(14)).foregroundStyle(Palette.ink).lineLimit(1)
                     }
                 }

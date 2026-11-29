@@ -45,7 +45,7 @@ struct CurrencyBreakdownCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(Money.text(currency.original, currency.currency))
+                            Text(Money.display(currency.original, currency.currency))
                                 .font(.splitAmount(13))
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
@@ -75,7 +75,7 @@ struct CurrencyBreakdownCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(currency.currency)
-        .accessibilityValue("\(Money.text(currency.original, currency.currency)), \(value(currency))\(currency.home == nil ? "" : ", \(currency.percent) percent"), \(AnalyticsFormat.count(currency.count, "expense"))")
+        .accessibilityValue("\(Money.display(currency.original, currency.currency)), \(value(currency))\(currency.home == nil ? "" : ", \(currency.percent) percent"), \(AnalyticsFormat.count(currency.count, "expense"))")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Lists these expenses")
     }

@@ -2,22 +2,24 @@ import SwiftUI
 import UIKit
 
 enum Palette {
-    static let paper = Color(light: 0xF7F8F5, dark: 0x0C120F)
-    static let background = paper
-    static let card = Color(light: 0xFFFFFF, dark: 0x131B16)
-    static let raised = Color(light: 0xEFF2EC, dark: 0x1A241E)
-    static let ink = Color(light: 0x13201A, dark: 0xECF3EE)
+    // Palette-driven tokens: read through the chosen palette so a change
+    // in Appearance redraws the views that use them.
+    static var paper: Color { AppAppearance.shared.colors.paper }
+    static var background: Color { paper }
+    static var card: Color { AppAppearance.shared.colors.card }
+    static var raised: Color { AppAppearance.shared.colors.raised }
+    static var ink: Color { AppAppearance.shared.colors.ink }
     /// The ink card stays dark in both appearances; it is the one loud surface.
-    static let hero = Color(light: 0x13201A, dark: 0x122A20)
+    static var hero: Color { AppAppearance.shared.colors.hero }
     /// Body text on the ink hero in both appearances.
     static let onHero = Color(hex: 0xF4F1E8)
-    static let evergreen = Color(light: 0x166534, dark: 0x4ADE80)
-    static let green = evergreen
-    static let lime = Color(light: 0xD6F294, dark: 0xC9EC86)
-    static let mint = Color(light: 0xC9E7D4, dark: 0x2B4A39)
+    static var evergreen: Color { AppAppearance.shared.colors.primary }
+    static var green: Color { evergreen }
+    static var lime: Color { AppAppearance.shared.colors.lime }
+    static var mint: Color { AppAppearance.shared.colors.mint }
     static let coral = Color(light: 0xC2410C, dark: 0xFB923C)
     static let amber = Color(light: 0xA16207, dark: 0xFBBF24)
-    static let line = Color(light: 0xE1E6DC, dark: 0x243129)
+    static var line: Color { AppAppearance.shared.colors.line }
     static let muted = Color.secondary
     static let positive = Color(light: 0x0F766E, dark: 0x2DD4BF)
     static let negative = coral
@@ -193,41 +195,87 @@ struct IconButton: ButtonStyle {
     }
 }
 
+/// The avatar colours the web offers, stored as "preset:<id>".
+enum AvatarPreset: String, CaseIterable, Identifiable {
+    case cobalt, indigo, emerald, rose, amber, teal, violet, slate
+    var id: String { "preset:" + rawValue }
+    var label: String { rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .cobalt: Color(hex: 0x2563EB)
+        case .indigo: Color(hex: 0x4F46E5)
+        case .emerald: Color(hex: 0x059669)
+        case .rose: Color(hex: 0xE11D48)
+        case .amber: Color(hex: 0xD97706)
+        case .teal: Color(hex: 0x0D9488)
+        case .violet: Color(hex: 0x7C3AED)
+        case .slate: Color(hex: 0x334155)
+        }
+    }
+    init?(url: String?) {
+        guard let url, url.hasPrefix("preset:") else { return nil }
+        self.init(rawValue: String(url.dropFirst("preset:".count)))
+    }
+}
+
 struct Avatar: View {
     var name: String
     var size: CGFloat = 40
     var tint: Color? = nil
     var avatarURL: String? = nil
+
+    private static let images = NSCache<NSString, UIImage>()
+
     private var color: Color {
         if let tint { return tint }
         let colors: [Color] = [Palette.evergreen, Palette.coral, Palette.sky, Palette.amber, Palette.lavender]
         let scalar = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
         return colors[scalar % colors.count]
     }
+
     var body: some View {
         Group {
-            if let avatarURL, let url = URL(string: avatarURL), url.scheme == "https" || url.scheme == "data" {
+            if let preset = AvatarPreset(url: avatarURL) {
+                initialsText
+                    .background(preset.color)
+                    .foregroundStyle(.white)
+            } else if let image = dataImage {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if let avatarURL, avatarURL.hasPrefix("https://"), let url = URL(string: avatarURL) {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
-                } placeholder: {
-                    fallback
-                }
+                } placeholder: { tintedInitials }
             } else {
-                fallback
+                tintedInitials
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(color.opacity(0.20), lineWidth: 1))
         .accessibilityHidden(true)
     }
 
-    private var fallback: some View {
+    private var initialsText: some View {
         Text(initials)
             .font(.system(size: max(11, size * 0.36), weight: .bold))
             .frame(width: size, height: size)
+    }
+
+    private var tintedInitials: some View {
+        initialsText
             .background(color.opacity(0.16))
             .foregroundStyle(color)
+            .overlay(Circle().stroke(color.opacity(0.20), lineWidth: 1))
+    }
+
+    /// A photo avatar sent as a data URL, decoded once and cached.
+    private var dataImage: UIImage? {
+        guard let avatarURL, avatarURL.hasPrefix("data:image/"), let comma = avatarURL.firstIndex(of: ",") else { return nil }
+        let key = avatarURL as NSString
+        if let cached = Self.images.object(forKey: key) { return cached }
+        guard let data = Data(base64Encoded: String(avatarURL[avatarURL.index(after: comma)...])),
+              let image = UIImage(data: data) else { return nil }
+        Self.images.setObject(image, forKey: key)
+        return image
     }
 
     private var initials: String {
@@ -240,11 +288,15 @@ struct Avatar: View {
 struct BalanceHero: View {
     let owed: [String: Int64]
     let owe: [String: Int64]
-    let subtitle: String
+    var groupCount: Int = 0
+    var people: [PersonBalance] = []
+    var reminder: String? = nil
 
     @EnvironmentObject private var fx: FXStore
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var width: CGFloat = 0
+
+    private var wide: Bool { width >= 620 && !typeSize.isAccessibilitySize }
 
     var body: some View {
         let target = fx.home
@@ -252,79 +304,141 @@ struct BalanceHero: View {
         let outgoing = fx.total(owe, in: target)
         let incomingApproximate = owed.keys.contains { $0 != target }
         let outgoingApproximate = owe.keys.contains { $0 != target }
-        let needsConversion = incomingApproximate || outgoingApproximate
+        let approximate = incomingApproximate || outgoingApproximate
         let missingRates = !incoming.missing.isEmpty || !outgoing.missing.isEmpty
         let net = incoming.amount - outgoing.amount
-        let wide = sizeClass == .regular && !typeSize.isAccessibilitySize
-        let headline = VStack(alignment: .leading, spacing: 6) {
-            Text(subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onHero.opacity(0.82))
-            Text(missingRates ? "Net balance unavailable" : balanceText(net, currency: target, approximate: needsConversion, signed: true))
-                .font(.splitAmount(wide ? 40 : 32, weight: .bold))
-                .foregroundStyle(net < 0 && !missingRates ? Palette.heroNegative : Palette.lime)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .contentTransition(.numericText())
-                .accessibilityLabel(missingRates ? "Net balance unavailable" : "Net balance, " + balanceText(net, currency: target, approximate: needsConversion, signed: true))
-            if needsConversion {
-                Text(missingRates ? (fx.refreshing ? "Getting exchange rates…" : "Some exchange rates are unavailable.")
-                                  : (fx.offline ? "Converted to \(target) with saved rates" : "Converted to \(target) at current rates"))
+
+        let headline = VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: Spacing.xs) {
+                Text(missingRates ? "Your balance" : net > 0 ? "You’re owed" : net < 0 ? "You owe" : "All square")
+                    .font(.headline)
+                    .foregroundStyle(Palette.onHero)
+                if groupCount > 0 {
+                    Text("\(groupCount) \(groupCount == 1 ? "group" : "groups")")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Palette.onHero.opacity(0.10), in: Capsule())
+                        .foregroundStyle(Palette.onHero.opacity(0.75))
+                }
+            }
+            if missingRates {
+                Text(fx.refreshing ? "Getting exchange rates…" : "Some exchange rates are unavailable")
+                    .font(.splitDisplay(wide ? 26 : 22))
+                    .foregroundStyle(Palette.onHero)
+            } else {
+                MoneyText(minor: abs(net), currency: target, size: wide ? 58 : 46, approximate: approximate)
+                    .foregroundStyle(net < 0 ? Palette.heroNegative : Palette.lime)
+                    .contentTransition(.numericText())
+            }
+            if approximate, !missingRates {
+                Text(fx.offline ? "In \(target), at saved rates" : "In \(target), at today’s rates")
                     .font(.caption)
-                    .foregroundStyle(Palette.onHero.opacity(0.6))
+                    .foregroundStyle(Palette.onHero.opacity(0.55))
             }
         }
-        let stats = Group {
-            stat("You owe", amount: outgoing.missing.isEmpty ? outgoing.amount : nil, approximate: outgoingApproximate, tint: Palette.heroNegative)
-            stat("You’re owed", amount: incoming.missing.isEmpty ? incoming.amount : nil, approximate: incomingApproximate, tint: Palette.lime)
+        .accessibilityElement(children: .combine)
+
+        let detail = VStack(alignment: .leading, spacing: wide ? 14 : 12) {
+            if incoming.amount > 0 || outgoing.amount > 0 {
+                balanceBar(incoming: incoming.amount, outgoing: outgoing.amount)
+                HStack(alignment: .top, spacing: Spacing.m) {
+                    legend("Owed to you", amount: incoming.missing.isEmpty ? incoming.amount : nil, approximate: incomingApproximate, tint: Palette.lime)
+                    legend("You owe", amount: outgoing.missing.isEmpty ? outgoing.amount : nil, approximate: outgoingApproximate, tint: Palette.heroNegative)
+                }
+            }
+            if !people.isEmpty { peopleRow }
         }
 
         Group {
             if wide {
                 HStack(alignment: .center, spacing: Spacing.xl) {
                     headline.frame(maxWidth: .infinity, alignment: .leading)
-                    Rectangle().fill(Palette.lime.opacity(0.16)).frame(width: 1).padding(.vertical, 4)
-                        .accessibilityHidden(true)
-                    HStack(alignment: .top, spacing: Spacing.xl) { stats }
-                        .frame(maxWidth: 360)
+                    detail.frame(maxWidth: 380, alignment: .leading)
                 }
-                .fixedSize(horizontal: false, vertical: true)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 18) {
                     headline
-                    Rectangle().fill(Palette.lime.opacity(0.16)).frame(height: 1)
-                        .accessibilityHidden(true)
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 12) { stats }
-                    } else {
-                        HStack(alignment: .top, spacing: 16) { stats }
-                    }
+                    detail
                 }
             }
         }
-        .padding(wide ? Spacing.xl : 18)
+        .padding(wide ? 26 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.92)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous)
+            ZStack(alignment: .topTrailing) {
+                LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.9)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle()
+                    .fill(RadialGradient(colors: [(net < 0 ? Palette.heroNegative : Palette.lime).opacity(0.16), .clear], center: .center, startRadius: 0, endRadius: 220))
+                    .frame(width: 440, height: 440)
+                    .offset(x: 160, y: -220)
+                    .allowsHitTesting(false)
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous).strokeBorder(Palette.lime.opacity(0.14)))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func stat(_ title: String, amount: Int64?, approximate: Bool, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(Palette.onHero.opacity(0.7))
-            Text(amount.map { balanceText($0, currency: fx.home, approximate: approximate) } ?? "Unavailable")
-                .font(.splitAmount(19, weight: .semibold))
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
+    /// Owed to you against what you owe, as one split capsule.
+    private func balanceBar(incoming: Int64, outgoing: Int64) -> some View {
+        let total = max(Double(incoming + outgoing), 1)
+        return GeometryReader { proxy in
+            let gap: CGFloat = incoming > 0 && outgoing > 0 ? 4 : 0
+            let available = proxy.size.width - gap
+            let inWidth = max(incoming > 0 ? 6 : 0, available * Double(incoming) / total)
+            HStack(spacing: gap) {
+                if incoming > 0 { Capsule().fill(Palette.lime).frame(width: min(inWidth, available)) }
+                if outgoing > 0 { Capsule().fill(Palette.heroNegative) }
+            }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
+    }
+
+    private func legend(_ title: String, amount: Int64?, approximate: Bool, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Circle().fill(tint).frame(width: 7, height: 7)
+                Text(title).font(.caption).foregroundStyle(Palette.onHero.opacity(0.65))
+            }
+            if let amount {
+                MoneyText(minor: amount, currency: fx.home, size: 22, weight: .semibold, approximate: approximate)
+                    .foregroundStyle(Palette.onHero)
+            } else {
+                Text("Unavailable").font(.subheadline).foregroundStyle(Palette.onHero.opacity(0.7))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    private func balanceText(_ amount: Int64, currency: String, approximate: Bool, signed: Bool = false) -> String {
-        (approximate ? "≈ " : "") + Money.text(amount, currency, signed: signed)
+    private var peopleRow: some View {
+        HStack(spacing: Spacing.s) {
+            AvatarStack(names: people.map(\.name), size: 30, limit: width < 440 ? 3 : 4, tint: Palette.lime)
+            Text(width < 440 ? "\(people.count) open" : "\(people.count) open \(people.count == 1 ? "balance" : "balances")")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.onHero.opacity(0.85))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: Spacing.xs)
+            if let reminder {
+                ShareLink(item: reminder) {
+                    Label("Remind", systemImage: "bell")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(Palette.onHero.opacity(0.12), in: Capsule())
+                        .foregroundStyle(Palette.onHero)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: HitTarget.minimum)
+                .accessibilityLabel("Send a balance reminder")
+            }
+        }
     }
 }
 
@@ -386,7 +500,7 @@ struct AmountText: View {
     var entry: LedgerEntry? = nil
     @EnvironmentObject private var fx: FXStore
     var body: some View {
-        Text(entry.map { fx.entryText($0, amount: minor, signed: signed) } ?? Money.text(minor, currency, signed: signed))
+        Text(entry.map { fx.entryText($0, amount: minor, signed: signed) } ?? Money.display(minor, currency, signed: signed))
             .font(.splitAmount(size))
             .foregroundStyle(signed && minor < 0 ? Palette.negative : Palette.ink)
             .lineLimit(1)
@@ -648,7 +762,7 @@ struct EntryRow: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Palette.positive)
         } else if entry.isRefund && mine != 0 {
-            Text(mine > 0 ? "you get back \(netText)" : "you owe \(netText) · \(entry.refundOf == nil ? "credit you’re giving" : "refund you received for others")")
+            Text(mine > 0 ? "you get back \(netText)" : "you owe \(netText)")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(mine > 0 ? Palette.positive : Palette.negative)
                 .lineLimit(2)
@@ -664,24 +778,29 @@ struct EntryRow: View {
         }
     }
 
+    /// Same shape as the wide row: story on the left, money on the right,
+    /// so "you owe" sits under the amount instead of taking its own line.
     private var compactBody: some View {
         HStack(alignment: .top, spacing: 10) {
             iconView
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    titleView
-                    Spacer(minLength: 4)
-                    EntryAmount(entry: entry, size: 15)
-                        .fixedSize()
-                        .layoutPriority(1)
-                }
+                titleView
                 metaLine
                 statusLine
-                netLine
                 noteLine
                 openLine
                 socialLine
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 3) {
+                EntryAmount(entry: entry, size: 15)
+                    .fixedSize()
+                netLine
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .layoutPriority(1)
         }
     }
 
@@ -713,8 +832,13 @@ struct EntryRow: View {
 struct GroupCard: View {
     var summary: GroupSummary
     var currentUserID: String?
+    @EnvironmentObject private var store: ExpenseStore
+    @EnvironmentObject private var fx: FXStore
+
     var body: some View {
         let group = summary.group
+        let people = group.members.filter { $0.removed != true }
+        let open = store.entries(in: group).reduce(0) { $0 + $1.openPurchaseCount }
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: group.symbol)
@@ -725,17 +849,38 @@ struct GroupCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(group.name).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
-                    Text(group.isFriend ? "One-to-one tab" : "\(group.members.count) people · \(group.kind == "trip" ? "Trip" : group.kind == "home" ? "Home" : "Group")")
+                    Text(subtitle(group))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                Spacer(minLength: 4)
+                Text(group.currency)
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(Palette.raised))
+                    .overlay(Capsule().stroke(Palette.line))
+                    .foregroundStyle(.secondary)
             }
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                if !group.isFriend && people.count > 1 {
+                    AvatarStack(names: people.map(\.name), size: 24, limit: 3, ring: Palette.card, onRing: Palette.ink)
+                }
                 VStack(alignment: .leading, spacing: 2) { groupBalances }
                 Spacer(minLength: 6)
-                groupEntryCount
+                VStack(alignment: .trailing, spacing: 3) {
+                    if open > 0 {
+                        Label("\(open) to claim", systemImage: "receipt")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Capsule().fill(Palette.amber.opacity(0.18)))
+                            .foregroundStyle(Palette.amber)
+                    }
+                    if let spent = spent {
+                        Text("Spent \(spent)").font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                }
+                .fixedSize()
             }
         }
         .padding(16)
@@ -744,16 +889,20 @@ struct GroupCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var groupBalances: some View {
-        BalanceLabel(amounts: summary.mine, positive: "you’re owed", negative: "you owe", alignment: .leading)
+    private func subtitle(_ group: ExpenseGroup) -> String {
+        if group.isFriend { return "One-to-one tab" }
+        if group.kind == "trip", let dates = group.dateRangeText { return dates }
+        let count = group.members.filter { $0.removed != true }.count
+        return "\(count) people · \(group.kind == "trip" ? "Trip" : group.kind == "home" ? "Home" : "Group")"
     }
 
-    @ViewBuilder private var groupEntryCount: some View {
-        if summary.entryCount > 0 {
-            Text("\(summary.entryCount) \(summary.entryCount == 1 ? "entry" : "entries")")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-        }
+    private var spent: String? {
+        let total = summary.totalSpend.filter { $0.value != 0 }
+        return total.isEmpty ? nil : fx.homeDisplayText(total)
+    }
+
+    private var groupBalances: some View {
+        BalanceLabel(amounts: summary.mine, positive: "you’re owed", negative: "you owe", alignment: .leading)
     }
 }
 
@@ -853,11 +1002,35 @@ struct PersonChip: View {
     var label: String? = nil
     var selected: Bool = true
     var compact: Bool = false
+    /// Initials only, for an unselected person in a long list, so ten people
+    /// fit on one line and the selected names stand out.
+    var initialsOnly: Bool = false
     var action: (() -> Void)? = nil
 
     private var display: String { label ?? name }
 
     var body: some View {
+        if initialsOnly { initialsBody } else { fullBody }
+    }
+
+    @ViewBuilder private var initialsBody: some View {
+        let mark = Avatar(name: name, size: 28)
+            .opacity(selected ? 1 : 0.6)
+            .overlay(Circle().strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+        if let action {
+            Button(action: action) {
+                mark.frame(minWidth: 32, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(display)
+            .accessibilityValue(selected ? "Sharing" : "Not sharing")
+            .accessibilityHint("Double-tap to add to this item")
+        } else {
+            mark.accessibilityLabel(display)
+        }
+    }
+
+    @ViewBuilder private var fullBody: some View {
         let content = HStack(spacing: 6) {
             Avatar(name: name, size: compact ? 20 : 24)
             Text(display)
@@ -944,7 +1117,7 @@ struct ReceiptSummaryRail: View {
         pill(open == 0 ? "All assigned" : "\(open) \(openLabel)",
              symbol: open == 0 ? "checkmark.circle.fill" : "circle.dashed",
              tint: open == 0 ? Palette.positive : Palette.amber)
-        pill(entry.map { fx.entryText($0) } ?? Money.text(bill.total, currency), symbol: "sum", tint: Palette.ink, strong: true)
+        pill(entry.map { fx.entryText($0) } ?? Money.display(bill.total, currency), symbol: "sum", tint: Palette.ink, strong: true)
     }
 
     private func pill(_ text: String, symbol: String, tint: Color, strong: Bool = false) -> some View {

@@ -14,6 +14,7 @@ struct DashboardView: View {
     @State private var showImport = false
     @State private var showConverter = false
     @State private var showTipJar = TipJarStore.opensOnLaunch
+    @State private var verticalToolbar = false
 
     var body: some View {
         let dashboard = store.dashboard
@@ -23,6 +24,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: Spacing.section) {
                     DashboardPosition(model: dashboard)
                     quickActions(canSettle: !dashboard.owe.isEmpty)
+                    openReceiptsTile
                     DisputesToResolve()
                     PendingSettlementsView()
                     if balanceReminders, !reminderPeople.isEmpty { reminderCard(people: reminderPeople) }
@@ -50,11 +52,12 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(AppBackground())
+            .readsVerticalToolbar($verticalToolbar)
             .refreshable { await store.sync() }
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                TipTheDevsToolbarItem { showTipJar = true }
+                TipTheDevsToolbarItem(vertical: verticalToolbar) { showTipJar = true }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSearch = true } label: { Label("Search everything", systemImage: "magnifyingglass") }
                     Menu {
@@ -63,8 +66,8 @@ struct DashboardView: View {
                             .disabled(dashboard.owe.isEmpty)
                         Divider()
                         Button { showCreateGroup = true } label: { Label("New group", systemImage: "person.3") }
-                        Button { showJoin = true } label: { Label("Join with code or link", systemImage: "link") }
-                        Button { showImport = true } label: { Label("Import from Splitwise", systemImage: "arrow.down.doc") }
+                        Button { showJoin = true } label: { Label("Join group", systemImage: "link") }
+                        Button { showImport = true } label: { Label("Splitwise import", systemImage: "arrow.down.doc") }
                         Divider()
                         Button { showConverter = true } label: { Label("Currency converter", systemImage: "dollarsign.arrow.circlepath") }
                     } label: {
@@ -84,6 +87,46 @@ struct DashboardView: View {
             .sheet(isPresented: $showConverter) { ConverterView() }
             .sheet(isPresented: $showTipJar) { TipJarView(store: .shared) }
             .onChange(of: store.joinedGroupID) { _, id in if id != nil { showNewExpense = false } }
+        }
+    }
+
+    /// Receipts across every group with items nobody has claimed yet, with
+    /// the newest one a tap away.
+    @ViewBuilder private var openReceiptsTile: some View {
+        let open = store.dashboard.groups
+            .filter { $0.group.archived != true }
+            .flatMap { store.entries(in: $0.group) }
+            .filter { $0.openPurchaseCount > 0 }
+            .sorted { $0.createdAt > $1.createdAt }
+        if let first = open.first {
+            let items = open.reduce(0) { $0 + $1.openPurchaseCount }
+            Button { inspecting = first } label: {
+                HStack(spacing: Spacing.s) {
+                    Image(systemName: "receipt")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(Palette.amber.opacity(0.18)))
+                        .foregroundStyle(Palette.amber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(items) \(items == 1 ? "item needs" : "items need") claiming")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Text(open.count == 1 ? first.title : "\(first.title) and \(open.count - 1) more")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Text("Review")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Capsule().fill(Palette.amber.opacity(0.18)))
+                        .foregroundStyle(Palette.amber)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.card))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.amber.opacity(0.35)))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens \(first.title)")
         }
     }
 

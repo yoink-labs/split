@@ -10,6 +10,22 @@ struct LedgerExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
+/// A group's ledger as a CSV file for the share sheet, built only when the
+/// person shares it.
+struct LedgerCSVExport: Transferable {
+    var group: ExpenseGroup
+    var entries: [LedgerEntry]
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .commaSeparatedText) { export in
+            let name = export.group.name.replacingOccurrences(of: "/", with: "-")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name) expenses.csv")
+            try Data(LedgerCSV.export(export.entries, group: export.group).utf8).write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+}
+
 struct GroupTools: View {
     var group: ExpenseGroup
     @EnvironmentObject var store: ExpenseStore
@@ -84,7 +100,7 @@ struct GroupTools: View {
                 } header: {
                     Text("Group details")
                 } footer: {
-                    Text(entries.isEmpty ? "You can change the currency until the first expense lands." : "The currency is locked once the group has expenses. Simplify matches opposite balances before suggesting payments.")
+                    Text(entries.isEmpty ? "You can change the currency until the first expense lands." : "Currency locks after the first expense.")
                 }
 
                 Section {
@@ -115,7 +131,7 @@ struct GroupTools: View {
                 } header: {
                     Text("Default shares")
                 } footer: {
-                    Text("Use 2 shares for a couple or 0 to exclude someone. You can change the split on each expense.")
+                    Text("2 for a couple, 0 to leave someone out.")
                 }
 
                 if let me = current.members.first(where: { $0.userID == session.userID && $0.removed != true }) {
@@ -150,7 +166,7 @@ struct GroupTools: View {
                         let new = names.filter { name in !current.members.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame } }.sorted()
                         Text("\(pending.count) entries · \(new.isEmpty ? "All members matched" : "New placeholders: " + new.joined(separator: ", "))")
                         ForEach(Array(pending.prefix(5).enumerated()), id: \.offset) { _, row in
-                            LabeledContent(row.title, value: Money.text(row.amount, row.currency)).font(.caption)
+                            LabeledContent(row.title, value: Money.display(row.amount, row.currency)).font(.caption)
                         }
                         Button("Confirm import") {
                             run {
@@ -166,7 +182,7 @@ struct GroupTools: View {
                 } header: {
                     Text("Ledger CSV")
                 } footer: {
-                    Text("Import up to 80 expenses or payments. Unmatched names become placeholders. Review the preview before applying.")
+                    Text("Up to 80 rows. You review before anything saves.")
                 }
 
                 Section {
@@ -175,8 +191,6 @@ struct GroupTools: View {
                     } label: {
                         Label("Export PDF", systemImage: "doc.richtext")
                     }
-                } footer: {
-                    Text("Choose which sections and spending breakdowns to include.")
                 }
 
                 Section {
@@ -186,7 +200,7 @@ struct GroupTools: View {
                         Button("Delete group", role: .destructive) { confirmDelete = true }
                     }
                 } footer: {
-                    Text(isArchived ? "This group is archived and hidden from your lists." : "Archiving hides the group without deleting its history. Leaving removes your access.")
+                    Text(isArchived ? "This group is archived and hidden from your lists." : "Archive hides it. Leave removes your access.")
                 }
 
                 if let error { Section { InlineError(text: error) } }
@@ -218,7 +232,7 @@ struct GroupTools: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You will lose access to its expenses. The group keeps its history for everyone else.")
+                Text("Everyone else keeps the history.")
             }
             .confirmationDialog("Delete \(current.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete group", role: .destructive) {
@@ -226,7 +240,7 @@ struct GroupTools: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently removes the group, its expenses, receipts, and payments for everyone.")
+                Text("Removes everything, for everyone. Permanent.")
             }
             .fileExporter(isPresented: $exporting, document: export?.file, contentType: export?.type ?? .commaSeparatedText, defaultFilename: export?.name) {
                 if case .failure(let error) = $0 { self.error = error.localizedDescription }
@@ -286,7 +300,7 @@ struct PaymentActions: View {
                 Divider()
                 Text("Pay \(member.name)").font(.subheadline.weight(.semibold))
                 PaymentOptions(methods: methods, amount: Money.parse(amount), currency: currency)
-                Text("Confirm the recipient and \(currency) \(amount) in your payment app. Return here to record the completed payment.")
+                Text("Send \(currency) \(amount) in your payment app, then come back to record it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

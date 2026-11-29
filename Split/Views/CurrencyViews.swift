@@ -37,7 +37,7 @@ struct ConverterView: View {
     private var result: String? {
         guard let value = Money.parse(amount), let rate,
               let converted = FXMath.convert(value, rateE8: rate.rateE8) else { return nil }
-        return (base == quote ? "" : "≈ ") + Money.text(converted, quote)
+        return (base == quote ? "" : "≈ ") + Money.display(converted, quote)
     }
 
     var body: some View {
@@ -132,7 +132,7 @@ struct ConverterView: View {
                             Text("Showing a saved quote. The service couldn’t be reached.")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else if usingFallback {
-                            Text("The charge-date quote was unavailable. Showing the latest published rate.")
+                            Text("Using the latest rate. The charge-date rate wasn’t available.")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else if historical && day != rate.date {
                             Text("Showing the last published rate before the selected date.")
@@ -156,7 +156,7 @@ struct ConverterView: View {
                     }
                     .disabled(!matchesLookup)
                 }
-                Text("Reference rates are estimates. Your card or bank may charge a different rate or fees.")
+                Text("Estimates. Your bank’s rate and fees may differ.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -171,7 +171,7 @@ struct ConverterView: View {
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Your rate, one \(base) in \(quote)")
-                    Text("Used for balance estimates on this device. Saved expenses keep their original rates.")
+                    Text("Used for estimates. Saved expenses keep their rates.")
                         .font(.caption).foregroundStyle(.secondary)
                     Button("Save rate") {
                         guard let units = Exchange.units(ownRate) else { return }

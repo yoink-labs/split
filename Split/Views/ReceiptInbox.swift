@@ -180,7 +180,7 @@ struct InboxUploadView: View {
                     Card { ReceiptPhotoPicker(photos: $photos, processing: $processing) }
                     Card {
                         VStack(alignment: .leading, spacing: 10) {
-                            SectionHeader(title: "Note", subtitle: "Optional · helps the group match it later")
+                            SectionHeader(title: "Note")
                             TextField("e.g. Dinner at Don Julio", text: $note)
                                 .padding(12)
                                 .background(Palette.raised, in: RoundedRectangle(cornerRadius: 10))
@@ -190,7 +190,7 @@ struct InboxUploadView: View {
                                 }
                         }
                     }
-                    Text("Receipts in the inbox are shared with \(group.name). Anyone in the group can add one to an expense.")
+                    Text("Everyone in the group can see it.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let error { InlineError(text: error) }
@@ -265,7 +265,7 @@ struct ExpensePickerSheet: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                    Text("\(entry.day) · \(Money.text(entry.amount, entry.currency))\(count > 0 ? " · \(count)/\(receiptLimit) photos" : "")")
+                                    Text("\(entry.day) · \(Money.display(entry.amount, entry.currency))\(count > 0 ? " · \(count)/\(receiptLimit) photos" : "")")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()

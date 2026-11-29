@@ -111,7 +111,7 @@ struct BalanceLabel: View {
         let amount = result.amount
         let unsettled = amounts.values.contains { $0 != 0 }
         VStack(alignment: alignment, spacing: 1) {
-            Text(unsettled ? fx.homeTotalText(amounts, magnitude: true) : "Settled up")
+            Text(unsettled ? fx.homeDisplayText(amounts, magnitude: true) : "Settled up")
                 .font(font)
                 .foregroundStyle(!result.missing.isEmpty || amount == 0 ? Palette.ink : amount > 0 ? Palette.positive : Palette.negative)
                 .lineLimit(1)
@@ -142,10 +142,10 @@ struct BalancePhrase: View {
             if amounts.values.allSatisfy({ $0 == 0 }) {
                 Text(settled).foregroundStyle(.secondary)
             } else if !result.missing.isEmpty {
-                Text(fx.homeTotalText(amounts, magnitude: true)).foregroundStyle(.secondary)
+                Text(fx.homeDisplayText(amounts, magnitude: true)).foregroundStyle(.secondary)
             } else {
                 Text(result.amount > 0 ? positive + " " : negative + " ").foregroundStyle(.secondary)
-                    + Text(fx.homeTotalText(amounts, magnitude: true))
+                    + Text(fx.homeDisplayText(amounts, magnitude: true))
                     .font(.splitAmount(15, weight: .semibold))
                     .foregroundStyle(result.amount > 0 ? Palette.positive : Palette.negative)
             }
@@ -276,39 +276,61 @@ enum LedgerDate {
 
 /// The ink header card at the top of a group, person or statement: a badge or
 /// avatar, a title and subtitle, then any balances or controls below.
-struct HeroHeader<Leading: View, Footer: View>: View {
+struct HeroHeader<Leading: View, Footer: View, Side: View>: View {
     var title: String
     var subtitle: String
     @ViewBuilder var leading: Leading
     @ViewBuilder var footer: Footer
+    /// Figures that sit beside the balance on a wide card and under it on a
+    /// narrow one, so a wide card is never half empty.
+    @ViewBuilder var side: Side
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var wide: Bool { width >= 620 && !typeSize.isAccessibilitySize }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            HStack(alignment: .center, spacing: Spacing.s) {
-                leading
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.splitDisplay(24))
-                        .foregroundStyle(Palette.onHero)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.lime.opacity(0.75))
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 0)
+        let identity = HStack(alignment: .center, spacing: Spacing.s) {
+            leading
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.splitDisplay(22))
+                    .foregroundStyle(Palette.onHero)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.onHero.opacity(0.6))
+                    .lineLimit(1)
             }
-            footer
+            Spacer(minLength: 0)
         }
-        .padding(Spacing.l)
+        Group {
+            if wide {
+                HStack(alignment: .center, spacing: Spacing.xl) {
+                    VStack(alignment: .leading, spacing: Spacing.m) { identity; footer }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    side.frame(width: 300, alignment: .leading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.m) { identity; footer; side }
+            }
+        }
+        .padding(wide ? 24 : Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.94)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: Radius.header)
+            LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.92)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous)
         )
-        .overlay(RoundedRectangle(cornerRadius: Radius.header).stroke(Palette.lime.opacity(0.16), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous).strokeBorder(Palette.lime.opacity(0.14)))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+extension HeroHeader where Side == EmptyView {
+    init(title: String, subtitle: String, @ViewBuilder leading: () -> Leading, @ViewBuilder footer: () -> Footer) {
+        self.init(title: title, subtitle: subtitle, leading: leading, footer: footer, side: { EmptyView() })
     }
 }
 
@@ -327,17 +349,21 @@ struct HeroBalances: View {
                 .font(.headline)
                 .foregroundStyle(Palette.lime)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                Text(fx.homeTotalText(amounts, magnitude: true))
-                    .font(.splitAmount(28, weight: .bold))
-                    .foregroundStyle(result.missing.isEmpty && result.amount < 0 ? Palette.heroNegative : Palette.lime)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .contentTransition(.numericText())
+            VStack(alignment: .leading, spacing: 0) {
                 if result.missing.isEmpty && result.amount != 0 {
-                    Text(result.amount > 0 ? positive : negative)
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.onHero.opacity(0.7))
+                    Text(result.amount > 0 ? positive.prefix(1).capitalized + positive.dropFirst() : negative.prefix(1).capitalized + negative.dropFirst())
+                        .font(.headline)
+                        .foregroundStyle(Palette.onHero.opacity(0.85))
+                }
+                if result.missing.isEmpty {
+                    MoneyText(minor: abs(result.amount), currency: fx.home, size: 40,
+                              approximate: amounts.contains { $0.key != fx.home && $0.value != 0 })
+                        .foregroundStyle(result.amount < 0 ? Palette.heroNegative : Palette.lime)
+                        .contentTransition(.numericText())
+                } else {
+                    Text(fx.homeDisplayText(amounts, magnitude: true))
+                        .font(.splitAmount(24, weight: .bold))
+                        .foregroundStyle(Palette.onHero)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -348,10 +374,25 @@ struct HeroBalances: View {
 /// Two or three small figures under a hero balance (Paid, Share, Entries).
 struct HeroStats: View {
     var items: [(label: String, value: String)]
+    var vertical = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize {
+            if vertical {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                        if index > 0 { Rectangle().fill(Palette.onHero.opacity(0.1)).frame(height: 1) }
+                        HStack {
+                            Text(item.label).font(.subheadline).foregroundStyle(Palette.onHero.opacity(0.65))
+                            Spacer(minLength: Spacing.xs)
+                            Text(item.value).font(.splitAmount(17)).foregroundStyle(Palette.onHero).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .padding(.vertical, 10)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .background(Palette.onHero.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Spacing.xs) { cells }
             } else {
                 HStack(alignment: .top, spacing: Spacing.s) { cells }
@@ -386,5 +427,71 @@ extension View {
                                    .init(color: .black.opacity(0), location: 1)],
                            startPoint: .leading, endPoint: .trailing)
         )
+    }
+}
+
+/// An amount set like a price tag: a small raised currency mark, a large
+/// whole number and small raised cents, so big balances read at a glance.
+struct MoneyText: View {
+    let minor: Int64
+    let currency: String
+    var size: CGFloat = 34
+    var weight: Font.Weight = .bold
+    var approximate: Bool = false
+
+    var body: some View {
+        let parts = MoneyText.parts(abs(minor), currency)
+        let small = Font.splitAmount(size * 0.5, weight: weight)
+        let raise = size * 0.36
+        Text("\(Text(approximate ? "≈ " : "").font(small).foregroundStyle(.secondary))\(Text(minor < 0 ? "−" : "").font(.splitAmount(size, weight: weight)))\(Text(parts.symbol).font(small).baselineOffset(raise))\(Text(parts.whole).font(.splitAmount(size, weight: weight)))\(Text(parts.fraction).font(small).baselineOffset(raise))")
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .accessibilityLabel((approximate ? "about " : "") + Money.display(minor, currency))
+    }
+
+    static func parts(_ minor: Int64, _ currency: String) -> (symbol: String, whole: String, fraction: String) {
+        let symbolFormatter = NumberFormatter()
+        symbolFormatter.numberStyle = .currency
+        symbolFormatter.locale = Locale(identifier: "en_US")
+        symbolFormatter.currencyCode = currency
+        var symbol = symbolFormatter.currencySymbol ?? currency
+        if symbol == currency { symbol += " " }
+        let grouping = NumberFormatter()
+        grouping.numberStyle = .decimal
+        grouping.maximumFractionDigits = 0
+        let whole = grouping.string(from: NSNumber(value: minor / 100)) ?? "\(minor / 100)"
+        let decimal = Locale.current.decimalSeparator ?? "."
+        return (symbol, whole, decimal + String(format: "%02lld", minor % 100))
+    }
+}
+
+/// Overlapping initials for a handful of people, with a count for the rest.
+struct AvatarStack: View {
+    let names: [String]
+    var size: CGFloat = 28
+    var limit: Int = 4
+    var ring: Color = Palette.hero
+    var tint: Color? = nil
+    /// Text colour for the "+N" overflow, readable on `ring`.
+    var onRing: Color = Palette.onHero
+
+    var body: some View {
+        HStack(spacing: -size * 0.22) {
+            ForEach(Array(names.prefix(limit).enumerated()), id: \.offset) { _, name in
+                Avatar(name: name, size: size, tint: tint)
+                    .background(Circle().fill(ring))
+                    .overlay(Circle().stroke(ring, lineWidth: 2))
+            }
+            if names.count > limit {
+                Text("+\(names.count - limit)")
+                    .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(onRing.opacity(0.14)))
+                    .background(Circle().fill(ring))
+                    .overlay(Circle().stroke(ring, lineWidth: 2))
+                    .foregroundStyle(onRing.opacity(0.85))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

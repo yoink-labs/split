@@ -16,6 +16,74 @@ private struct ConnectedComputer: Decodable, Identifiable {
     }
 }
 
+private struct IssuedToken: Decodable {
+    let token: String
+}
+
+/// The web's setup snippets, so a computer can be connected from the phone.
+private enum SetupClient: String, CaseIterable, Identifiable {
+    case terminal = "Terminal", claudeCode = "Claude Code", claudeDesktop = "Claude Desktop", cursor = "Cursor", codex = "Codex", remote = "Remote MCP"
+    var id: String { rawValue }
+    static let mcpURL = "https://split-api.yoinklabs.dev/mcp"
+    var file: String {
+        switch self {
+        case .terminal, .claudeCode: "Terminal"
+        case .claudeDesktop: "claude_desktop_config.json"
+        case .cursor: "~/.cursor/mcp.json"
+        case .codex: "~/.codex/config.toml"
+        case .remote: "Streamable HTTP"
+        }
+    }
+    var code: String {
+        let local = "{\n  \"mcpServers\": {\n    \"split\": {\n      \"command\": \"/path/to/split-finance\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}"
+        switch self {
+        case .terminal: return "brew install yoink-labs/tap/split\nsplit-finance login"
+        case .claudeCode: return "claude mcp add split -- \"$(command -v split-finance)\" mcp"
+        case .claudeDesktop, .cursor: return local
+        case .codex: return "[mcp_servers.split]\ncommand = \"/path/to/split-finance\"\nargs = [\"mcp\"]"
+        case .remote: return "\(Self.mcpURL)\nAuthorization: Bearer <SPLIT_TOKEN>"
+        }
+    }
+    var note: String {
+        switch self {
+        case .terminal: "Then enter the code it shows under Connect a computer."
+        case .claudeCode: "Run it in your project, then open /mcp."
+        case .claudeDesktop: "Settings → Developer → Edit Config."
+        case .cursor, .codex: "Install and sign in with Terminal first."
+        case .remote: "Create a token below and use it in place of <SPLIT_TOKEN>."
+        }
+    }
+}
+
+private struct CodeSnippet: View {
+    var label: String
+    var code: String
+    @State private var copied = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button(copied ? "Copied" : "Copy") {
+                    UIPasteboard.general.string = code
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.borderless)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(code)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize()
+                    .padding(10)
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.raised))
+        }
+    }
+}
+
 private struct ComputerReview: Decodable {
     let name: String
     let scope: String?
@@ -30,6 +98,9 @@ struct DeviceAccessView: View {
     @State private var revoke: ConnectedComputer?
     @State private var busy = false
     @State private var message = ""
+    @State private var tokenName = ""
+    @State private var issued: String?
+    @State private var client: SetupClient = .terminal
 
     private func perform(_ action: @escaping () async throws -> Void) {
         guard !busy else { return }
@@ -42,6 +113,7 @@ struct DeviceAccessView: View {
     }
 
     private func refresh() async throws {
+        guard !store.isDemo else { return }
         let data = try await store.request(path: "/v1/device/tokens")
         computers = try JSONDecoder().decode([ConnectedComputer].self, from: data)
     }
@@ -51,8 +123,14 @@ struct DeviceAccessView: View {
             Group {
             // Device access is a live-account screen; the background matches the rest of the app.
 
-            Section("Connect a computer") {
-                Text("Enter the code shown by the app or command-line tool you want to connect.")
+            Section("Setup") {
+                Picker("Client", selection: $client) {
+                    ForEach(SetupClient.allCases) { Text($0.rawValue).tag($0) }
+                }
+                CodeSnippet(label: client.file, code: client.code)
+                Text(client.note).font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 TextField("Device code", text: $code)
                     .textInputAutocapitalization(.characters).autocorrectionDisabled()
                     .accessibilityIdentifier("device-code")
@@ -77,14 +155,48 @@ struct DeviceAccessView: View {
                 } else {
                     Button("Review computer") {
                         perform {
+                            guard !store.isDemo else { throw LedgerError.invalid("Sign in to connect a computer.") }
                             let submitted = code
                             let data = try await store.request(path: "/v1/device/review", body: JSONEncoder().encode(["code":submitted]))
                             if code == submitted { review = try JSONDecoder().decode(ComputerReview.self, from: data) }
                         }
                     }.disabled(code.filter { !$0.isWhitespace && $0 != "-" }.count != 8)
                 }
+            } header: {
+                Text("Connect a computer")
+            } footer: {
+                Text("Enter the code from split-finance login or a connected app.")
             }
             if !message.isEmpty { Text(message) }
+            Section {
+                if let issued {
+                    Text(store.isDemo ? "Sample token, for preview only." : "Save this token now. It’s only shown once.")
+                        .font(.subheadline.weight(.semibold))
+                    CodeSnippet(label: "Token", code: issued)
+                    Button("Done") { self.issued = nil }
+                } else {
+                    TextField("Token name, like Codex on my laptop", text: $tokenName)
+                        .textInputAutocapitalization(.sentences)
+                    Button("Create token") {
+                        perform {
+                            let name = tokenName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if store.isDemo {
+                                issued = "split_demo_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+                            } else {
+                                let data = try await store.request(path: "/v1/device/tokens", body: JSONEncoder().encode(["name": name]))
+                                issued = try JSONDecoder().decode(IssuedToken.self, from: data).token
+                                try await refresh()
+                            }
+                            tokenName = ""
+                        }
+                    }
+                    .disabled(tokenName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            } header: {
+                Text("Remote MCP token")
+            } footer: {
+                Text("Lets a client read and change your groups and expenses.")
+            }
             Section("Authorized computers") {
                 if computers.isEmpty { Text("No connected computers").foregroundStyle(.secondary) }
                 ForEach(computers) { computer in
@@ -104,7 +216,7 @@ struct DeviceAccessView: View {
         .scrollContentBackground(.hidden)
         .background(AppBackground())
         .disabled(busy)
-        .navigationTitle("Connected computers")
+        .navigationTitle("AI & CLI")
         .task { do { try await refresh() } catch { message = error.localizedDescription } }
         .refreshable { do { try await refresh() } catch { message = error.localizedDescription } }
         .alert("Revoke computer access?", isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } }), presenting: revoke) { device in

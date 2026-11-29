@@ -18,7 +18,7 @@ struct PeopleBreakdownCard: View {
         Card {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 HStack(alignment: .firstTextBaseline) {
-                    SectionHeader(title: "By person", subtitle: "What each person paid against their share")
+                    SectionHeader(title: "By person")
                     swatches
                 }
                 VStack(spacing: 2) {

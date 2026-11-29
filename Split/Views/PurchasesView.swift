@@ -69,7 +69,7 @@ struct PurchasesSection:View {
             if bill.tip > 0 { totalRow("Tip", value: fx.entryText(entry, amount: bill.tip)) }
             if bill.openCount > 0 {
                 totalRow("Open total", value: fx.entryText(entry, amount: bill.openTotal), strong: true)
-                Text("Open items stay with \(payerName) until someone claims them. The open total includes each item’s share of tax and tip.")
+                Text("Open items stay with \(payerName) until claimed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ struct PurchasesSection:View {
         link.queryItems = [URLQueryItem(name: "tab", value: "receipts"), URLQueryItem(name: "receipt", value: entry.id)]
         let titles = bill.items.filter { $0.memberIDs.isEmpty }.map { "• " + $0.title }
         return (["Please claim your purchases on \(entry.title) in \(group.name).",
-                 "\(Money.text(bill.openTotal, entry.currency)) unclaimed, including tax and tip."] + titles
+                 "\(Money.display(bill.openTotal, entry.currency)) unclaimed, including tax and tip."] + titles
                 + [link.url?.absoluteString ?? ""]).joined(separator: "\n")
     }
 
@@ -299,7 +299,7 @@ struct ClaimSheet:View {
     private var footnote: String {
         if item == nil {
             return entry.openPurchaseCount > 0
-                ? "The remaining open items are divided evenly among these people. Closing locks every claim."
+                ? "Open items split evenly. Closing locks claims."
                 : "All items are claimed. Closing locks every claim."
         }
         if selected.isEmpty { return "Nobody selected. The item stays open and goes to \(payerName)." }

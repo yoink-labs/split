@@ -115,7 +115,7 @@ struct FriendSettingsView: View {
     }
 
     private func showRequestNotice() {
-        notice = "If this person can receive your request, it will appear in their Invitations."
+        notice = "They’ll see it in their invitations."
     }
 
     private func answer(_ invitation: GroupInvitation, accept: Bool) {

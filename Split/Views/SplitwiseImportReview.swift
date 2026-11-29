@@ -155,7 +155,7 @@ struct SplitwiseAnalyticsPreview: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Analytics preview in \(conversion.currency)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             if conversion.estimated {
-                Text("Estimates use published rates for each transaction’s date, or the previous available rate.")
+                Text("Estimated at each day’s published rate.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             metric("Expenses (\(expenses.count))", amount(expenses.reduce(0) { $0 + $1.amount }))
@@ -180,7 +180,7 @@ struct SplitwiseAnalyticsPreview: View {
     }
 
     private func amount(_ value: Int64) -> String {
-        (conversion.estimated ? "≈ " : "") + Money.text(value, conversion.currency)
+        (conversion.estimated ? "≈ " : "") + Money.display(value, conversion.currency)
     }
 
     private func metric(_ label: String, _ value: String) -> some View {

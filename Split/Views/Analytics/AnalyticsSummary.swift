@@ -18,13 +18,10 @@ struct AnalyticsSummary: View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(totalTitle)
-                    .font(.splitEyebrow)
-                    .foregroundStyle(Palette.lime.opacity(0.75))
-                Text(format.money(report.total))
-                    .font(.splitDisplay(38))
+                    .font(.headline)
+                    .foregroundStyle(Palette.onHero)
+                MoneyText(minor: report.total, currency: home, size: 46, approximate: format.estimated)
                     .foregroundStyle(Palette.lime)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
                     .contentTransition(.numericText())
             }
             .accessibilityElement(children: .combine)
@@ -59,12 +56,12 @@ struct AnalyticsSummary: View {
 
     private var note: String {
         var parts: [String] = []
-        if report.estimated { parts.append("≈ marks amounts converted to \(home) at saved or published rates.") }
+        if report.estimated { parts.append("≈ converted to \(home)") }
         if report.excluded > 0 {
             let one = report.excluded == 1
-            parts.append("\(AnalyticsFormat.count(report.excluded, "expense")) \(one ? "has" : "have") no \(home) rate yet and \(one ? "is" : "are") shown only under currency.")
+            parts.append("\(AnalyticsFormat.count(report.excluded, "expense")) without a rate, shown under currency")
         }
-        return parts.joined(separator: " ")
+        return parts.joined(separator: " · ")
     }
 
     private var expensesStat: some View {

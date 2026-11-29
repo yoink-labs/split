@@ -139,7 +139,7 @@ final class FXTests: XCTestCase {
                                   source: "BCRA", statementAmount: 2437)
         XCTAssertEqual(store.homeEntry(entry)?.splits.map(\.amount), [813, 812, 812])
         XCTAssertEqual(store.entryNet(entry, for: "a").amount, 1624)
-        XCTAssertEqual(store.entryNet(entry, for: "a").text, "USD 16.24")
+        XCTAssertEqual(store.entryNet(entry, for: "a").text, "$16.24")
         XCTAssertEqual(store.entryNet(entry, for: "b").amount, -812)
     }
 

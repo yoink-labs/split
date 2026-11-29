@@ -8,6 +8,10 @@ enum GroupDetailSheet: Identifiable {
     case receipt(LedgerEntry)
     case transaction(LedgerEntry)
     case credit(ExpenseGroup)
+    case settings(ExpenseGroup)
+    case combine(ExpenseGroup)
+    case exportPDF(ExpenseGroup)
+    case insights(ExpenseGroup)
 
     var id: String {
         switch self {
@@ -18,6 +22,10 @@ enum GroupDetailSheet: Identifiable {
         case .receipt(let entry): "receipt-\(entry.id)"
         case .transaction(let entry): "transaction-\(entry.id)"
         case .credit(let group): "credit-\(group.id)"
+        case .settings(let group): "settings-\(group.id)"
+        case .combine(let group): "combine-\(group.id)"
+        case .exportPDF(let group): "pdf-\(group.id)"
+        case .insights(let group): "insights-\(group.id)"
         }
     }
 
@@ -30,6 +38,21 @@ enum GroupDetailSheet: Identifiable {
         case .receipt(let entry): EntrySheet(entry: entry)
         case .transaction(let entry): EntrySheet(entry: entry, showsBreakdownFirst: true)
         case .credit(let group): RefundComposer(group: group)
+        case .settings(let group): GroupTools(group: group)
+        case .combine(let group): ExpenseCombinationsView(group: group)
+        case .exportPDF(let group): DoneSheet { GroupPDFExportView(groupID: group.id) }
+        case .insights(let group): DoneSheet { AnalyticsView(groupID: group.id) }
+        }
+    }
+}
+
+/// A pushed-style screen shown as a sheet with its own Done button.
+private struct DoneSheet<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder var content: Content
+    var body: some View {
+        NavigationStack {
+            content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }
@@ -43,11 +66,8 @@ struct GroupDetail: View {
     @EnvironmentObject private var store: ExpenseStore
     @EnvironmentObject private var session: SessionStore
     @State private var presentedSheet: GroupDetailSheet?
-    @State private var settings = false
-    @State private var insights = false
-    @State private var combining = false
-    @State private var exportingPDF = false
     @State private var section: Section = .overview
+    @Namespace private var tabSpace
     @State private var statsWidth: CGFloat = 600
     @State private var phase: TripPhase?
     @State private var groupByPhase = false
@@ -138,8 +158,8 @@ struct GroupDetail: View {
                             let canCombine = group.members.contains(where: { $0.userID == store.currentUserID && $0.userID != nil && $0.removed != true })
                             GroupTransactionsView(group: group, entries: entries, phase: $phase, groupByPhase: $groupByPhase,
                                                   open: { present(.transaction($0)) },
-                                                  exportPDF: { exportingPDF = true },
-                                                  combine: canCombine ? { combining = true } : nil)
+                                                  exportPDF: { present(.exportPDF(group)) },
+                                                  combine: canCombine ? { present(.combine(group)) } : nil)
                         case .ledger:
                             expensesSection(group)
                         case .members:
@@ -160,33 +180,13 @@ struct GroupDetail: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { present(.balances(group)) } label: { Label("Balances", systemImage: "chart.pie") }
-                        Menu {
-                            Button { present(.credit(group)) } label: { Label("Record a credit", systemImage: "arrow.uturn.backward") }
-                            Button { insights = true } label: { Label("Analytics", systemImage: "chart.bar.xaxis") }
-                            Button { settings = true } label: { Label("Group settings", systemImage: "slider.horizontal.3") }
-                        } label: {
-                            Label("More", systemImage: "ellipsis.circle")
-                        }
-                    }
-                }
-                .sheet(isPresented: $showingDailyCosts) {
-                    DailyCostsView(scope: AnalyticsScope(group: group, allGroups: [group], allEntries: entries, currentUserID: store.currentUserID))
-                }
-                .sheet(isPresented: $combining) { ExpenseCombinationsView(group: group) }
-                .sheet(isPresented: $settings) { GroupTools(group: group) }
-                .sheet(isPresented: $exportingPDF) {
-                    NavigationStack {
-                        GroupPDFExportView(groupID: group.id)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { exportingPDF = false } } }
-                    }
-                }
-                .sheet(isPresented: $insights) {
-                    NavigationStack {
-                        AnalyticsView(groupID: group.id)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { insights = false } } }
+                        moreMenu(group)
                     }
                 }
                 .sheet(item: $presentedSheet) { $0.content }
+                .sheet(isPresented: $showingDailyCosts) {
+                    DailyCostsView(scope: AnalyticsScope(group: group, allGroups: [group], allEntries: entries, currentUserID: store.currentUserID))
+                }
             } else {
                 ContentUnavailableView("Group unavailable", systemImage: "person.2.slash")
                     .background(AppBackground())
@@ -208,18 +208,75 @@ struct GroupDetail: View {
         }
     }
 
-    /// The segmented control where all five tabs fit; otherwise a row of
-    /// scrolling pills, so every tab stays visible instead of hiding in a menu.
+    /// A count beside the tabs that hold work: transactions, open receipts
+    /// (amber, they need claims) and people.
+    private func badge(_ tab: Section) -> (text: String, alert: Bool)? {
+        switch tab {
+        case .transactions: entries.isEmpty ? nil : (String(entries.count), false)
+        case .receipts: openCount > 0 ? (String(openCount), true) : nil
+        default: nil
+        }
+    }
+
+    private func tabLabel(_ tab: Section, selected: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(tab.rawValue).font(.subheadline.weight(.semibold)).lineLimit(1)
+            if let badge = badge(tab) {
+                Text(badge.text)
+                    .font(.caption2.weight(.bold)).monospacedDigit()
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(badge.alert ? Palette.amber.opacity(selected ? 0.9 : 0.22) : (selected ? Palette.paper.opacity(0.2) : Palette.line)))
+                    .foregroundStyle(badge.alert ? (selected ? Palette.ink : Palette.amber) : (selected ? Palette.paper : Color.secondary))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 36)
+        .foregroundStyle(selected ? Palette.paper : Palette.ink)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(badge(tab).map { "\(tab.rawValue), \($0.text)\($0.alert ? " open" : "")" } ?? tab.rawValue)
+    }
+
+    /// One track with a sliding selection where every tab fits; otherwise
+    /// the same tabs as scrolling pills, so none hides in a menu.
     @ViewBuilder private var workspacePicker: some View {
         ViewThatFits(in: .horizontal) {
-            sectionPicker.pickerStyle(.segmented).frame(minWidth: 440)
+            HStack(spacing: 2) {
+                ForEach(Section.allCases, id: \.self) { tab in
+                    Button {
+                        withAnimation(.snappy(duration: 0.28)) { section = tab }
+                    } label: {
+                        tabLabel(tab, selected: section == tab)
+                            .frame(maxWidth: .infinity)
+                            .background {
+                                if section == tab {
+                                    Capsule().fill(Palette.evergreen).matchedGeometryEffect(id: "tab", in: tabSpace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(section == tab ? [.isSelected, .isButton] : .isButton)
+                }
+            }
+            .padding(3)
+            .background(Capsule().fill(Palette.raised))
+            .overlay(Capsule().stroke(Palette.line))
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, alignment: .leading)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.xs) {
                         ForEach(Section.allCases, id: \.self) { tab in
-                            Chip(title: tab.rawValue, selected: section == tab) {
+                            Button {
                                 withAnimation(.snappy(duration: 0.25)) { section = tab }
+                            } label: {
+                                tabLabel(tab, selected: section == tab)
+                                    .background(Capsule().fill(section == tab ? Palette.evergreen : Palette.raised))
+                                    .overlay(Capsule().stroke(section == tab ? Color.clear : Palette.line))
+                                    .contentShape(Capsule())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(section == tab ? .isSelected : [])
                             .id(tab)
                         }
                     }
@@ -228,15 +285,27 @@ struct GroupDetail: View {
                 }
                 .trailingScrollFade()
                 .onChange(of: section) { _, tab in withAnimation(.snappy) { proxy.scrollTo(tab, anchor: .center) } }
+                .onAppear { proxy.scrollTo(section, anchor: .center) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Group workspace")
         }
     }
 
-    private var sectionPicker: some View {
-        Picker("Group workspace", selection: $section) {
-            ForEach(Section.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
+    private func moreMenu(_ group: ExpenseGroup) -> some View {
+        Menu {
+            Button { present(.credit(group)) } label: { Label("Record a credit", systemImage: "arrow.uturn.backward") }
+            Button { present(.insights(group)) } label: { Label("Analytics", systemImage: "chart.bar.xaxis") }
+            SwiftUI.Section {
+                Button { present(.exportPDF(group)) } label: { Label("Export PDF", systemImage: "doc.richtext") }
+                ShareLink(item: LedgerCSVExport(group: group, entries: entries),
+                          preview: SharePreview("\(group.name) expenses.csv")) {
+                    Label("Export CSV", systemImage: "tablecells")
+                }
+            }
+            Button { present(.settings(group)) } label: { Label("Group settings", systemImage: "slider.horizontal.3") }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
         }
     }
 
@@ -250,33 +319,61 @@ struct GroupDetail: View {
 
     private func header(_ group: ExpenseGroup) -> some View {
         let people = group.members.filter { $0.removed != true }
-        let kind = group.kind == "trip" ? "Trip" : group.kind == "home" ? "Home" : "Friends"
-        let meta = [kind, group.currency, "\(people.count) \(people.count == 1 ? "person" : "people")", tripDates(group)]
-            .compactMap { $0 }.joined(separator: " · ")
-        return HStack(alignment: .center, spacing: Spacing.s) {
-            Image(systemName: group.symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .frame(width: 48, height: 48)
-                .background(Palette.lime.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .foregroundStyle(Palette.ink)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(group.name)
-                    .font(.splitDisplay(24))
+        let kind = group.kind == "trip" ? ("Trip", "airplane") : group.kind == "home" ? ("Home", "house") : ("Friends", "person.2")
+        return VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(alignment: .center, spacing: Spacing.s) {
+                Image(systemName: group.symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 48, height: 48)
+                    .background(Palette.lime.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .accessibilityAddTraits(.isHeader)
-                Text(meta)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                if let description = group.description {
-                    Text(description).font(.subheadline).foregroundStyle(.tertiary).lineLimit(2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(group.name)
+                        .font(.splitDisplay(24))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .accessibilityAddTraits(.isHeader)
+                    if let description = group.description {
+                        Text(description).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        metaPill(kind.0, symbol: kind.1)
+                        metaPill(group.currency, symbol: "banknote")
+                        if let dates = tripDates(group) { metaPill(dates, symbol: "calendar") }
+                        if group.archived == true { metaPill("Archived", symbol: "archivebox") }
+                    }
+                }
+                .trailingScrollFade()
+                Button { section = .members } label: {
+                    HStack(spacing: 6) {
+                        AvatarStack(names: people.map(\.name), size: 26, limit: 3, ring: Palette.paper, onRing: Palette.ink)
+                        Text("\(people.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                    }
+                    .frame(minHeight: HitTarget.minimum)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(people.count) \(people.count == 1 ? "person" : "people"), show members")
+            }
         }
+    }
+
+    private func metaPill(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .labelStyle(PillLabelStyle())
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Palette.ink.opacity(0.85))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Capsule().fill(Palette.raised))
+            .overlay(Capsule().stroke(Palette.line))
+            .fixedSize()
     }
 
     private func expenseActions(_ group: ExpenseGroup) -> some View {
@@ -287,21 +384,7 @@ struct GroupDetail: View {
         }
     }
 
-    private func tripDates(_ group: ExpenseGroup) -> String? {
-        guard group.kind == "trip" else { return nil }
-        let start = group.startDate.flatMap(Exchange.date(fromDay:))
-        let end = group.endDate.flatMap(Exchange.date(fromDay:))
-        switch (start, end) {
-        case let (start?, end?):
-            let formatter = DateIntervalFormatter()
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .none
-            return formatter.string(from: start, to: end)
-        case let (start?, nil): return "Starts " + start.formatted(date: .abbreviated, time: .omitted)
-        case let (nil, end?): return "Ends " + end.formatted(date: .abbreviated, time: .omitted)
-        case (nil, nil): return nil
-        }
-    }
+    private func tripDates(_ group: ExpenseGroup) -> String? { group.kind == "trip" ? group.dateRangeText : nil }
 
     /// Your position in the group, the one thing to act on, in the ink card
     /// shared with Home; the two everyday actions sit right under it.
@@ -310,62 +393,54 @@ struct GroupDetail: View {
         let net = fx.total(balances, in: fx.home)
         let settled = balances.values.allSatisfy { $0 == 0 }
         let wide = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-        let caption = !net.missing.isEmpty ? "Some exchange rates are unavailable"
-            : settled ? "Nobody owes you and you owe nobody"
-            : net.amount > 0 ? "you’re owed in this group" : "you owe in this group"
+        let approximate = balances.contains { $0.key != fx.home && $0.value != 0 }
+        let title = !net.missing.isEmpty ? "Your balance" : settled || net.amount == 0 ? "All square" : net.amount > 0 ? "You’re owed" : "You owe"
         let figure = VStack(alignment: .leading, spacing: 4) {
-            Text("Your balance")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.onHero.opacity(0.75))
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(Palette.onHero)
             if settled {
                 Label("Settled up", systemImage: "checkmark.circle.fill")
-                    .font(.splitAmount(30, weight: .bold))
+                    .font(.splitDisplay(wide ? 34 : 28))
                     .foregroundStyle(Palette.lime)
+            } else if !net.missing.isEmpty {
+                Text("Some exchange rates are unavailable")
+                    .font(.splitDisplay(22))
+                    .foregroundStyle(Palette.onHero)
             } else {
-                Text(fx.homeTotalText(balances, magnitude: true))
-                    .font(.splitAmount(wide ? 36 : 30, weight: .bold))
-                    .foregroundStyle(net.missing.isEmpty && net.amount < 0 ? Palette.heroNegative : Palette.lime)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                MoneyText(minor: abs(net.amount), currency: fx.home, size: wide ? 50 : 42, approximate: approximate)
+                    .foregroundStyle(net.amount < 0 ? Palette.heroNegative : Palette.lime)
                     .contentTransition(.numericText())
             }
             Button { present(.balances(group)) } label: {
                 HStack(spacing: 4) {
-                    Text(caption)
+                    Text("Everyone’s balances")
                     Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                 }
-                .font(.subheadline)
-                .foregroundStyle(Palette.onHero.opacity(0.75))
-                .frame(minHeight: 28)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Palette.onHero.opacity(0.7))
+                .frame(minHeight: HitTarget.minimum)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(caption). Show everyone’s balances")
+            .accessibilityLabel("Show everyone’s balances")
         }
         let add = SplitActionButton(title: "Add expense", symbol: "plus", prominent: true) { present(.expense(group)) }
             .accessibilityIdentifier("group-add-expense")
         let settle = SplitActionButton(title: "Settle up", symbol: "arrow.left.arrow.right") { present(.settlement(group)) }
             .environment(\.colorScheme, .dark)
-        let stacked = VStack(alignment: .leading, spacing: Spacing.m) {
-            figure
-            ActionBar { add; settle }
-        }
         return Group {
             if wide {
-                // Side by side only when both buttons keep their full titles.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: Spacing.xl) {
-                        figure.fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 0)
-                        HStack(spacing: Spacing.xs) {
-                            add.fixedSize(horizontal: true, vertical: false)
-                            settle.fixedSize(horizontal: true, vertical: false)
-                        }
-                    }
-                    stacked
+                HStack(alignment: .center, spacing: Spacing.xl) {
+                    figure.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: Spacing.xs) { add; settle }
+                        .frame(width: 220)
                 }
             } else {
-                stacked
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    figure
+                    ActionBar { add; settle }
+                }
             }
         }
         .padding(wide ? Spacing.xl : 18)
@@ -384,19 +459,19 @@ struct GroupDetail: View {
         let projected = expenses.compactMap(fx.homeEntry)
         let spending = Analytics.personSpend(group, entries: projected, currency: fx.home, people: me).first
         let share = projected.count == expenses.count
-            ? (expenses.contains { $0.currency != fx.home } ? "≈ " : "") + Money.text(spending?.share ?? 0, fx.home)
+            ? (expenses.contains { $0.currency != fx.home } ? "≈ " : "") + Money.display(spending?.share ?? 0, fx.home)
             : "Rate unavailable"
         let cells = Group {
-            Button { insights = true } label: {
+            Button { present(.insights(group)) } label: {
                 statistic("Group spend", value: fx.spendingText(expenses), detail: "\(expenses.count) \(expenses.count == 1 ? "expense" : "expenses")", chevron: true)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens spending insights")
             statDivider
-            statistic("Your share", value: share, detail: "What you consumed")
+            statistic("Your share", value: share, detail: "")
             statDivider
             Button { section = .receipts } label: {
-                statistic("Unclaimed items", value: String(openCount), detail: openCount > 0 ? "Waiting on receipts" : "All claimed",
+                statistic("Unclaimed items", value: String(openCount), detail: openCount > 0 ? "" : "All claimed",
                           tint: openCount > 0 ? Palette.amber : Palette.ink, chevron: openCount > 0)
             }
             .buttonStyle(.plain)
@@ -441,7 +516,7 @@ struct GroupDetail: View {
                 HStack(spacing: Spacing.s) {
                     VStack(alignment: .leading, spacing: 1) {
                         caption
-                        Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
                     }
                     Spacer(minLength: Spacing.xs)
                     figure.layoutPriority(1)
@@ -475,6 +550,16 @@ struct GroupDetail: View {
             }
             .buttonStyle(.bordered)
             PendingSettlementsView(groupID: group.id)
+            let category = GroupCategoryCard(entries: entries) { present(.insights(group)) }
+            let transfers = GroupTransfersCard(group: group, entries: entries, currentUserID: store.currentUserID) { present(.settlement(group)) }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Spacing.m) {
+                    category.frame(minWidth: 340)
+                    transfers.frame(minWidth: 300)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: Spacing.m) { category; transfers }
+            }
             SectionHeader(title: "Recent activity", actionTitle: entries.isEmpty ? nil : "See all") {
                 clearLedgerFilters()
                 section = .ledger
@@ -556,7 +641,7 @@ struct GroupDetail: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             if mine == .owe {
-                Text("Shows expenses where your share is more than you paid, leaving out expenses marked handled. Settle up shows what you owe after payments.")
+                Text("Expenses where your share is more than you paid.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -628,6 +713,7 @@ struct GroupBalancesView: View {
     @EnvironmentObject private var session: SessionStore
     @Environment(\.dismiss) private var dismiss
     @State private var settling: Transfer?
+    @State private var showAllPayments = false
 
     private var group: ExpenseGroup? { store.group(groupID) }
     private var entries: [LedgerEntry] { group.map { store.entries(in: $0) } ?? [] }
@@ -646,7 +732,8 @@ struct GroupBalancesView: View {
                         ForEach(currencies, id: \.self) { currency in
                             currencySection(group, currency: currency)
                         }
-                        Text("Balance estimates use available exchange rates. Record each payment in the currency sent.")
+                        paymentsSection(group)
+                        Text("Record each payment in the currency you sent.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -680,30 +767,41 @@ struct GroupBalancesView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Suggested payments · \(currency)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(transfers) { transfer in
-                            Button { settling = transfer } label: {
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text("\(name(transfer.from, group)) → \(name(transfer.to, group))")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Palette.ink)
-                                        Text(fx.homeText(transfer.amount, currency: currency)).font(.subheadline.weight(.semibold))
-                                        if currency != fx.home {
-                                            Text("Pay \(Money.text(transfer.amount, currency))")
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer()
-                                    if group.members.contains(where: { $0.id == transfer.from && $0.userID == store.currentUserID }) {
-                                        Text("Settle").font(.caption.weight(.bold)).foregroundStyle(Palette.evergreen)
+                            let mine = group.members.contains { $0.id == transfer.from && $0.userID == store.currentUserID && $0.userID != nil && $0.removed != true }
+                            let row = HStack(spacing: 10) {
+                                Avatar(name: name(transfer.from, group), size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(name(transfer.from, group)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                                    Label(name(transfer.to, group), systemImage: "arrow.right")
+                                        .labelStyle(PayeeLabelStyle())
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 6)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(Money.display(transfer.amount, currency)).font(.splitAmount(15)).foregroundStyle(Palette.ink)
+                                    if currency != fx.home {
+                                        Text(fx.homeDisplay(transfer.amount, currency: currency)).font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                                .lineLimit(1).fixedSize()
+                                if mine {
+                                    Text("Settle")
+                                        .font(.caption.weight(.bold))
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(Capsule().fill(Palette.lime))
+                                        .foregroundStyle(Palette.hero)
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .disabled(!group.members.contains { $0.id == transfer.from && $0.userID == store.currentUserID && $0.removed != true })
-                            .accessibilityLabel("Settle \(name(transfer.from, group)) to \(name(transfer.to, group)) \(Money.text(transfer.amount, currency))")
-                            if transfer.id != transfers.last?.id { Divider().overlay(Palette.line) }
+                            .frame(minHeight: 48)
+                            .contentShape(Rectangle())
+                            if mine {
+                                Button { settling = transfer } label: { row }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Settle \(Money.display(transfer.amount, currency)) to \(name(transfer.to, group))")
+                            } else {
+                                row.accessibilityElement(children: .combine)
+                            }
+                            if transfer.id != transfers.last?.id { RowDivider(inset: 40) }
                         }
                     }
                 }
@@ -714,6 +812,58 @@ struct GroupBalancesView: View {
     private func name(_ id: String, _ group: ExpenseGroup) -> String {
         let person = group.members.first { $0.id == id }
         return person?.userID == store.currentUserID ? "You" : (person?.name ?? "Member")
+    }
+
+    /// Payments people already recorded, newest first, so the group can see
+    /// what was paid as well as what is still owed.
+    @ViewBuilder private func paymentsSection(_ group: ExpenseGroup) -> some View {
+        let payments = entries.filter(\.isSettlement).sorted { $0.createdAt > $1.createdAt }
+        if !payments.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                SectionHeader(title: "Recorded payments")
+                Card(padding: 0) {
+                    ForEach(Array(payments.prefix(showAllPayments ? payments.count : 5).enumerated()), id: \.element.id) { index, payment in
+                        if index > 0 { RowDivider(inset: Spacing.m + 30 + 10) }
+                        NavigationLink(value: LedgerRoute.entry(group: group.id, id: payment.id)) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(Palette.evergreen.opacity(0.14)))
+                                    .foregroundStyle(Palette.evergreen)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(name(payment.paidBy, group)) → \(name(payment.splits.first?.memberID ?? "", group))")
+                                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                                    Text(LedgerDate.short(payment.createdAt)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 6)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(Money.display(payment.amount, payment.currency)).font(.splitAmount(14)).foregroundStyle(Palette.ink)
+                                    if payment.currency != fx.home {
+                                        Text(fx.homeDisplay(payment.amount, currency: payment.currency)).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .lineLimit(1).fixedSize()
+                                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, Spacing.m)
+                            .frame(minHeight: 54)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if payments.count > 5 {
+                        RowDivider(inset: 0)
+                        Button(showAllPayments ? "Show fewer" : "Show all \(payments.count)") {
+                            withAnimation(.snappy) { showAllPayments.toggle() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.evergreen)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.minimum)
+                    }
+                }
+            }
+        }
     }
 
     /// Balances with and without pending entries, so the group can see what is confirmed.
@@ -727,10 +877,10 @@ struct GroupBalancesView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         PendingBadge(note: nil)
-                        Text("\(pending.count) pending · \(Money.text(pending.reduce(0) { $0 + $1.settling.signedAmount }, currency))")
+                        Text("\(pending.count) pending · \(Money.display(pending.reduce(0) { $0 + $1.settling.signedAmount }, currency))")
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
-                    Text("Balances include pending entries. The confirmed column leaves them out.")
+                    Text("Confirmed leaves out pending entries.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Text("Person").frame(maxWidth: .infinity, alignment: .leading)
@@ -741,10 +891,10 @@ struct GroupBalancesView: View {
                     ForEach(ids, id: \.self) { id in
                         HStack {
                             Text(name(id, group)).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
-                            Text(Money.text(all[id] ?? 0, currency, signed: true)).font(.splitAmount(14))
+                            Text(Money.display(all[id] ?? 0, currency, signed: true)).font(.splitAmount(14))
                                 .foregroundStyle((all[id] ?? 0) < 0 ? Palette.negative : Palette.positive)
                                 .frame(width: 110, alignment: .trailing)
-                            Text(Money.text(confirmed[id] ?? 0, currency, signed: true)).font(.splitAmount(14))
+                            Text(Money.display(confirmed[id] ?? 0, currency, signed: true)).font(.splitAmount(14))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 100, alignment: .trailing)
                         }
@@ -771,34 +921,66 @@ struct GroupBalancesView: View {
 
     private func convertedSection(_ group: ExpenseGroup) -> some View {
         let perCurrency = Dictionary(uniqueKeysWithValues: currencies.map { ($0, Ledger.balances(entries, currency: $0)) })
-        let rows = group.members.compactMap { member -> (Person, [String: Int64])? in
+        let rows = group.members.compactMap { member -> (person: Person, amounts: [String: Int64], net: Int64)? in
             let amounts = perCurrency.mapValues { $0[member.id] ?? 0 }
-            return amounts.values.contains { $0 != 0 } ? (member, amounts) : nil
+            guard amounts.values.contains(where: { $0 != 0 }) else { return nil }
+            return (member, amounts, fx.total(amounts, in: fx.home).amount)
         }
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Balances · \(fx.home)").font(.headline)
-            Card(padding: 0) {
-                if rows.isEmpty {
+        let back = rows.filter { $0.net > 0 }.sorted { $0.net > $1.net }
+        let owe = rows.filter { $0.net <= 0 }.sorted { $0.net < $1.net }
+        let largest = max(rows.map { abs($0.net) }.max() ?? 1, 1)
+        return VStack(alignment: .leading, spacing: Spacing.m) {
+            if rows.isEmpty {
+                Card {
                     Label("Everyone’s square", systemImage: "checkmark.seal.fill")
-                        .font(.subheadline).foregroundStyle(.secondary).padding(14)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.element.0.id) { index, row in
-                            NavigationLink(value: LedgerRoute.member(group: group.id, seat: row.0.id)) {
-                                HStack(spacing: 10) {
-                                    Avatar(name: name(row.0.id, group), size: 32)
-                                    Text(name(row.0.id, group)).font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    BalanceLabel(amounts: row.1)
-                                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if !back.isEmpty { balanceGroup("Gets back", rows: back, largest: largest, group: group) }
+            if !owe.isEmpty { balanceGroup("Owes", rows: owe, largest: largest, group: group) }
+        }
+    }
+
+    /// One side of the group: each person with a bar sized against the
+    /// largest balance, so who matters most reads before any number.
+    private func balanceGroup(_ title: String, rows: [(person: Person, amounts: [String: Int64], net: Int64)], largest: Int64, group: ExpenseGroup) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(title).font(.headline).foregroundStyle(Palette.ink)
+            Card(padding: 0) {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.person.id) { index, row in
+                        NavigationLink(value: LedgerRoute.member(group: group.id, seat: row.person.id)) {
+                            HStack(spacing: 10) {
+                                Avatar(name: name(row.person.id, group), size: 32)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(name(row.person.id, group))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Palette.ink)
+                                        .lineLimit(1)
+                                    GeometryReader { proxy in
+                                        Capsule()
+                                            .fill(row.net > 0 ? Palette.positive : Palette.negative)
+                                            .opacity(0.55)
+                                            .frame(width: max(4, proxy.size.width * Double(abs(row.net)) / Double(largest)))
+                                    }
+                                    .frame(height: 4)
+                                    .accessibilityHidden(true)
                                 }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
+                                Text(fx.homeDisplayText(row.amounts, magnitude: true))
+                                    .font(.splitAmount(15))
+                                    .foregroundStyle(row.net > 0 ? Palette.positive : Palette.negative)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                             }
-                            .buttonStyle(.plain)
-                            if index < rows.count - 1 { Divider().overlay(Palette.line).padding(.leading, 56) }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: HitTarget.minimum)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        if index < rows.count - 1 { RowDivider(inset: 56) }
                     }
                 }
             }
@@ -897,7 +1079,7 @@ struct SettleUpView: View {
                         HStack(spacing: 10) {
                             Text("\(name(transfer.from)) pays \(name(transfer.to))").font(.headline).foregroundStyle(Palette.ink)
                             Spacer()
-                            Text(Money.text(transfer.amount, transfer.currency)).font(.splitAmount(16))
+                            Text(Money.display(transfer.amount, transfer.currency)).font(.splitAmount(16))
                         }
                     }
                 }
@@ -911,7 +1093,7 @@ struct SettleUpView: View {
                 }
                 .buttonStyle(SolidButton())
                 .disabled(saving || from.isEmpty || to.isEmpty)
-                Text("Report a payment that already happened. It counts toward balances immediately. The recipient can confirm receipt or deny it.")
+                Text("Counts right away. They can confirm or deny it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -934,7 +1116,7 @@ struct SettleUpView: View {
             Button("Settle anyway") { acknowledgedPending = true; save() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(pendingForPayment.count) pending \(pendingForPayment.count == 1 ? "entry" : "entries") (\(Money.text(pendingForPayment.reduce(0) { $0 + $1.settling.signedAmount }, settleCurrency))) may still change. If one is refunded or adjusted later, balances will move again.")
+            Text("\(pendingForPayment.count) pending \(pendingForPayment.count == 1 ? "entry" : "entries") (\(Money.display(pendingForPayment.reduce(0) { $0 + $1.settling.signedAmount }, settleCurrency))) may still change. If one is refunded or adjusted later, balances will move again.")
         }
     }
 
@@ -992,7 +1174,7 @@ struct SettleUpView: View {
                     .accessibilityLabel("Currency")
                 }
                 if currency != fx.home, let paid = Money.parse(amount), paid > 0 {
-                    Text(fx.homeText(paid, currency: currency))
+                    Text(fx.homeDisplay(paid, currency: currency))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1012,7 +1194,7 @@ struct SettleUpView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let exchange = payExchange {
                 let converted = Money.parse(amount).flatMap { FXMath.convert($0, rateE8: exchange.rateE8) }
-                Text("≈ " + (converted.map { Money.text($0, currentGroup.currency) } ?? currentGroup.currency + " —"))
+                Text("≈ " + (converted.map { Money.display($0, currentGroup.currency) } ?? currentGroup.currency + " —"))
                     .font(.splitAmount(17, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                 Text("at 1 \(currency) = \(FXMath.rateText(exchange.rateE8)) \(currentGroup.currency) (\(exchange.source == "Manual" ? "your rate" : exchange.source == "BCRA" ? "BCRA official" : "Frankfurter"), \(FXQuote.shortDay(exchange.date))). Settles \(currentGroup.currency) balances.")
@@ -1049,7 +1231,7 @@ struct SettleUpView: View {
 
     private var suggestionsCard: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            SectionHeader(title: "Suggested", subtitle: "The fewest payments that square you up. Tap one to fill it in.")
+            SectionHeader(title: "Suggested")
             Card(padding: 0) {
                 ForEach(suggestions) { suggestion in
                     let chosen = to == suggestion.to && currency == suggestion.currency && Money.parse(amount) == suggestion.amount
@@ -1061,7 +1243,7 @@ struct SettleUpView: View {
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(Money.text(suggestion.amount, suggestion.currency))
+                            Text(Money.display(suggestion.amount, suggestion.currency))
                                 .font(.splitAmount(15))
                                 .foregroundStyle(Palette.ink)
                                 .fixedSize()
@@ -1136,6 +1318,42 @@ struct SettleUpView: View {
             defer { saving = false }
             do { try await store.requestSettlement(payment); dismiss() }
             catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+private struct PayeeLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.caption2.weight(.bold))
+            configuration.title
+        }
+    }
+}
+
+private struct PillLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+            configuration.title.lineLimit(1)
+        }
+    }
+}
+
+extension ExpenseGroup {
+    /// "Nov 18 – 28, 2026", "Starts Nov 18, 2026" or nil.
+    var dateRangeText: String? {
+        let start = startDate.flatMap(Exchange.date(fromDay:))
+        let end = endDate.flatMap(Exchange.date(fromDay:))
+        switch (start, end) {
+        case let (start?, end?):
+            let formatter = DateIntervalFormatter()
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            return formatter.string(from: start, to: end)
+        case let (start?, nil): return "Starts " + start.formatted(date: .abbreviated, time: .omitted)
+        case let (nil, end?): return "Ends " + end.formatted(date: .abbreviated, time: .omitted)
+        case (nil, nil): return nil
         }
     }
 }

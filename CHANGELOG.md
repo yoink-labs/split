@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Explore your Home spending by category or group for this month or the last 30 days, and switch between your share and what you paid. Sort the matching transactions and open any row in your personal ledger.
+
 - Split web has a compact light and dark workspace, plus interactive Analytics donuts for categories, people and trip phases.
 - Refine the Split web dashboard, group pages, and forms with compact layouts, aligned amounts, and a more readable mobile ledger.
 

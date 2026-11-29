@@ -114,7 +114,7 @@ describe('CLI and MCP', () => {
     });
     for (const guest of [alex, maya]) {
       expect(await run('settle_up', {group, from: guest.id, to: amine.id, amount: '300.00'}))
-        .toMatchObject({status: 'approved'});
+        .toMatchObject({status: 'pending'});
     }
     expect((await run('balances', {group}))[0].settlements).toEqual([]);
     const refundDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -308,7 +308,7 @@ describe('CLI and MCP', () => {
     await run('expenses_delete',{...target,revision:fresh.revision,yes:true});
     const request = await run('settle_up',{group,from:other,to:payer,amount:'7.01'},outsider);
     expect(request.status).toBe('pending');
-    expect((await run('balances',{group})).find(b=>b.currency==='USD').settlements[0].amount).toBe(701);
+    expect((await run('balances',{group})).find(b=>b.currency==='USD').settlements).toEqual([]);
     const approve = new Request('https://test/v1/settlements/'+request.id+'/approve',{method:'POST'});
     expect((await handle(approve,env,'alex')).status).toBe(200);
     const balances = await run('balances',{group});

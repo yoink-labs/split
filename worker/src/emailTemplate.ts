@@ -73,7 +73,7 @@ export function describe(item: ActivityItem): { line: string; detail?: string } 
     }
     case 'settleRequests':
       return { line: `${item.actor} asked you to confirm a ${amount ? amount + ' ' : ''}payment`,
-        detail: 'Open Split to approve or decline it.' };
+        detail: 'Open Split to confirm receipt or decline it.' };
     case 'credits': {
       const label = item.variant === 'credit' ? 'credit' : 'refund';
       return { line: `${item.actor} recorded a ${amount ? amount + ' ' : ''}${label} to you`,

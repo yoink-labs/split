@@ -115,7 +115,7 @@ split profile avatar --avatar preset:ocean
 
 Use `--format` to select what an export file contains. With `--json --out`, the CLI writes the selected format to disk and prints a JSON object with the saved path.
 
-To delete a group in a terminal, `--yes` prompts you to type its name. For scripts and MCP, pass the revision from the preview as well. A payment recipient can approve or decline it. The payer can cancel it while approval is pending.
+To delete a group in a terminal, `--yes` prompts you to type its name. For scripts and MCP, pass the revision from the preview as well. Reported payments count immediately. Only the linked recipient can acknowledge receipt with `approve` or reverse the payment with `decline`.
 
 For a foreign expense, pass `--charged-amount 24.37` to `split expenses add` or
 `split expenses edit` to use the actual card total in the settlement currency.

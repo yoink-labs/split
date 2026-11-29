@@ -688,28 +688,32 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
       }
 
       // Create entry
-      const paymentResponse = path.match(/^\/v1\/settlements\/([\w-]+)\/(approve|decline|cancel)$/);
+      const paymentResponse = path.match(/^\/v1\/settlements\/([\w-]+)\/(approve|decline)$/);
       if (paymentResponse) {
         const [, id, action] = paymentResponse;
         const entry = data.settlementRequests?.find((payment) => payment.id === id);
-        const group = data.groups.find((item) => item.id === entry?.groupID);
-        const me = group?.members.find((member) => member.userID === DEMO_USER);
-        if (!entry || !me || (action === "cancel" ? entry.paidBy !== me.id : entry.splits[0]?.memberID !== me.id)) {
-          throw new Error("This payment request is unavailable.");
+        const me = entry && myMember(entry.groupID);
+        if (!entry || !me || me.removed || entry.splits[0]?.memberID !== me.id) {
+          throw new Error("Only the linked payment recipient can confirm or deny receipt.");
         }
         setData((prev) => ({
           ...prev,
           settlementRequests: prev.settlementRequests?.filter((payment) => payment.id !== id),
-          entries: action === "approve" ? [entry, ...prev.entries] : prev.entries,
+          entries: action === "approve"
+            ? prev.entries.map((payment) => payment.id === id ? { ...payment, paymentStatus: "approved" } : payment)
+            : prev.entries.filter((payment) => payment.id !== id),
         }));
         return { ok: true } as T;
       }
 
       if (path === "/v1/settlements" && body) {
-        const payment = body as Expense;
-        setData((prev) => ({
+        const entry = body as Expense;
+        const payment: Expense = { ...entry, editable: false, paymentStatus: "pending",
+          reportedAt: new Date().toISOString(), reporterMemberID: myMember(entry.groupID)?.id };
+        setData((prev) => prev.entries.some((item) => item.id === entry.id) ? prev : ({
           ...prev,
-          settlementRequests: [payment, ...(prev.settlementRequests ?? []).filter((entry) => entry.id !== payment.id)],
+          entries: [payment, ...prev.entries],
+          settlementRequests: [payment, ...(prev.settlementRequests ?? [])],
         }));
         return { ok: true, status: "pending" } as T;
       }

@@ -131,6 +131,16 @@ struct LedgerEntry: Codable, Identifiable, Equatable {
     var pending: Bool? = nil
     var pendingNote: String? = nil
     var combinedCount: Int? = nil
+    var paymentStatus: String? = nil
+    var reportedAt: String? = nil
+    var reporterMemberID: String? = nil
+    var paymentReceiptStatus: String? {
+        switch paymentStatus {
+        case "pending": "Awaiting receipt confirmation"
+        case "approved": "Receipt confirmed"
+        default: nil
+        }
+    }
     var phase: TripPhase? = nil
     var spread: ExpenseSpread? = nil
     var usesNights: Bool { splits.contains { $0.nights != nil } }
@@ -175,7 +185,7 @@ struct Snapshot: Codable, Equatable {
 }
 
 enum SettlementResponse: String {
-    case approve, decline, cancel
+    case approve, decline
 }
 struct OutboxItem: Codable, Identifiable {
     var id: String

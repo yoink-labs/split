@@ -816,6 +816,7 @@ struct SettleUpView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var paymentID = UUID().uuidString
     @State private var paymentDate = ISO8601DateFormatter().string(from: Date())
+    @State private var from = ""
     @State private var to = ""
     @State private var amount = ""
     @State private var currency = ""
@@ -856,7 +857,6 @@ struct SettleUpView: View {
     private var me: Person? { Analytics.me(in: currentGroup, userID: session.userID) }
     private var recipient: Person? { currentGroup.members.first { $0.id == to } }
     private var activeMembers: [Person] { currentGroup.members.filter { $0.removed != true } }
-    private var from: String { me?.id ?? "" }
 
     var body: some View {
         Group {
@@ -887,7 +887,7 @@ struct SettleUpView: View {
                     Card {
                         HStack(spacing: 12) {
                             Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.evergreen)
-                            Text("No suggested payments from you.").font(.subheadline.weight(.medium))
+                            Text("No suggested payments for this payer.").font(.subheadline.weight(.medium))
                             Spacer()
                         }
                     }
@@ -907,11 +907,11 @@ struct SettleUpView: View {
                 formCard
                 if let error { InlineError(text: error) }
                 Button { save() } label: {
-                    Label(saving ? "Sending…" : "Request approval", systemImage: "checkmark")
+                    Label(saving ? "Reporting…" : "Report payment", systemImage: "checkmark")
                 }
                 .buttonStyle(SolidButton())
                 .disabled(saving || from.isEmpty || to.isEmpty)
-                Text("Request approval for a payment you already made. The recipient confirms it before balances update.")
+                Text("Report a payment that already happened. It counts toward balances immediately. The recipient can confirm receipt or deny it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -942,13 +942,15 @@ struct SettleUpView: View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: Spacing.s) {
-                    VStack(spacing: 4) {
-                        Avatar(name: session.displayName, size: 44)
-                        Text("You").font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Picker("Paid by", selection: $from) {
+                        ForEach(activeMembers) { member in
+                            Text(member.name).tag(member.id)
+                        }
                     }
-                    .frame(minWidth: 64)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Paid by you")
+                    .onChange(of: from) { _, payer in
+                        if to == payer { to = activeMembers.first { $0.id != payer }?.id ?? "" }
+                    }
+                    .accessibilityLabel("Paid by")
                     Image(systemName: "arrow.right")
                         .font(.headline)
                         .foregroundStyle(Palette.evergreen)
@@ -1085,6 +1087,7 @@ struct SettleUpView: View {
     private func initialize() {
         guard !initialized else { return }
         initialized = true
+        from = transfer?.from ?? me?.id ?? ""
         currency = transfer?.currency ?? group.currency
         to = transfer?.to ?? activeMembers.first { $0.id != from }?.id ?? ""
         if let transfer { amount = Money.input(transfer.amount) }

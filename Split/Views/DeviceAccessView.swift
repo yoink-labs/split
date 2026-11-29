@@ -52,7 +52,7 @@ struct DeviceAccessView: View {
             // Device access is a live-account screen; the background matches the rest of the app.
 
             Section("Connect a computer") {
-                Text("Enter the code shown in a connected app or by split login.")
+                Text("Enter the code shown by the app or command-line tool you want to connect.")
                 TextField("Device code", text: $code)
                     .textInputAutocapitalization(.characters).autocorrectionDisabled()
                     .accessibilityIdentifier("device-code")

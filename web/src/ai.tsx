@@ -40,14 +40,14 @@ const clients = [
 ] as const;
 
 const mcpURL = "https://split-api.yoinklabs.dev/mcp";
-const splitPath = "/path/to/split";
+const splitPath = "/path/to/split-finance";
 const jsonConfig = (server: object) => JSON.stringify({ mcpServers: { split: server } }, null, 2);
 const localJSON = jsonConfig({ command: splitPath, args: ["mcp"] });
 
 const localCommands = {
   "claude-desktop": { file: "claude_desktop_config.json", code: localJSON, language: "JSON" },
   "claude-code": {
-    file: "Terminal", code: 'claude mcp add split -- "$(command -v split)" mcp', language: "Shell",
+    file: "Terminal", code: 'claude mcp add split -- "$(command -v split-finance)" mcp', language: "Shell",
   },
   cursor: { file: "~/.cursor/mcp.json", code: localJSON, language: "JSON" },
   codex: {
@@ -166,7 +166,8 @@ function Setup({ openAccess }: { openAccess: (action: AccessAction) => void }) {
         {client === "terminal" ? (
           <>
             <p>Run these commands on macOS or Linux with Homebrew.</p>
-            <CodeBlock label="Terminal" language="Shell" code={"brew install yoink-labs/tap/split\nsplit login"} />
+            <CodeBlock label="Terminal" language="Shell" code={"brew install yoink-labs/tap/split\nsplit-finance login"} />
+            <p>Already installed? Run <code className="mono">brew upgrade yoink-labs/tap/split</code>, then use <code className="mono">split-finance</code> with your existing connection.</p>
             <p>Use the code from your terminal to{" "}
               <button className="ai-link" type="button" onClick={() => openAccess("pair")}>pair your computer</button>.
             </p>
@@ -198,7 +199,7 @@ function Setup({ openAccess }: { openAccess: (action: AccessAction) => void }) {
             ) : (
               <p className="muted">
                 Add the entry to {client === "claude-desktop" ? "the config under Settings → Developer → Edit Config" : "your config"}.
-                Replace <code className="mono">{splitPath}</code> with the output of <code className="mono">command -v split</code>, then restart the app.
+                Replace <code className="mono">{splitPath}</code> with the output of <code className="mono">command -v split-finance</code>, then restart the app.
               </p>
             )}
           </>

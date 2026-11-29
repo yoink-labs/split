@@ -9,19 +9,21 @@ class Split < Formula
 
   def install
     libexec.install "cli"
-    bin.install_symlink libexec/"cli/bin/split"
+    bin.install_symlink libexec/"cli/bin/split-finance"
   end
 
   def caveats
     <<~EOS
-      Run split login, then approve this computer in Split on your iPhone.
-      Configure your MCP client to run #{bin}/split mcp.
-      macOS's file-splitting utility remains available at /usr/bin/split.
+      The command is split-finance. Existing sign-in is preserved when upgrading.
+      For a new connection, run split-finance login and approve it in Split.
+      Update local MCP clients to run "#{bin}/split-finance" mcp.
     EOS
   end
 
   test do
-    assert_equal "split @VERSION@", shell_output("#{bin}/split --version").strip
-    assert_match "Usage: split", shell_output("#{bin}/split --help")
+    assert_equal "split-finance @VERSION@", shell_output("#{bin}/split-finance --version").strip
+    assert_match "Usage: split-finance", shell_output("#{bin}/split-finance --help")
+    refute_predicate bin/"split", :exist?
+    refute_predicate bin/"split", :symlink?
   end
 end

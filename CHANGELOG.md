@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- The CLI now installs as `split-finance`. Upgrade the same Homebrew formula or npm package to keep your existing sign-in.
+
 - Finance and CLI JSON exports include connected-member spending, refund credits, and repayment status for Ledgerly.
 
 - Fix Safari dismissing the group **View as** picker before selecting a member in Overview or Analytics.

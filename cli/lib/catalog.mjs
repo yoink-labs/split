@@ -39,7 +39,7 @@ const receiptBill = {
 };
 const receiptPhotos = {
   type: 'array',
-  description: 'Up to four JPEG receipt photos (240 KiB each), encoded as base64. Pass --photo PATH on the command line or absolute paths to local split mcp. Local files support JPEG, HEIC and PNG with automatic resizing. Convert PDFs to an image first.',
+  description: 'Up to four JPEG receipt photos (240 KiB each), encoded as base64. Pass --photo PATH on the command line or absolute paths to local split-finance mcp. Local files support JPEG, HEIC and PNG with automatic resizing. Convert PDFs to an image first.',
   items: { type: 'string', minLength: 16, maxLength: 327680 },
   minItems: 1,
   maxItems: 4

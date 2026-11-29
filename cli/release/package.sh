@@ -11,7 +11,7 @@ mkdir -p "$out"
 # supplies the runtime version without a version-only commit on main.
 prefix="split-$version/"
 archive="$out/split-$version.tar.gz"
-files=(cli/bin/split cli/split.mjs ':(glob)cli/lib/*.mjs' cli/README.md)
+files=(cli/bin/split-finance cli/split.mjs ':(glob)cli/lib/*.mjs' cli/README.md)
 options=(--format=tar --prefix="$prefix")
 if [[ "$version" == "$declared" ]]; then
   files+=(cli/release/version.json)

@@ -95,8 +95,13 @@ function Dropdown(props: PickerProps | NavigationMenuProps) {
   const display = current?.label ?? picker?.value;
   return (
     <div className="picker" ref={root}
+      onMouseDown={(event) => {
+        // Safari can focus the page on a button press, blurring the picker before click.
+        if (expanded && event.button === 0 && event.target instanceof Element && event.target.closest("button, a")) {
+          event.preventDefault();
+        }
+      }}
       onBlur={(event) => {
-        // Safari can blur a search field without focusing the option being clicked.
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {

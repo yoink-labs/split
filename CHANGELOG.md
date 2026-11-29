@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Fix Safari dismissing the group **View as** picker before selecting a member in Overview or Analytics.
+
 - Group Overview and Analytics pair category spending with a responsive transaction ledger. Select a category to filter the list, or choose a member to see their share across both tabs without changing your balances.
 
 - Group Overview follows Home’s layout with a net position card, an all-time spending chart and list, and a separate transaction ledger that includes payments. Select a category to drill into spending or choose a member to see their share without changing your account balances.

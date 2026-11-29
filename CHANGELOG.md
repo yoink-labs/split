@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Activity and change history use your device’s timezone on web, iOS, and in the CLI. Web and iOS use local day boundaries for Activity filters and keep the recorded dates for expenses, trips, and stays.
+
 - Fix Safari closing the group actions menu before Export PDF opens the report.
 
 - Active group members can mark another member’s expense as handled outside Split or reopen it for settlement.

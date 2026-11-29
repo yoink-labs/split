@@ -1,6 +1,9 @@
 import SwiftUI
+import UIKit
 
 struct ChangeHistoryView: View {
+    @Environment(\.timeZone) private var timeZone
+    @State private var now = Date.now
     @EnvironmentObject private var store: ExpenseStore
     let group: ExpenseGroup
     var expense: LedgerEntry?
@@ -9,8 +12,10 @@ struct ChangeHistoryView: View {
     @State private var member = ""
     @State private var type = ""
     @State private var dateRange = false
-    @State private var from = Date.now.addingTimeInterval(-30 * 86_400)
-    @State private var through = Date.now
+    @State private var through = ViewerDate.civilDay(.now, in: .current)
+    @State private var from = ViewerDate.calendar(in: ViewerDate.utc).date(
+        byAdding: .day, value: -30, to: ViewerDate.civilDay(.now, in: .current)
+    ) ?? .now
     @State private var error: String?
     @State private var loading = true
     @State private var restoring = false
@@ -21,14 +26,24 @@ struct ChangeHistoryView: View {
         if !member.isEmpty { filters.append(URLQueryItem(name: "member", value: member)) }
         if !type.isEmpty { filters.append(URLQueryItem(name: "type", value: type)) }
         if dateRange {
-            let format = DateFormatter()
-            format.calendar = Calendar(identifier: .gregorian)
-            format.locale = Locale(identifier: "en_US_POSIX")
-            format.dateFormat = "yyyy-MM-dd"
-            filters.append(URLQueryItem(name: "from", value: format.string(from: from)))
-            filters.append(URLQueryItem(name: "to", value: format.string(from: through)))
+            filters.append(URLQueryItem(name: "since", value: ViewerDate.dayBound(ViewerDate.localDay(from, in: timeZone), in: timeZone)))
+            filters.append(URLQueryItem(name: "until", value: ViewerDate.dayBound(ViewerDate.localDay(through, in: timeZone), in: timeZone, followingDay: true)))
         }
         return filters
+    }
+
+    private struct DaySection: Identifiable {
+        let id: Date?
+        let events: [ChangeHistoryEvent]
+    }
+
+    private var days: [DaySection] {
+        let calendar = ViewerDate.calendar(in: timeZone)
+        let grouped = Dictionary(grouping: events) {
+            ViewerDate.instant($0.timestamp).map { calendar.startOfDay(for: $0) }
+        }
+        return grouped.map { DaySection(id: $0.key, events: $0.value) }
+            .sorted { ($0.id ?? .distantPast) > ($1.id ?? .distantPast) }
     }
 
     var body: some View {
@@ -59,8 +74,10 @@ struct ChangeHistoryView: View {
                         }
                         Toggle("Filter by date", isOn: $dateRange)
                         if dateRange {
-                            DatePicker("From", selection: $from, displayedComponents: .date)
-                            DatePicker("Through", selection: $through, displayedComponents: .date)
+                            DatePicker("From", selection: $from, in: ...through, displayedComponents: .date)
+                                .environment(\.timeZone, ViewerDate.utc)
+                            DatePicker("Through", selection: $through, in: from..., displayedComponents: .date)
+                                .environment(\.timeZone, ViewerDate.utc)
                         }
                     }
                     timeline
@@ -69,6 +86,7 @@ struct ChangeHistoryView: View {
                 .refreshable { await load(reset: true) }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in now = .now }
         .task(id: filters) { await load(reset: true) }
         .onChange(of: expense) { _, _ in Task { await load(reset: true) } }
     }
@@ -82,12 +100,16 @@ struct ChangeHistoryView: View {
         } else if events.isEmpty && error == nil {
             Text("No changes recorded.").foregroundStyle(.secondary)
         }
-        ForEach(events) { event in
-            if expense == nil {
-                activityRow(event)
-            } else {
-                row(event)
+        if expense == nil {
+            ForEach(days) { day in
+                Section {
+                    ForEach(day.events) { activityRow($0) }
+                } header: {
+                    Text(day.id.map { ViewerDate.dayLabel($0, now: now, in: timeZone) } ?? "Date unavailable")
+                }
             }
+        } else {
+            ForEach(events) { row($0) }
         }
         if next != nil {
             Button("Earlier changes") { Task { await load(reset: false) } }.disabled(loading)
@@ -153,8 +175,8 @@ struct ChangeHistoryView: View {
             } else {
                 Text("\(name) \(event.verb) \(title).").font(.subheadline.weight(.semibold))
             }
-            if let timestamp = try? Date(event.timestamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
-                Text(timestamp, format: .dateTime.month().day().year().hour().minute())
+            if let timestamp = ViewerDate.instant(event.timestamp) {
+                Text(ViewerDate.timestamp(timestamp, in: timeZone))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let reason = event.reason {
@@ -192,7 +214,11 @@ struct ChangeHistoryView: View {
         case ("kind", .text("trip")): return "Trip"
         case ("kind", .text("home")): return "Long-term / Home"
         case ("kind", .text("friend")): return "Friends tab"
-        case ("createdAt", .text(let date)): return String(date.prefix(10))
+        case ("createdAt", .text(let date)), ("startDate", .text(let date)), ("endDate", .text(let date)):
+            return ViewerDate.recordedDate(date, as: .dateTime.year().month().day())
+        case ("archivedAt", .text(let stamp)), ("removedAt", .text(let stamp)),
+             ("reportedAt", .text(let stamp)), ("resolvedAt", .text(let stamp)):
+            return ViewerDate.timestamp(stamp, in: timeZone)
         case ("participants", .list(let ids)): return ids.map { name($0.description) }.joined(separator: ", ")
         case ("splits", .list(let parts)), ("payers", .list(let parts)):
             return parts.map { part in

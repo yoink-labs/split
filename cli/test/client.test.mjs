@@ -200,3 +200,31 @@ test('dispute help uses a positional expense ID', () => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /split-finance expenses dispute .*<id>.*--comment/);
 });
+
+test('human history uses the device zone, while JSON keeps original instants', async t => {
+  const timestamps = ['2026-11-21T00:30:00.000Z', '2026-11-01T08:30:00.000Z', '2026-11-01T09:30:00.000Z'];
+  const result = {
+    events: timestamps.map(timestamp => ({
+      timestamp, action: 'add', type: 'expense', title: 'Dinner',
+      changes: { createdAt: { before: null, after: '2026-11-21T12:00:00Z' } },
+    })),
+    next: null,
+  };
+  const server = createServer((req, res) => { req.resume(); res.end(JSON.stringify(result)); });
+  server.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const launcher = fileURLToPath(new URL('../bin/split-finance', import.meta.url));
+  const run = (zone, ...flags) => promisify(execFile)(launcher, ['history', '--group', 'sample', ...flags], {
+    env: { ...process.env, LANG: 'en_US.UTF-8', TZ: zone,
+      SPLIT_TOKEN: 'spl_test', SPLIT_API_URL: 'http://127.0.0.1:' + server.address().port },
+  });
+  const west = (await run('America/Los_Angeles')).stdout;
+  const east = (await run('Asia/Tokyo')).stdout;
+  assert.match(west, /Nov 20, 2026, 4:30\sPM PST/);
+  assert.match(west, /1:30\sAM PDT/);
+  assert.match(west, /1:30\sAM PST/);
+  assert.match(east, /Nov 21, 2026, 9:30\sAM GMT\+9/);
+  assert.match(east, /createdAt: 2026-11-21\n/);
+  assert.deepEqual(JSON.parse((await run('America/Los_Angeles', '--json')).stdout), result);
+});

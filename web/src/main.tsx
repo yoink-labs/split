@@ -168,14 +168,16 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         const [, groupID, query] = history;
         const filter = new URLSearchParams(query);
         const actor = data.groups.find(group => group.id === groupID)?.members.find(m => m.userID === DEMO_USER);
-        const events = [...combinationsRef.current.values()].filter(record => record.groupID === groupID)
+        const sampleExpense = initial.snapshot.entries.find(entry => entry.id === "demo-airbnb-stay");
+        const sample = sampleExpense && sampleExpense.groupID === groupID ? [{
+          id: "demo-airbnb-added", timestamp: "2026-11-21T00:30:00.000Z", actorName: actor?.name,
+          actor: DEMO_USER, type: "expense", entity: sampleExpense.id, expense: sampleExpense.id,
+          action: "add", title: sampleExpense.title, changes: {},
+        }] : [];
+        const combined = [...combinationsRef.current.values()].filter(record => record.groupID === groupID)
           .flatMap(record => record.events.flatMap(event => {
             const source = record.originals.find(entry => entry.id === filter.get("expense"));
             if (filter.has("expense") && !source && filter.get("expense") !== event.entryID) return [];
-            const day = event.at.slice(0, 10);
-            if ((filter.has("member") && filter.get("member") !== actor?.id) ||
-                (filter.has("type") && filter.get("type") !== "expense") ||
-                day < (filter.get("from") || "") || day > (filter.get("to") || "9999-12-31")) return [];
             const sources = record.originals.map(entry => entry.id);
             const undo = event.action === "uncombine";
             return [{
@@ -184,7 +186,17 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
               action: undo ? "undo-combine" : "combine", title: source?.title ?? event.title,
               changes: { sources: { before: undo ? sources : null, after: undo ? null : sources } },
             }];
-          })).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+          }));
+        const events = [...sample, ...combined].filter(event => {
+          const time = Date.parse(event.timestamp);
+          const day = event.timestamp.slice(0, 10);
+          const since = filter.get("since"), until = filter.get("until");
+          return (!filter.has("expense") || filter.get("expense") === event.expense || filter.get("expense") === event.entity) &&
+            day >= (filter.get("from") || "") && day <= (filter.get("to") || "9999-12-31") &&
+            (!filter.has("member") || filter.get("member") === actor?.id) &&
+            (!filter.has("type") || filter.get("type") === event.type) &&
+            (!since || time >= Date.parse(since)) && (!until || time < Date.parse(until));
+        }).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
         return { events, next: null } as T;
       }
 

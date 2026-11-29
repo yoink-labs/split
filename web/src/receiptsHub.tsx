@@ -1,3 +1,4 @@
+import { instantText } from "./dates";
 import { useHomeMoney } from "./homeMoney";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type ClipboardEventHandler } from "react";
 import { Link } from "react-router-dom";
@@ -253,7 +254,7 @@ function InboxTile({
         </button>
         <div className="inbox-tile-body">
           <div className="inbox-meta"><strong>{receipt.note?.trim() || "Receipt photo"}</strong>
-            <span className="muted">{memberName(g, receipt.uploadedBy)} · {shortDate(receipt.createdAt)}</span></div>
+            <span className="muted">{memberName(g, receipt.uploadedBy)} · {instantText(receipt.createdAt)}</span></div>
           <div className="receipt-move-actions">
             {entries.length ? <ExpenseChoice label="Pair with expense" entries={entries} value="" disabled={busy}
               placeholder={busy ? "Pairing…" : "Pair with expense…"} onChange={id => { if (id) void onPair(id).catch(() => {}); }} />

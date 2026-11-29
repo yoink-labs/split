@@ -160,8 +160,7 @@ private struct FriendHistoryRow: View {
     var currentUserID: String?
     private var me: Person? { Analytics.me(in: group, userID: currentUserID) }
     private var date: String {
-        guard let date = ISO8601DateFormatter().date(from: entry.createdAt) else { return String(entry.createdAt.prefix(10)) }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        ViewerDate.recordedDate(entry.createdAt, as: .dateTime.month(.abbreviated).day())
     }
     var body: some View {
         let (net, netText) = me.map { fx.entryNet(entry, for: $0.id) } ?? (0, "")

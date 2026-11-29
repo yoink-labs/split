@@ -47,7 +47,7 @@ enum GroupSummaryPDF {
         }
         let kind = switch group.kind { case "trip": "Trip"; case "home": "Household"; case "friend": "Friends"; default: "Group" }
         let dates = [group.startDate, group.endDate].compactMap { $0 }.map(displayDay)
-        writer.text(([kind] + dates + ["Exported \(Date.now.formatted(date: .abbreviated, time: .omitted))"]).joined(separator: "  /  "), .detail)
+        writer.text(([kind] + dates + ["Exported \(ViewerDate.timestamp(.now, in: .current))"]).joined(separator: "  /  "), .detail)
         if let description = group.description, !description.isEmpty {
             writer.space(6)
             writer.text(description, .body)
@@ -379,7 +379,7 @@ enum GroupSummaryPDF {
     }
 
     private static func displayDay(_ day: String) -> String {
-        Exchange.date(fromDay: day)?.formatted(date: .abbreviated, time: .omitted) ?? day
+        ViewerDate.recordedDate(day, as: .dateTime.year().month().day())
     }
 
     /// Allocate each person's converted expense share across their own items so the receipt reconciles to the ledger.

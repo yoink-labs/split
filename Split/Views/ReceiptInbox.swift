@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The group's receipts inbox: photos uploaded before an expense exists, waiting to be paired.
 struct ReceiptInboxSection: View {
+    @Environment(\.timeZone) private var timeZone
     let group: ExpenseGroup
     let entries: [LedgerEntry]
     /// Bumped by the parent after an upload so the list reloads.
@@ -65,7 +66,7 @@ struct ReceiptInboxSection: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
-                Text([uploader(receipt), receipt.date?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: " · "))
+                Text([uploader(receipt), receipt.date.map { ViewerDate.timestamp($0, in: timeZone) }].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if canPair {
@@ -310,6 +311,7 @@ struct ExpensePickerSheet: View {
 
 /// Pick an inbox receipt to attach to an expense.
 struct InboxPickerSheet: View {
+    @Environment(\.timeZone) private var timeZone
     let group: ExpenseGroup
     let entry: LedgerEntry
 
@@ -332,7 +334,7 @@ struct InboxPickerSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(receipt.note?.isEmpty == false ? receipt.note! : "Receipt photo")
                                             .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                        Text(receipt.date?.formatted(date: .abbreviated, time: .shortened) ?? "")
+                                        Text(receipt.date.map { ViewerDate.timestamp($0, in: timeZone) } ?? "")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()

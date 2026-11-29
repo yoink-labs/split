@@ -3,6 +3,7 @@ import SwiftUI
 /// The comment thread for one ledger entry. Works inline in a card or on its own,
 /// and in demo mode where the store keeps comments in memory.
 struct CommentsView: View {
+    @Environment(\.timeZone) private var timeZone
     var entryID: String
     var compact: Bool = false
     /// Called when the comment field gains focus, so a parent scroll view can
@@ -202,8 +203,7 @@ struct CommentsView: View {
     }
 
     private func time(_ value: String) -> String {
-        guard let date = ISO8601DateFormatter().date(from: value) else { return "" }
-        return date.formatted(.relative(presentation: .named))
+        return ViewerDate.timestamp(value, in: timeZone)
     }
 
     private func load(force: Bool = false) async {

@@ -84,8 +84,8 @@ struct AddExpenseView: View {
     }
     private var showExchange: Bool { !currency.isEmpty && currency != settlementCurrency }
     private var retainsOriginalDate: Bool {
-        guard let original, let previous = ISO8601DateFormatter().date(from: original.createdAt) else { return false }
-        return Calendar.current.isDate(previous, inSameDayAs: purchaseDate)
+        guard let original else { return false }
+        return original.createdAt.prefix(10) == quoteDate
     }
 
     private var quoteDate: String {
@@ -1285,10 +1285,11 @@ struct AddExpenseView: View {
         let created: String
         if let original, retainsOriginalDate {
             created = original.createdAt
-        } else if currency != settlementCurrency || current.kind == "trip" {
-            created = quoteDate + "T12:00:00Z"
         } else {
-            created = ISO8601DateFormatter().string(from: purchaseDate)
+            let instant = ISO8601DateFormatter().string(from: purchaseDate)
+            // Keep the selected civil date in the stored date part used by the ledger.
+            created = currency != settlementCurrency || current.kind == "trip" || instant.prefix(10) != quoteDate
+                ? quoteDate + "T12:00:00Z" : instant
         }
 
         var entry = LedgerEntry(
@@ -1448,7 +1449,7 @@ struct AddExpenseView: View {
 
         if let original {
             entryID = original.id
-            purchaseDate = ISO8601DateFormatter().date(from: original.createdAt) ?? Date()
+            purchaseDate = Exchange.date(fromDay: String(original.createdAt.prefix(10))) ?? Date()
             payers = original.allPayers
             payerText = Dictionary(uniqueKeysWithValues: original.allPayers.map { ($0.memberID, Money.input($0.amount)) })
             if currency != settlementCurrency, let exchange = original.exchange, exchange.target == settlementCurrency {

@@ -230,7 +230,8 @@ function readNightPrices(value: unknown, roster: NightRoster, total: number) {
 function pricedNightShares(roster: NightRoster, prices: Record<string,number>, people: number) {
   const result=Array<number>(people).fill(0);
   for (const {day,occupants} of roster) {
-    const price=prices[day], base=Math.floor(price/occupants.length), remainder=price%occupants.length;
+    const price=prices[day], remainder=price%occupants.length;
+    const base=(price-remainder)/occupants.length;
     occupants.forEach((seat,i)=>{ result[seat]+=base+Number(i<remainder); });
   }
   return result;
@@ -311,8 +312,10 @@ export function dailyCosts(entries: Entry[], memberID: string): DailyCost[] {
     if (roster && entry.nightPrices) {
       const seat = entry.splits.indexOf(portion), priced=entry.nightPrices;
       const nights = roster.filter(n=>n.occupants.includes(seat));
-      const weights=nights.map(({day,occupants})=>Math.floor(priced[day]/occupants.length)+
-        Number(occupants.indexOf(seat)<priced[day]%occupants.length));
+      const weights=nights.map(({day,occupants})=>{
+        const remainder=priced[day]%occupants.length;
+        return (priced[day]-remainder)/occupants.length+Number(occupants.indexOf(seat)<remainder);
+      });
       const amounts=portion.amount ? allocate(portion.amount,weights,100_000_000_000,366) : weights.map(()=>0);
       allocations=nights.map(({day},i)=>({day,amount:amounts[i]}));
     } else {

@@ -13,7 +13,7 @@ export { photoData };
 import version from './release/version.json' with { type: 'json' };
 export { version };
 const spelling = tool => tool.name.replaceAll('_',' ');
-const flags = { chargedAmount: 'charged-amount', spreadStart: 'spread-start', spreadEnd: 'spread-end', disputeReply: 'dispute-reply' };
+const flags = { chargedAmount: 'charged-amount', spreadStart: 'spread-start', spreadEnd: 'spread-end', nightPrices: 'night-prices', disputeReply: 'dispute-reply' };
 const flagName = key => flags[key] ?? key;
 const positionalExpense = tool => tool.name === 'expenses_dispute';
 function usage(tool) {

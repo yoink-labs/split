@@ -12,6 +12,7 @@ import { DailyCostView } from "./dailyCostView";
 import { GroupAnalytics } from "./analyticsView";
 import { CategoryDonut } from "./categoryDonut";
 import { TransactionTable } from "./transactionTable";
+import { LedgerSheet } from "./ledgerSheet";
 import { categoryMeta } from "./categories";
 import { Form, useLedger, value } from "./context";
 import {
@@ -92,14 +93,6 @@ function ExpenseDrawer({
   const original = refund && entry.refundOf ? entries.find((e) => e.id === entry.refundOf) : undefined;
   const linked = entry.kind === "expense" ? refundsOf(entries, entry.id) : [];
   const room = entry.kind === "expense" && !entry.combinedCount ? refundRoom(entry, linked) : undefined;
-  const drawer = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const previous = document.activeElement;
-    drawer.current?.querySelector<HTMLButtonElement>("[aria-label='Close']")?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }); };
-  }, []);
-
   useEffect(() => {
     let alive = true;
     request<{ comments: ExpenseComment[] }>(`/v1/entries/${entry.id}/comments`)
@@ -167,39 +160,20 @@ function ExpenseDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <aside ref={drawer} className="drawer" onClick={(e) => e.stopPropagation()} aria-label="Expense details"
-        onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
-        <div className="drawer-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <CategoryIcon category={entry.category} settlement={entry.kind === "settlement"} />
-            <div style={{ minWidth: 0 }}>
-              <h3 style={{ fontSize: 15, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {entry.title}
-              </h3>
-              <p className="muted" style={{ fontSize: 12 }}>
-                {dateText(entry.createdAt)} {entry.category ? `· ${entry.category}` : ""}
-                {entry.handled && " · Already handled"}
-              </p>
-              <div className="drawer-tags">
-                {phase && <span className="tag">{tripPhaseLabels[phase]}</span>}
-                {refund && <span className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>}
-                {entry.pending && <span className="tag tag-pending">Pending</span>}
-                {original && (
-                  <button type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>
-                    Refund of {original.title}
-                  </button>
-                )}
-                {refund && entry.refundOf && !original && <span className="muted" style={{ fontSize: 12 }}>Original expense deleted</span>}
-              </div>
-            </div>
-          </div>
-          <button className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </div>
-
-        <div className="drawer-body">
+    <LedgerSheet title={entry.title} onClose={onClose} heading={<>
+      <p className="muted">
+        {dateText(entry.createdAt)} {entry.category ? `· ${entry.category}` : ""}
+        {entry.handled && " · Already handled"}
+      </p>
+      <div className="drawer-tags">
+        {phase && <span className="tag">{tripPhaseLabels[phase]}</span>}
+        {refund && <span className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>}
+        {entry.pending && <span className="tag tag-pending">Pending</span>}
+        {original && <button type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>Refund of {original.title}</button>}
+        {refund && entry.refundOf && !original && <span className="muted" style={{ fontSize: 12 }}>Original expense deleted</span>}
+      </div>
+    </>}>
+      <div className="ledger-group-sections">
           {deleting && <div className="card card-pad">
             <p>Delete {entry.title}? This updates everyone’s balances.</p>
             <Form label="Delete entry" destructive cancel={() => setDeleting(false)}
@@ -450,9 +424,8 @@ function ExpenseDrawer({
               </button>
             </form>
           </div>
-        </div>
-      </aside>
-    </div>
+      </div>
+    </LedgerSheet>
   );
 }
 

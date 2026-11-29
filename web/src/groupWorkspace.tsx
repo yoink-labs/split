@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { analyze } from "./analytics";
 import { DailyCostView } from "./dailyCostView";
 import { GroupAnalytics } from "./analyticsView";
+import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
 import { CategoryDonut } from "./categoryDonut";
 import { TransactionTable } from "./transactionTable";
 import { LedgerSheet } from "./ledgerSheet";
@@ -589,6 +590,17 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)),
     [data.entries, g.id],
   );
+  const perspectiveID = query.get(groupPerspectiveParam);
+  const perspective = perspectiveID
+    ? groupPerspectiveMembers(g, entries).find((member) => member.id === perspectiveID)
+    : undefined;
+
+  function selectPerspective(id: string) {
+    const params = new URLSearchParams(query);
+    if (id) params.set(groupPerspectiveParam, id);
+    else params.delete(groupPerspectiveParam);
+    setQuery(params, { replace: true });
+  }
 
   const converted = useMemo(() => entries.map(settlementEntry), [entries]);
   const codes = useMemo(
@@ -633,6 +645,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     const params = new URLSearchParams({ tab: next, ...extra });
     const demo = query.get("demo");
     if (demo !== null) params.set("demo", demo);
+    if (perspective) params.set(groupPerspectiveParam, perspective.id);
     return params;
   }
 
@@ -653,6 +666,13 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     const params = transactionParams();
     if (category) params.set("cat", category);
     else params.delete("cat");
+    setQuery(params, { replace: true });
+  }
+
+  function clearTransactionFilters() {
+    const params = transactionParams();
+    params.delete("cat");
+    params.delete(groupPerspectiveParam);
     setQuery(params, { replace: true });
   }
 
@@ -833,7 +853,10 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                     )}
                   </>
                 }
-                viewAll={{ to: `/g/${g.id}?${tabParams("transactions")}`, label: `View all ${entries.length} in ledger` }}
+                viewAll={{
+                  to: `/g/${g.id}?${tabParams("transactions")}`,
+                  label: perspective ? "Open transactions" : `View all ${entries.length} in ledger`,
+                }}
               />
             </section>
           </div>
@@ -889,12 +912,15 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
       )}
 
       {tab === "analytics" && (
-        <GroupAnalytics g={g} entries={entries} demo={query.get("demo")} inspectedID={inspected?.id} onInspect={setInspectID} />
+        <GroupAnalytics g={g} entries={entries} demo={query.get("demo")} member={perspective}
+          onMemberChange={selectPerspective} inspectedID={inspected?.id} onInspect={setInspectID} />
       )}
 
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
-          g={g} entries={entries} memberID={me?.id}
+          g={g} entries={entries} memberID={me?.id} perspective={tab === "transactions" ? perspective : undefined}
+          onClearPerspective={() => selectPerspective("")}
+          onClearFilters={clearTransactionFilters}
           view={tab === "ledger" ? "summary" : "transactions"}
           category={categoryParam ? categoryMeta(categoryParam).id : ""}
           onSelectCategory={selectTransactionCategory}

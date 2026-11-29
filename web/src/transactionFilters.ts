@@ -48,10 +48,11 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
   from?: string;
   to?: string;
   memberID?: string;
+  perspectiveID?: string;
   involved?: boolean;
   owes?: boolean;
 }) {
-  const { payer, person, status, type, phase, from, to, memberID, involved, owes } = filters;
+  const { payer, person, status, type, phase, from, to, memberID, perspectiveID, involved, owes } = filters;
   const term = filters.search?.trim().toLowerCase();
   const category = filters.category && categoryMeta(filters.category).id;
   const byID = term ? new Map(entries.map((entry) => [entry.id, entry])) : undefined;
@@ -62,6 +63,9 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
     if (category && transactionCategory(entry) !== category) return false;
     if (payer && !entryPayers(entry).some((part) => part.memberID === payer)) return false;
     if (person && !entry.splits.some((part) => part.memberID === person)) return false;
+    if (perspectiveID && ![...entryPayers(entry), ...entry.splits].some(
+      (part) => part.memberID === perspectiveID && part.amount > 0,
+    )) return false;
     if (from || to) {
       const day = transactionDay(entry.createdAt);
       if ((from && day < from) || (to && day > to)) return false;

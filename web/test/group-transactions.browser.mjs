@@ -378,6 +378,54 @@ function browserSuite(viewport) {
         assertLocation(group, { qa: "keep" });
       }
     });
+
+    if (!baseline) {
+      check("Analytics perspective survives reload and remains visible in the ledger", () => {
+        const url = new URL(group, origin);
+        url.search = new URLSearchParams({ demo: "1", tab: "analytics" });
+        call("open", String(url), "--no-panel", "--text");
+        const viewAs = (name) => `button[aria-label="View as: ${name}"]`;
+        const dailyFor = (name) => `button[aria-label="Daily costs for: ${name}"]`;
+        call("wait", "--selector", viewAs("Everyone"), "--timeout-ms", "10000", "--text");
+        click(viewAs("Everyone"));
+        click('[popover][aria-label="View as"] .picker-options > button:nth-of-type(2)');
+        assert.match(read(".analytics-stats").text, /Harris’s share[\s\S]*Entries\n14/);
+        assert.equal(read(dailyFor("Harris")).text, "Harris");
+
+        click(dailyFor("Harris"));
+        click('[popover][aria-label="Daily costs for"] .picker-options > button:nth-of-type(3)');
+        assert.match(read(viewAs("Maya Lin")).text, /Maya Lin/);
+        assert.equal(new URL(read(viewAs("Maya Lin")).url).searchParams.get("viewAs"), "m-maya");
+        call("reload", "--text");
+        call("wait", "--selector", viewAs("Maya Lin"), "--timeout-ms", "10000", "--text");
+        click(".analytics-drill a[href*='tab=transactions']");
+        assertLocation(group, { viewAs: "m-maya" });
+        assert.equal(read(count).text, "13 of 16 transactions · Involving Maya Lin");
+        assert.ok(!rowTitles(".group-ledger tbody").includes(rows.harrisUber));
+        assert.equal(read('.ledger-scopes button:first-child[aria-pressed="false"]').text, "Everyone");
+        call("back", "--text");
+        assert.match(read(viewAs("Maya Lin")).text, /Maya Lin/);
+      });
+
+      check("direct perspective links validate the current group and keep existing filters", () => {
+        navigate(`${group}/e/e-ba-airbnb`, { ...fixtureQuery, cat: "Lodging", viewAs: "m-harris" });
+        click(`${detail} button[aria-label="Close"]`);
+        assertLocation(group, { cat: "Lodging", viewAs: "m-harris" });
+        assert.equal(read(count).text, "2 of 16 transactions · Involving Harris");
+        clear();
+        expectRows(all, { filtered: false });
+        assertLocation(group);
+        navigate(group, { ...fixtureQuery, cat: "Lodging", viewAs: "m-harris" });
+        click('.ledger-scopes button:first-child[aria-pressed="false"]');
+        expectRows([rows.cleaning, rows.airbnb]);
+        assertLocation(group, { cat: "Lodging" });
+        assert.equal(read('.ledger-scopes button:first-child[aria-pressed="true"]').text, "Everyone");
+        for (const invalid of ["h-harris", "demo-user-harris", "m-jordan"]) {
+          navigate(group, { ...fixtureQuery, viewAs: invalid });
+          expectRows(all, { filtered: false });
+        }
+      });
+    }
   } catch (error) {
     throw new Error(`${viewport.name} · ${scenario ?? "open fixture"}: ${error.message}`, { cause: error });
   } finally {

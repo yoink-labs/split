@@ -46,6 +46,7 @@ export function PersonalTransactionLedger({ transactions, groups, empty, spendBa
   const [hash, setHash] = useState(location.hash);
   const [search, setSearch] = useState("");
   const [openedID, setOpenedID] = useState("");
+  const [revealedID, setRevealedID] = useState("");
   const { id: targetID, basis: linkedBasis } = personalTransactionFromHash(hash);
   const colors = useMemo(() => new Map([...groups.keys()].sort().map((id, index) => [id, chartColor(index)])), [groups]);
   const rows = useMemo(() => transactions.map((transaction): PersonalRow => {
@@ -79,15 +80,19 @@ export function PersonalTransactionLedger({ transactions, groups, empty, spendBa
   }, [location.key]);
 
   const target = rows.find(({ entry }) => entry.id === targetID);
-  const selected = target ?? rows.find(({ entry }) => entry.id === openedID);
   const revealID = target?.entry.id;
-  useEffect(() => { if (revealID) setSearch(""); }, [revealID]);
+  const selected = target ? (revealedID === revealID ? target : undefined) : rows.find(({ entry }) => entry.id === openedID);
+  useEffect(() => {
+    if (revealID) setSearch("");
+    else setRevealedID("");
+  }, [revealID]);
   const term = revealID ? "" : search.trim().toLowerCase();
   const visible = term ? rows.filter((row) => row.searchable.includes(term)) : rows;
 
   function close() {
     setOpenedID("");
     if (!target) return;
+    setRevealedID("");
     setHash("");
     void navigate({ pathname: location.pathname, search: location.search, hash: "" }, { replace: true, preventScrollReset: true });
   }
@@ -95,9 +100,9 @@ export function PersonalTransactionLedger({ transactions, groups, empty, spendBa
   return <>
     <LedgerRows pageKey={search} rows={visible} label="Personal transactions" sourceLabel="Group" amountLabel="Share / payment" pageSize={PAGE_SIZE}
       controls={<input className="ledger-search" name="personal-transaction-search" type="search" autoComplete="off"
-        aria-label="Search personal transactions" placeholder="Search transactions…" value={search} onChange={(event) => setSearch(event.target.value)} />}
+        aria-label="Search personal transactions" placeholder="Search…" value={search} onChange={(event) => setSearch(event.target.value)} />}
       empty={term && rows.length ? "No transactions match your search." : empty}
-      selectedID={selected?.entry.id} revealID={revealID} onInspect={setOpenedID} />
+      selectedID={selected?.entry.id} revealID={revealID} onReveal={setRevealedID} onInspect={setOpenedID} />
     {selected && <PersonalTransactionDetail row={selected}
       basis={target && target.entry.kind !== "settlement" ? linkedBasis ?? spendBasis : undefined} onClose={close} />}
   </>;

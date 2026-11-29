@@ -24,7 +24,7 @@
   color: var(--ink);
   font: inherit;
 }
-.ledger-search { flex: 1 1 12rem; }
+.ledger-search { flex: 1 1 12rem; text-overflow: ellipsis; }
 .ledger-sort-menu { display: none; margin-inline-start: auto; min-width: 0; }
 .ledger-rows {
   width: 100%;
@@ -50,7 +50,7 @@
 }
 .ledger-rows td { border-bottom: 1px solid var(--border); }
 .ledger-rows tr:last-child td { border-bottom: 0; }
-.ledger-row-date { width: 7.35rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ledger-row-date { width: 7.35rem; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ledger-row-source { width: 18%; }
 .ledger-row-category { width: 15%; }
 .ledger-row-type { width: 5.5rem; }
@@ -134,7 +134,7 @@
   .ledger-rows .ledger-desktop { display: none; }
   .ledger-rows .ledger-mobile { display: block; }
   .ledger-rows .ledger-mobile-meta { display: flex; margin-top: 1px; color: var(--muted); }
-  .ledger-mobile-category { max-width: 70%; flex-shrink: 0; }
+  .ledger-mobile-category { max-width: 60%; flex-shrink: 0; }
   .ledger-rows .ledger-mobile-extra { margin-top: 1px; font-size: 12px; }
   .ledger-mobile-extra small { font-size: 11px; }
   .ledger-rows :is(th, td) { padding: 8px 7px; }
@@ -145,8 +145,8 @@
 }
 @container transaction-ledger (max-width: 420px) {
   .ledger-rows :is(th, td) { padding-inline: 5px; }
-  .ledger-rows .ledger-row-date { width: 3rem; }
-  .ledger-rows .ledger-row-amount { width: 7.3rem; }
+  .ledger-rows .ledger-row-date { width: 3.45rem; }
+  .ledger-rows .ledger-row-amount { width: 7rem; }
   .ledger-rows .ledger-row-select { width: 1.55rem; }
   .ledger-rows .ledger-row-amount .ledger-value { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
   .ledger-mobile-meta .ledger-source-dot { width: 6px; height: 6px; }
@@ -154,7 +154,7 @@
 }
 @container transaction-ledger (max-width: 290px) {
   .ledger-rows .ledger-row-amount { width: 6.7rem; }
-  .ledger-rows .ledger-row-date { width: 2.8rem; }
+  .ledger-rows .ledger-row-date { width: 3.2rem; }
   .ledger-sort-menu select { width: 7rem; }
 }
 

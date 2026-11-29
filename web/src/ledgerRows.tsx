@@ -8,7 +8,6 @@ import {
 import "./ledgerRows.css";
 
 const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const thisYear = new Date().getFullYear();
 
 export interface LedgerRowData {
   entry: Expense;
@@ -34,7 +33,7 @@ export function SignedLedgerAmount({ amount, spending = false }: { amount: Ledge
 
 export function LedgerRows({
   rows, label, sourceLabel, amountLabel = "Amount", empty, header, pageSize,
-  selectedID, revealID, onInspect, selectRow, extra, viewAll, controls, pageKey = "",
+  selectedID, revealID, onReveal, onInspect, selectRow, extra, viewAll, controls, pageKey = "",
 }: {
   rows: readonly LedgerRowData[];
   label: string;
@@ -45,6 +44,7 @@ export function LedgerRows({
   pageSize: number;
   selectedID?: string;
   revealID?: string;
+  onReveal?: (id: string) => void;
   onInspect: (id: string) => void;
   selectRow?: (entry: Expense) => ReactNode;
   extra?: { header: string; cell: (entry: Expense) => ReactNode };
@@ -64,6 +64,7 @@ export function LedgerRows({
   const page = Math.min(revealPage, pages - 1);
   const start = page * pageSize;
   const visible = sorted.slice(start, start + pageSize);
+  const thisYear = new Date().getFullYear();
 
   useLayoutEffect(() => {
     if (!revealID || revealIndex < 0) {
@@ -72,12 +73,19 @@ export function LedgerRows({
     }
     if (requestedPage !== revealPage) setPagination({ key: pageKey, page: revealPage });
     if (revealed.current === revealID) return;
-    revealed.current = revealID;
-    const target = Array.from(frame.current?.querySelectorAll<HTMLButtonElement>(".ledger-row-open") ?? [])
-      .find((button) => button.closest("tr")?.dataset.entryId === revealID);
-    target?.scrollIntoView({ block: "nearest" });
-    target?.focus({ preventScroll: true });
-  }, [revealID, revealIndex, revealPage, pageKey, requestedPage]);
+    // Let the route's initial scroll reset finish before opening a linked
+    // sheet. The focused opener must already be on screen when the dialog traps focus.
+    const animation = requestAnimationFrame(() => {
+      const target = Array.from(frame.current?.querySelectorAll<HTMLButtonElement>(".ledger-row-open") ?? [])
+        .find((button) => button.closest("tr")?.dataset.entryId === revealID);
+      if (!target) return;
+      revealed.current = revealID;
+      target.scrollIntoView({ block: "start" });
+      target.focus({ preventScroll: true });
+      onReveal?.(revealID);
+    });
+    return () => cancelAnimationFrame(animation);
+  }, [revealID, revealIndex, revealPage, pageKey, requestedPage, onReveal]);
 
   function go(next: number) {
     setPagination({ key: pageKey, page: next });
@@ -89,11 +97,12 @@ export function LedgerRows({
     go(0);
   }
 
-  function sortHeader(field: LedgerSortField, title: string, className?: string) {
+  function sortHeader(field: LedgerSortField, title: string, className?: string, mobileTitle?: string) {
     const active = sort.field === field;
     return <th scope="col" className={className} aria-sort={active ? (sort.ascending ? "ascending" : "descending") : undefined}>
       <button type="button" onClick={() => changeSort(nextLedgerSort(sort, field))}>
-        {title}<span className="ledger-sort-arrow" aria-hidden="true">{active ? (sort.ascending ? "↑" : "↓") : "↕"}</span>
+        {mobileTitle ? <><span className="ledger-desktop">{title}</span><span className="ledger-mobile">{mobileTitle}</span></> : title}
+        <span className="ledger-sort-arrow" aria-hidden="true">{active ? (sort.ascending ? "↑" : "↓") : "↕"}</span>
       </button>
     </th>;
   }
@@ -136,7 +145,7 @@ export function LedgerRows({
           {sortHeader("source", sourceLabel, "ledger-row-source ledger-desktop")}
           <th scope="col" className="ledger-row-category ledger-desktop">Category</th>
           <th scope="col" className="ledger-row-type ledger-desktop">Type</th>
-          {sortHeader("amount", amountLabel, "ledger-row-amount")}
+          {sortHeader("amount", amountLabel, "ledger-row-amount", amountLabel === "Amount" ? undefined : "Amount")}
           {extra && <th scope="col" className="ledger-row-extra ledger-desktop">{extra.header}</th>}
         </tr></thead>
         <tbody>{visible.map((row, index) => {

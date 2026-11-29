@@ -6,7 +6,8 @@ import { analyze, analyticsShare, drillRows, type Analytics, type Drill, type Gr
 import { categoryMeta } from "./categories";
 import { categoryChartColor, chartColor } from "./chartColors";
 import { BreakdownDonut, CategoryDonut } from "./categoryDonut";
-import { entryPayers, memberName, moneyCompact, type Expense, type Group } from "./data";
+import { memberName, moneyCompact, type Expense, type Group, type Person } from "./data";
+import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
 import { entryIsEstimated, useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
 import { TransactionTable } from "./transactionTable";
@@ -52,10 +53,12 @@ function rangeBounds(range: Range, g: Group, custom: { from: string; to: string 
   }
 }
 
-export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
+export function GroupAnalytics({ g, entries, demo, member, onMemberChange, onInspect, inspectedID }: {
   g: Group;
   entries: Expense[];
   demo: string | null;
+  member?: Person;
+  onMemberChange: (id: string) => void;
   onInspect: (id: string) => void;
   inspectedID?: string;
 }) {
@@ -63,16 +66,13 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
   const tripRange = g.kind === "trip" && !!(g.startDate || g.endDate);
   const [range, setRange] = useState<Range>("all");
   const [custom, setCustom] = useState({ from: "", to: "" });
-  const [memberID, setMemberID] = useState("");
   const [grain, setGrain] = useState<Granularity>("week");
   const [drill, setDrill] = useState<Drill | null>(null);
   const drillHeading = useRef<HTMLHeadingElement>(null);
   const drillTrigger = useRef<HTMLElement | null>(null);
 
   const bounds = rangeBounds(range, g, custom);
-  const people = g.members.filter((m) => !m.removed || entries.some((e) =>
-    e.splits.some((s) => s.memberID === m.id) || entryPayers(e).some((p) => p.memberID === m.id)));
-  const member = people.find((m) => m.id === memberID);
+  const people = groupPerspectiveMembers(g, entries);
   const data = analyze(entries, homeMoney.project, homeMoney.home, { ...bounds, memberID: member?.id, group: g },
     g.members.map((m) => m.id), grain);
   const format = (amount: number, estimated = data.estimated, signed = false) => homeMoney.format(amount, estimated, signed);
@@ -116,6 +116,7 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
     : `Paid in ${drill.currency}`;
   const ledgerParams = new URLSearchParams({ tab: "transactions" });
   if (drill?.kind === "category") ledgerParams.set("cat", drill.id);
+  if (shareID) ledgerParams.set(groupPerspectiveParam, shareID);
   if (demo !== null) ledgerParams.set("demo", demo);
   const ledgerLink = `/g/${g.id}?${ledgerParams}`;
   const largest = data.categories[0];
@@ -145,7 +146,7 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
           <span className="analytics-scope muted">
             View as
           </span>
-          <Picker label="View as" value={member?.id ?? ""} search={people.length > 8} onChange={resetDrill(setMemberID)}
+          <Picker label="View as" value={member?.id ?? ""} search={people.length > 8} onChange={resetDrill(onMemberChange)}
             options={[{ value: "", label: "Everyone" }, ...people.map((p) => ({
               value: p.id, label: p.name, icon: <Avatar name={p.name} avatarURL={p.avatarURL} size={21} />,
             }))]} />
@@ -153,11 +154,13 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
       </div>
 
       <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={member?.id ?? ""}
-        onMemberChange={resetDrill(setMemberID)} {...bounds} onInspect={onInspect} />
+        onMemberChange={resetDrill(onMemberChange)} {...bounds} onInspect={onInspect} />
 
       {data.rows.length === 0 ? (
         <p className="card ledger-empty muted">
-          {entries.some((e) => e.kind === "expense") ? "No expenses in this range. Choose a wider date range or another member." : "Add an expense to see analytics."}
+          {member ? `0 entries for ${member.name} in this range. Choose a wider date range or another member.`
+            : entries.some((e) => e.kind === "expense") ? "No expenses in this range. Choose a wider date range or another member."
+            : "Add an expense to see analytics."}
         </p>
       ) : (
         <>

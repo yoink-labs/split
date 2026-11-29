@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Fix Safari closing the group actions menu before Export PDF opens the report.
+
 - Active group members can mark another member’s expense as handled outside Split or reopen it for settlement.
 
 - The CLI now installs as `split-finance`. Upgrade the same Homebrew formula or npm package to keep your existing sign-in.

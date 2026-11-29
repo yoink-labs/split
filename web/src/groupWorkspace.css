@@ -509,6 +509,7 @@
 }
 
 @media (max-width: 740px) {
+  .group-actions[open] > div { right: auto; left: 0; }
   .group-head .head-actions .btn, .group-actions > div > *,
   .ledger-filters :is(input[type="search"], input[type="date"], .btn), .ledger-phase-toggle,
   :is(.group-ledger, .overview-ledger) .ledger-entry-link, .txn-check, .group-ledger .txn-pager button,

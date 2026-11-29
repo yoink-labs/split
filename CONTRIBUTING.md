@@ -61,6 +61,11 @@ The test starts its own local Vite server and isolated browser profiles. It
 uses the public sample and a ten-member fictional roster, with no sign-in.
 The `install webkit` command prints any system dependencies required by your OS.
 
+To check Group actions → Export PDF through to readable PDF text, also install
+Poppler (`pdftotext`) and run `node --test web/test/group-export.browser.mjs`.
+The test uses the fictional demo in touch WebKit and desktop Chrome. Set
+`SPLIT_EXPORT_ORIGIN=https://split.yoinklabs.dev` to check the deployed demo.
+
 App changes: build and test the `Split` scheme in Xcode, or
 
 ```bash

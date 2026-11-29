@@ -152,7 +152,7 @@ export const tools = [
   op('groups_archive','Archive a settled group, or restore it.', { group, action: enumeration('Defaults to archive.', ['archive','restore']) }, ['group']),
   op('groups_leave','Preview leaving a group. Confirm with yes. The group and its history are deleted when the last member leaves.', { group, yes: confirmation.yes }, ['group'], false, true),
   op('groups_delete','Preview deleting a group you created, with everything in it, for every member. Confirm with yes and the revision from the preview. Archive or leave instead to keep history.', { group, ...confirmation }, ['group'], false, true),
-  op('groups_export','Export a group. ledger: one CSV row per expense with each member’s net effect. summary: CSV of paid, share and net per member and currency. json: everything, including items, comments and settlements.', {
+  op('groups_export','Export a group. ledger: one CSV row per expense with each member’s net effect. summary: CSV of paid, share and net per member and currency. json: full group ledger with member spending, refunds, and payment report status.', {
     group, format: enumeration('Defaults to ledger.', ['ledger','summary','json'])
   }, ['group'], true),
   op('members_remove','Archive a member to keep their history but leave them out of new splits, restore them, or delete someone with no expenses.', {

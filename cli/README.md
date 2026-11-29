@@ -113,7 +113,7 @@ split settlements respond --group "$GROUP" --settlement "$PAYMENT" --action appr
 split profile avatar --avatar preset:ocean
 ```
 
-Use `--format` to select what an export file contains. With `--json --out`, the CLI writes the selected format to disk and prints a JSON object with the saved path.
+Use `--format` to select what an export file contains. The [Ledgerly export contract](../docs/LEDGERLY_EXPORT.md) describes the accounting fields in the JSON format and includes a fictional trip example. With `--json --out`, the CLI writes the selected format to disk and prints a JSON object with the saved path.
 
 To delete a group in a terminal, `--yes` prompts you to type its name. For scripts and MCP, pass the revision from the preview as well. Reported payments count immediately. Only the linked recipient can acknowledge receipt with `approve` or reverse the payment with `decline`.
 

@@ -1,0 +1,314 @@
+{
+  "/v1/integrations/finance/expenses": {
+    "page": 1,
+    "pageSize": 25,
+    "total": 4,
+    "expenses": [
+      {
+        "viewerMemberID": "seat-alex-lisbon",
+        "paid": 101,
+        "share": 0,
+        "payers": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 101
+          }
+        ],
+        "spendCategory": "Food",
+        "signedShare": 0,
+        "refundOf": null,
+        "refundItems": [],
+        "cardAmount": null,
+        "id": "lisbon-pastry",
+        "groupID": "lisbon-weekend",
+        "kind": "expense",
+        "title": "Pastry for Maya",
+        "date": "2026-08-04T09:00:00.000Z",
+        "group": "Lisbon Weekend",
+        "amount": 101,
+        "currency": "USD",
+        "splits": [
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 101
+          }
+        ],
+        "receiptIDs": [],
+        "category": "Food"
+      },
+      {
+        "viewerMemberID": "seat-alex-lisbon",
+        "paid": 500,
+        "share": 2000,
+        "payers": [
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 2501
+          },
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 500
+          }
+        ],
+        "spendCategory": "Transport",
+        "signedShare": 2000,
+        "refundOf": null,
+        "refundItems": [],
+        "cardAmount": null,
+        "id": "lisbon-taxi",
+        "groupID": "lisbon-weekend",
+        "kind": "expense",
+        "title": "Taxi",
+        "date": "2026-08-04T08:00:00.000Z",
+        "group": "Lisbon Weekend",
+        "amount": 3001,
+        "currency": "USD",
+        "splits": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 2000
+          },
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 1001
+          }
+        ],
+        "receiptIDs": [],
+        "category": "Transport"
+      },
+      {
+        "viewerMemberID": "seat-alex-lisbon",
+        "paid": 0,
+        "share": 10001,
+        "payers": [
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 30001
+          }
+        ],
+        "spendCategory": "Lodging",
+        "signedShare": 10001,
+        "refundOf": null,
+        "refundItems": [],
+        "conversion": {
+          "currency": "USD",
+          "total": 33001,
+          "provenance": "recorded_rate",
+          "paid": 0,
+          "share": 11001,
+          "payers": [
+            {
+              "memberID": "seat-maya-lisbon",
+              "amount": 33001
+            }
+          ],
+          "splits": [
+            {
+              "memberID": "seat-alex-lisbon",
+              "amount": 11001
+            },
+            {
+              "memberID": "seat-maya-lisbon",
+              "amount": 22000
+            }
+          ]
+        },
+        "cardAmount": null,
+        "id": "lisbon-airbnb",
+        "groupID": "lisbon-weekend",
+        "kind": "expense",
+        "title": "Airbnb",
+        "date": "2026-08-02T11:00:00.000Z",
+        "group": "Lisbon Weekend",
+        "amount": 30001,
+        "currency": "EUR",
+        "splits": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 10001
+          },
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 20000
+          }
+        ],
+        "receiptIDs": [],
+        "category": "Lodging",
+        "exchange": {
+          "target": "USD",
+          "rateE8": 110000000,
+          "date": "2026-08-02",
+          "source": "Manual"
+        }
+      },
+      {
+        "viewerMemberID": "seat-alex-lisbon",
+        "paid": 6001,
+        "share": 3001,
+        "payers": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 6001
+          }
+        ],
+        "spendCategory": "Food",
+        "signedShare": 3001,
+        "refundOf": null,
+        "refundItems": [],
+        "conversion": {
+          "currency": "USD",
+          "total": 6602,
+          "provenance": "recorded_statement",
+          "paid": 6602,
+          "share": 3302,
+          "payers": [
+            {
+              "memberID": "seat-alex-lisbon",
+              "amount": 6602
+            }
+          ],
+          "splits": [
+            {
+              "memberID": "seat-alex-lisbon",
+              "amount": 3302
+            },
+            {
+              "memberID": "seat-maya-lisbon",
+              "amount": 3300
+            }
+          ]
+        },
+        "cardAmount": {
+          "amount": 6602,
+          "currency": "USD",
+          "provenance": "recorded_statement"
+        },
+        "id": "lisbon-dinner",
+        "groupID": "lisbon-weekend",
+        "kind": "expense",
+        "title": "Shared dinner",
+        "date": "2026-08-01T18:00:00.000Z",
+        "group": "Lisbon Weekend",
+        "amount": 6001,
+        "currency": "EUR",
+        "splits": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 3001
+          },
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 3000
+          }
+        ],
+        "receiptIDs": [],
+        "category": "Food",
+        "exchange": {
+          "target": "USD",
+          "rateE8": 110014998,
+          "date": "2026-08-01",
+          "source": "Statement",
+          "statementAmount": 6602
+        }
+      }
+    ]
+  },
+  "/v1/integrations/finance/refunds": {
+    "page": 1,
+    "pageSize": 25,
+    "total": 1,
+    "refunds": [
+      {
+        "viewerMemberID": "seat-alex-lisbon",
+        "paid": 0,
+        "share": 1001,
+        "payers": [
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 3001
+          }
+        ],
+        "spendCategory": "Lodging",
+        "signedShare": -1001,
+        "refundOf": "lisbon-airbnb",
+        "refundItems": [],
+        "conversion": {
+          "currency": "USD",
+          "total": 3301,
+          "provenance": "recorded_rate",
+          "paid": 0,
+          "share": 1101,
+          "payers": [
+            {
+              "memberID": "seat-maya-lisbon",
+              "amount": 3301
+            }
+          ],
+          "splits": [
+            {
+              "memberID": "seat-alex-lisbon",
+              "amount": 1101
+            },
+            {
+              "memberID": "seat-maya-lisbon",
+              "amount": 2200
+            }
+          ]
+        },
+        "cardAmount": null,
+        "id": "lisbon-airbnb-refund",
+        "groupID": "lisbon-weekend",
+        "kind": "refund",
+        "title": "Airbnb partial refund",
+        "date": "2026-08-03T09:00:00.000Z",
+        "group": "Lisbon Weekend",
+        "amount": 3001,
+        "currency": "EUR",
+        "splits": [
+          {
+            "memberID": "seat-alex-lisbon",
+            "amount": 1001
+          },
+          {
+            "memberID": "seat-maya-lisbon",
+            "amount": 2000
+          }
+        ],
+        "receiptIDs": [],
+        "exchange": {
+          "target": "USD",
+          "rateE8": 110000000,
+          "date": "2026-08-03",
+          "source": "Manual"
+        }
+      }
+    ]
+  },
+  "/v1/integrations/finance/settlements": {
+    "page": 1,
+    "pageSize": 25,
+    "total": 1,
+    "settlements": [
+      {
+        "id": "lisbon-repayment",
+        "groupID": "lisbon-weekend",
+        "kind": "settlement",
+        "date": "2026-08-05T12:00:00.000Z",
+        "amount": 7999,
+        "currency": "USD",
+        "fromMemberID": "seat-alex-lisbon",
+        "toMemberID": "seat-maya-lisbon",
+        "exchange": null,
+        "conversion": null,
+        "status": "pending",
+        "reportedAt": "2026-11-29T16:41:30.327Z",
+        "reporterMemberID": "seat-alex-lisbon",
+        "effective": true,
+        "allocationType": "group_balance",
+        "expenseAllocations": [],
+        "group": "Lisbon Weekend",
+        "viewerMemberID": "seat-alex-lisbon"
+      }
+    ]
+  }
+}

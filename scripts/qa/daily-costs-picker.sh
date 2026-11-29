@@ -16,12 +16,13 @@ check_alex_costs() {
   browser wait --text-match 'Lodging $252.60'
   browser click --selector '.daily-column[aria-label="Fri, Nov 13, $84.20"]'
   browser wait --selector '.daily-detail .daily-expense'
-  browser click --selector "$basis button:last-child"
+  # Keyboard activation also works when the chart scrolls under the mobile header.
+  browser press --selector "$basis button:last-child" Enter
   browser wait --selector "$basis button:last-child[aria-pressed=true]"
   browser wait --text-match 'Flights $210.00'
   browser wait --selector '.daily-column[aria-pressed=true][aria-label="Fri, Nov 13, $0.00"]'
   browser wait --text-match 'No expenses on this day.'
-  browser click --selector "$basis button:first-child"
+  browser press --selector "$basis button:first-child" Enter
   browser wait --selector '.daily-column[aria-pressed=true][aria-label="Fri, Nov 13, $84.20"]'
 }
 for width in 1152 390; do
@@ -51,11 +52,16 @@ for width in 1152 390; do
   browser wait --selector 'button[aria-label="Daily costs for: Harris"]'
   browser wait --text-match '$1,059.76'
   check_alex_costs
-  browser click --selector "$scope"
-  browser click --selector '.picker-options button:nth-child(2)'
-  browser click --selector 'button[aria-label="Chart currency: USD"]'
-  browser click --text-match 'ARS'
-  browser click --selector "$basis button:last-child"
+  browser press --selector "$scope" ArrowDown
+  browser key Home
+  browser key ArrowDown
+  browser key Enter
+  browser wait --selector 'button[aria-label="Daily costs for: Harris"]'
+  browser press --selector 'button[aria-label="Chart currency: USD"]' ArrowDown
+  browser key Home
+  browser key Enter
+  browser wait --selector 'button[aria-label="Chart currency: ARS"]'
+  browser press --selector "$basis button:last-child" Enter
   browser wait --selector 'button[aria-label="Chart currency: ARS"]'
   browser wait --selector '.daily-card input[type=month][value="2026-11"]'
   browser wait --text-match 'Paid total · ARS · 0 days with activity'

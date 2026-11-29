@@ -215,23 +215,25 @@ Install the CLI and connect it to your Split account.
 
 ```sh
 brew install yoink-labs/tap/split
-split login
-split groups list --json
+split-finance login
+split-finance groups list --json
 ```
 
-Approve the code in **You → Connected computers** in the signed-in iPhone app. The same screen lists devices and revokes access. Scripts can provide `SPLIT_TOKEN` and `SPLIT_API_URL`. The CLI runs ledger commands on Split’s Worker.
+Upgrading from an older CLI? See [Upgrade to split-finance](cli/README.md#upgrade-to-split-finance).
 
-For Claude Desktop or Cursor, add this entry to your MCP configuration. Use the path reported by `command -v split`.
+Approve new codes in **You → Connected computers** in the signed-in iPhone app. The same screen lists devices and revokes access. Scripts can provide `SPLIT_TOKEN` and `SPLIT_API_URL`. The CLI runs ledger commands on Split’s Worker.
+
+For Claude Desktop or Cursor, add this entry to your MCP configuration. Use the path reported by `command -v split-finance`.
 
 ```json
-{"mcpServers":{"split":{"command":"/opt/homebrew/bin/split","args":["mcp"]}}}
+{"mcpServers":{"split":{"command":"/opt/homebrew/bin/split-finance","args":["mcp"]}}}
 ```
 
 For Codex, add this to `~/.codex/config.toml`.
 
 ```toml
 [mcp_servers.split]
-command = "/opt/homebrew/bin/split"
+command = "/opt/homebrew/bin/split-finance"
 args = ["mcp"]
 ```
 
@@ -272,7 +274,7 @@ You need a Mac with Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`b
    npm run dev --prefix worker -- --local --port 8787
    ```
    Add `-splitLocalAPI` to the **Debug simulator** launch arguments to point the app at `localhost:8787`. Without `CLERK_SECRET_KEY` the Worker still verifies sign-ins with Clerk's public keys; only claiming placeholders by verified email is skipped.
-4. **Point the CLI at your Worker.** `SPLIT_API_URL=http://localhost:8787 cli/bin/split --help` (see `cli/.env.example`).
+4. **Point the CLI at your Worker.** `SPLIT_API_URL=http://localhost:8787 cli/bin/split-finance --help` (see `cli/.env.example`).
 5. **Run the checks.** These are the same checks CI runs on every pull request, including PRs from forks, without any secrets.
    ```sh
    npm run typecheck --prefix worker

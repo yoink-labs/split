@@ -28,13 +28,13 @@ function usage(tool) {
   if (tool.name === 'import_splitwise') args.push('[--yes]');
   if (tool.name === 'expenses_combine') args.push('[--dry-run]');
   if (outputs.has(tool.name)) args.push('[--out PATH]');
-  return 'split ' + [spelling(tool), ...args].join(' ');
+  return 'split-finance ' + [spelling(tool), ...args].join(' ');
 }
 const outputs = new Set(['groups_export', 'receipts_get']);
 
-const help = ['Split by Yoink Labs', 'Usage: split [--json] COMMAND [flags]', '',
-  'split login [--name NAME] [--no-open]', 'split auth status', 'split logout [--yes]', 'split mcp',
-  ...tools.map(usage), '', 'Use split COMMAND --help for argument details. JSON arrays must be shell-quoted.',
+const help = ['Split by Yoink Labs', 'Usage: split-finance [--json] COMMAND [flags]', '',
+  'split-finance login [--name NAME] [--no-open]', 'split-finance auth status', 'split-finance logout [--yes]', 'split-finance mcp',
+  ...tools.map(usage), '', 'Use split-finance COMMAND --help for argument details. JSON arrays must be shell-quoted.',
   'SPLIT_API_URL selects a server. SPLIT_TOKEN supplies a device credential.', '',
   'Source, issues and contributing: https://github.com/yoink-labs/split'].join('\n');
 // Names in previews come from CSV files and other members. Strip terminal controls (C0, DEL, C1)
@@ -75,8 +75,8 @@ export function describeImport(raw) {
 export function describeGroupDelete(raw) {
   const p = clean(raw);
   return [p.action, 'Members: ' + p.members.join(', ') + '.', p.expenses + ' expenses, ' + p.settlements + ' settlements and ' + p.receipts + ' receipt photos will be deleted.',
-    'Export a copy first with: split groups export --group ' + p.group + ' --format json --out backup.json',
-    'To delete without a prompt: split groups delete --group ' + p.group + ' --yes --revision ' + p.revision].join('\n');
+    'Export a copy first with: split-finance groups export --group ' + p.group + ' --format json --out backup.json',
+    'To delete without a prompt: split-finance groups delete --group ' + p.group + ' --yes --revision ' + p.revision].join('\n');
 }
 function amountText(cents, currency) {
   const digits = String(Math.abs(cents)).padStart(3, '0');
@@ -246,7 +246,7 @@ async function login(c, options) {
     await c.save(result.token);
     return { signedIn: true, origin: c.origin };
   }
-  throw new Error('Approval expired. Run split login again.');
+  throw new Error('Approval expired. Run split-finance login again.');
 }
 
 const upgradeImport = 'This Split server cannot show an import plan yet. Nothing was imported. Try again later, or pass --yes to import without reviewing the plan.';
@@ -264,7 +264,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
   const words = argv.filter(x => !['--json','--help','-h'].includes(x));
   const wantsHelp = argv.includes('--help') || argv.includes('-h');
   try {
-    if (words[0] === '--version') return compact ? print({ version }, true) : console.log('split ' + version);
+    if (words[0] === '--version') return compact ? print({ version }, true) : console.log('split-finance ' + version);
     const tool = tools.find(t => spelling(t).split(' ').every((word,i) => words[i] === word));
     if (wantsHelp || !words.length) {
       const message = tool ? [usage(tool), tool.description, ...Object.entries(tool.inputSchema.properties).map(([key, spec]) => {
@@ -297,7 +297,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
       await c.forget();
       return print({ signedIn:false, revoked:true },compact);
     }
-    if (!tool) throw new Error('Unknown command. Run split --help.');
+    if (!tool) throw new Error('Unknown command. Run split-finance --help.');
     const options = Object.fromEntries(Object.entries(tool.inputSchema.properties).map(([key,spec]) => [flagName(key), {type:spec.type === 'boolean' ? 'boolean' : 'string'}]));
     if (tool.inputSchema.properties.photos) options.photo = { type:'string', multiple:true };
     if (tool.inputSchema.properties.csv) options.file = { type:'string', multiple:true };
@@ -392,7 +392,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     }
     if (tool.name === 'groups_delete' && values.yes && !values.revision) {
       // A whole group is never deleted from a fingerprint fetched in the same breath.
-      if (!guided) throw new Error('Deleting a group needs the revision from its preview. Run split groups delete --group ' + values.group + ' first, then add --yes --revision VALUE.');
+      if (!guided) throw new Error('Deleting a group needs the revision from its preview. Run split-finance groups delete --group ' + values.group + ' first, then add --yes --revision VALUE.');
       const preview = await run({ ...values, yes:false });
       console.error(describeGroupDelete(preview));
       const typed = await io.ask('Type the group name to delete it for everyone: ');
@@ -464,7 +464,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     }
     if (tool.name === 'balances' && !compact && result.some(row => row.disputesToResolve?.length)) {
       const count = result.reduce((sum, row) => sum + (row.disputesToResolve?.length ?? 0), 0);
-      console.error(count + (count === 1 ? ' dispute' : ' disputes') + ' to resolve. Run split disputes list --group ' + clean(values.group) + '.');
+      console.error(count + (count === 1 ? ' dispute' : ' disputes') + ' to resolve. Run split-finance disputes list --group ' + clean(values.group) + '.');
     }
     if (tool.name === 'history' && !compact) {
       if (!result.events.length) return console.log('No changes recorded.');
@@ -498,7 +498,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'balances' && values.member && !compact) return console.log(describeBalance(result));
     print(result,compact);
   } catch (error) {
-    console.error(compact ? JSON.stringify({ error:error.message }) : 'split: ' + clean(String(error.message)));
+    console.error(compact ? JSON.stringify({ error:error.message }) : 'split-finance: ' + clean(String(error.message)));
     process.exitCode = 1;
   }
 }

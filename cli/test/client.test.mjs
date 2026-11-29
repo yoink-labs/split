@@ -28,9 +28,9 @@ test('credentials are private, origin-bound and forgotten independently of env o
   assert.equal(apiOrigin('http://127.0.0.1:3000/'),'http://127.0.0.1:3000');
 });
 test('offline version, help and per-command flags work through the installed launcher', async () => {
-  const run = args => spawnSync(fileURLToPath(new URL('../bin/split',import.meta.url)),args,{encoding:'utf8'});
+  const run = args => spawnSync(fileURLToPath(new URL('../bin/split-finance',import.meta.url)),args,{encoding:'utf8'});
   const version = JSON.parse(await readFile(new URL('../release/version.json', import.meta.url), 'utf8'));
-  assert.equal(run(['--version']).stdout.trim(),`split ${version}`);
+  assert.equal(run(['--version']).stdout.trim(),`split-finance ${version}`);
   assert.match(run(['--help']).stdout,/members known/);
   assert.match(run(['--help']).stdout,/github\.com\/yoink-labs\/split/);
   assert.match(run(['expenses','edit','--help']).stdout,/--revision/);
@@ -55,11 +55,15 @@ test('the release archive contains every CLI module and reports its automatic re
   await run('bash', ['cli/release/package.sh', `split-v${version}`, dir], { cwd: join(root, '..') });
   await run('tar', ['-xzf', join(dir, `split-${version}.tar.gz`), '-C', dir]);
   const archived = join(dir, `split-${version}`, 'cli');
+  assert.deepEqual(pkg.bin, {'split-finance': 'bin/split-finance'});
+  assert.deepEqual(await readdir(join(archived, 'bin')), ['split-finance']);
+  const formula = await readFile(join(dir, 'split.rb'), 'utf8');
+  assert.match(formula, /bin\.install_symlink libexec\/"cli\/bin\/split-finance"/);
   for (const file of (await readdir(join(root, 'lib'))).filter(file => file.endsWith('.mjs'))) {
     assert.ok((await stat(join(archived, 'lib', file))).isFile());
   }
-  const { stdout } = await run(join(archived, 'bin', 'split'), ['--version']);
-  assert.equal(stdout.trim(), `split ${version}`);
+  const { stdout } = await run(join(archived, 'bin', 'split-finance'), ['--version']);
+  assert.equal(stdout.trim(), `split-finance ${version}`);
 });
 test('photo paths become receipt JPEGs and base64 passes through untouched', async () => {
   const { resolvePhotos } = await import('../lib/photos.mjs');
@@ -74,11 +78,11 @@ test('photo paths become receipt JPEGs and base64 passes through untouched', asy
   await rm(dir, { recursive: true, force: true });
 });
 test('every web action has a CLI command with file flags where they help', () => {
-  const run = args => spawnSync(fileURLToPath(new URL('../bin/split',import.meta.url)),args,{encoding:'utf8'});
+  const run = args => spawnSync(fileURLToPath(new URL('../bin/split-finance',import.meta.url)),args,{encoding:'utf8'});
   const help = run(['--help']).stdout;
   for (const command of ['groups update','groups archive','groups leave','groups export','members remove','invites list','invites revoke',
     'expenses show','expenses like','comments add','comments delete','receipts add','items list','items assign','import splitwise','profile avatar'])
-    assert.match(help, new RegExp('split ' + command + ' '), command);
+    assert.match(help, new RegExp('split-finance ' + command + ' '), command);
   assert.match(run(['expenses','add','--help']).stdout, /--photo PATH/);
   assert.match(run(['expenses','add','--help']).stdout, /"items":\[\{"title":"Coffee","amount":"4\.50"\}/);
   assert.match(run(['expenses','repeat','--help']).stdout, /off, daily, weekly, monthly, or yearly/);
@@ -87,7 +91,7 @@ test('every web action has a CLI command with file flags where they help', () =>
 });
 
 test('CLI downloads write files and confirmed edits print one result', async t => {
-  const launcher = fileURLToPath(new URL('../bin/split', import.meta.url));
+  const launcher = fileURLToPath(new URL('../bin/split-finance', import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), 'split-cli-download-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const group = 'group-1234', expense = 'expense-1234', photo = 'receipt-1234';
@@ -147,7 +151,7 @@ test('CLI downloads write files and confirmed edits print one result', async t =
 
 test('Splitwise file batches send each export and report partial failures', async t => {
   const fixtures = fileURLToPath(new URL('../../fixtures/splitwise/', import.meta.url));
-  const launcher = fileURLToPath(new URL('../bin/split', import.meta.url));
+  const launcher = fileURLToPath(new URL('../bin/split-finance', import.meta.url));
   const trip = 'buenos-aires-trip_2026-11-18_export.csv';
   const friend = 'friend-maya_2026-11-18_export.csv';
   const edited = 'edited-totals_export.csv';
@@ -191,8 +195,8 @@ test('Splitwise file batches send each export and report partial failures', asyn
 });
 
 test('dispute help uses a positional expense ID', () => {
-  const launcher = fileURLToPath(new URL('../bin/split', import.meta.url));
+  const launcher = fileURLToPath(new URL('../bin/split-finance', import.meta.url));
   const help = spawnSync(launcher, ['expenses', 'dispute', '--help'], { encoding:'utf8' });
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /split expenses dispute .*<id>.*--comment/);
+  assert.match(help.stdout, /split-finance expenses dispute .*<id>.*--comment/);
 });

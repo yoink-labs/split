@@ -612,7 +612,7 @@ export function ReceiptsHub({
             </div>
             <div className="receipt-management-actions">
               {receiptCount(selected) > 0 && <button type="button" className="btn btn-sm" onClick={() => setViewingPhoto(true)}>View photo{receiptCount(selected) > 1 ? `s (${receiptCount(selected)})` : ""}</button>}
-              {canClaim && (bill || (!selected.combinedCount && (demo || selected.editable))) && <>
+              {canClaim && (bill || !selected.combinedCount) && <>
                 {bill?.closed && <button type="button" className="btn btn-sm" disabled={Boolean(busyKey)}
                   onClick={() => void manageReceipt(selected.id, "reopen", {})}>Reopen receipt</button>}
                 <button type="button" className="btn btn-sm" disabled={Boolean(busyKey)} aria-expanded={editingPeople}

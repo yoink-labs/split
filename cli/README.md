@@ -106,7 +106,7 @@ Use `groups create --kind trip --start YYYY-MM-DD --end YYYY-MM-DD` for a schedu
 
 The expense list includes the date, payer names and a `shortID` accepted by `expenses show`. Foreign expenses use a saved trip rate when available. To override it, pass the group currency per unit of expense currency, for example `--currency BRL --rate 0.18` in a USD group. Without either rate, the result warns that the expense uses a separate balance. The `exchange` object records the rate, source and rate date. Imported expenses keep their original transaction date. A rate provider can return an earlier published date on weekends or holidays.
 
-Only the author can edit or delete an expense. Preview first. Pass the returned revision to commit that exact change. A stale revision fails. Edit previews show both expense states, including attached receipt photos and the recurrence schedule. Use `--json` for machine-readable output. A confirmed edit prints just the result. A confirmed deletion prints the preview to stderr. Use `--category Lodging` to record an overnight stay. The category flag also accepts custom labels from the group. Use a category-only edit to recategorize a refund.
+Any active group member can edit a group expense. Only the recorder can delete it. Preview first. Pass the returned revision to commit that exact change. A stale revision fails. Edit previews show both expense states, including attached receipt photos and the recurrence schedule. Use `--json` for machine-readable output. A confirmed edit prints just the result. A confirmed deletion prints the preview to stderr. Use `--category Lodging` for overnight stays. The category flag also accepts custom labels from the group. The recorder can recategorize a refund with a category-only edit.
 
 ```sh
 split-finance expenses edit --group "$GROUP" --expense "$EXPENSE" --title "Dinner for two"
@@ -114,6 +114,18 @@ split-finance expenses edit --group "$GROUP" --expense "$EXPENSE" --title "Dinne
 split-finance expenses delete --group "$GROUP" --expense "$EXPENSE"
 split-finance expenses delete --group "$GROUP" --expense "$EXPENSE" --yes --revision "$REVISION"
 ```
+
+### Handle your share outside Split
+
+```sh
+split-finance expenses handled-amounts --group "$GROUP" --expense "$EXPENSE"
+split-finance expenses handled-amounts --group "$GROUP" --expense "$EXPENSE" --action report --report "$REPORT_ID" --receiver "$CREDITOR" --currency USD --amount 15.00
+split-finance expenses handled-amounts --group "$GROUP" --expense "$EXPENSE" --action approve --report "$REPORT_ID"
+```
+
+Choose a unique report ID and reuse it if you retry the same report. The expense balance changes immediately. The member owed that amount can confirm it or use `--action decline` to reverse it. Record an outside payment once. A group repayment already recorded in Split stays on the group ledger and has no expense allocation.
+
+For a lodging edit, use `--stays` to update the guest’s dates and check the balance changes in the preview. Use `--night-prices '[{"day":"2026-11-12","amount":"125.00"}]'` to set actual prices for every booked night when the cost is repriced. Historical payments remain recorded.
 
 ### Group and expense management
 

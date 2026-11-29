@@ -376,7 +376,7 @@ export function GroupSummary() {
             })}
           </tbody>
         </table>
-        <p className="sum-small">Paid and share count expenses net of refunds. Balance includes payments and pending entries and leaves out entries marked as already handled.</p>
+        <p className="sum-small">Paid and share count expenses net of refunds. Balance reflects payments, pending entries, and amounts recorded as handled.</p>
       </section>}
 
       {included("balances") && <section className="sum-section">

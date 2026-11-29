@@ -273,6 +273,11 @@ final class FXStore: ObservableObject {
     }
 
     func entryNet(_ entry: LedgerEntry, for memberID: String) -> (amount: Int64, text: String) {
+        if !entry.effectiveHandledAmounts.isEmpty || entry.handledBaseline != nil {
+            let settled = entry.settling
+            let amount = Ledger.net(settled, for: memberID)
+            return (amount, entryText(settled, amount: abs(amount)))
+        }
         if entry.exchange?.statementAmount != nil, let projected = homeEntry(entry) {
             let amount = Ledger.net(projected, for: memberID)
             let text = (isEstimated(entry) ? "≈ " : "") + Money.display(abs(amount), home)

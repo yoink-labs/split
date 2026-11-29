@@ -2,7 +2,7 @@ import { civilDateText, recordedDay } from "./dates";
 import type { PaymentMethod } from '../../worker/src/paymentTypes';
 export type { PaymentMethod } from '../../worker/src/paymentTypes';
 import type { Entry } from "../../worker/src/ledger";
-import { entryPayers, simplify } from "../../worker/src/ledger";
+import { balanceLine, entryPayers, simplify } from "../../worker/src/ledger";
 import { settlementEntry } from "../../worker/src/exchange";
 
 export {
@@ -323,9 +323,11 @@ export function rawTransfers(entries: Expense[], currency: string) {
     pair.set(key, (pair.get(key) ?? 0) + signed);
   };
   for (const raw of entries) {
-    if (raw.handled) continue;
+    if (raw.handled && !raw.handledBaseline) continue;
     const e = settlementEntry(raw);
     if (e.currency !== currency) continue;
+    for (const line of [...(raw.handledAmounts ?? []), ...(raw.handled ? raw.handledBaseline ?? [] : [])])
+      if (line.currency === currency) add(line.creditor,line.debtor,line.amount);
     const payers = entryPayers(e);
     const total = e.amount;
     if (total <= 0) continue;
@@ -386,12 +388,7 @@ export function buildGroupCSV(g: Group, entries: Expense[]): string {
       const payerText = payers
         .map((p) => `${memberName(g, p.memberID)} (${(p.amount / 100).toFixed(2)})`)
         .join("; ");
-      const memberNets = g.members.map((m) => {
-        const paid = payers.filter((p) => p.memberID === m.id).reduce((s, p) => s + p.amount, 0);
-        const share = se.splits.find((s) => s.memberID === m.id)?.amount ?? 0;
-        const net = e.handled ? 0 : (e.kind === "refund" ? share - paid : paid - share);
-        return net / 100;
-      });
+      const memberNets = g.members.map(m => balanceLine(e,m.id).amount / 100);
       return [
         e.createdAt.slice(0, 10),
         e.kind,
@@ -406,7 +403,7 @@ export function buildGroupCSV(g: Group, entries: Expense[]): string {
         (se.amount / 100).toFixed(2),
         payerText,
         se.splits.map((split) => `${memberName(g, split.memberID)} (${(split.amount / 100).toFixed(2)})`).join("; "),
-        e.handled ? "Handled" : e.pending ? "Pending" + (e.pendingNote ? ": " + e.pendingNote : "") : "",
+        e.handled ? "Handled" : e.handledAmounts?.length ? "Handled amount recorded" : e.pending ? "Pending" + (e.pendingNote ? ": " + e.pendingNote : "") : "",
         e.refundOf ? entries.find((x) => x.id === e.refundOf)?.title ?? e.refundOf : "",
         ...memberNets,
       ];

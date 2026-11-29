@@ -64,8 +64,10 @@ struct DailyCost: Identifiable {
                 let count = Int64(dates.count)
                 let unit = portion.amount / count
                 let remainder = portion.amount % count
-                for (index, day) in dates.enumerated() {
-                    let amount = entry.sign * (unit + (Int64(index) < remainder ? 1 : 0))
+                let amounts = pricedAmounts(entry, portion: portion, dates: dates) ??
+                    dates.indices.map { unit + (Int64($0) < remainder ? 1 : 0) }
+                for (day, share) in zip(dates, amounts) {
+                    let amount = entry.sign * share
                     let id = day + ":" + entry.currency
                     let initial = Self(day: day, currency: entry.currency)
                     days[id, default: initial].amount += amount
@@ -74,5 +76,20 @@ struct DailyCost: Identifiable {
             }
         }
         return days.values.sorted { $0.day == $1.day ? $0.currency < $1.currency : $0.day > $1.day }
+    }
+
+    private static func pricedAmounts(_ entry: LedgerEntry, portion: Portion, dates: [String]) -> [Int64]? {
+        guard let prices = entry.nightPrices, let spread = entry.spread else { return nil }
+        if portion.amount == 0 { return dates.map { _ in 0 } }
+        let weights: [Int64] = dates.map { day in
+            let occupants = entry.splits.filter { guest in
+                guard let stay = guest.stay ?? (guest.nights == spread.dayCount ? spread : nil) else { return false }
+                return stay.start <= day && day < stay.end
+            }
+            guard let index = occupants.firstIndex(where: { $0.memberID == portion.memberID }), let price = prices[day] else { return 0 }
+            let count = Int64(occupants.count)
+            return price / count + (Int64(index) < price % count ? 1 : 0)
+        }
+        return try? Ledger.allocate(total: portion.amount, weights: weights, maximumWeights: 366)
     }
 }

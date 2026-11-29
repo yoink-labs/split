@@ -1,3 +1,4 @@
+import type { HandledAmount } from "../../worker/src/ledger";
 import { instantText } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { Picker } from "./picker";
@@ -105,9 +106,10 @@ function ExpenseDrawer({
   }, [request, entry.id]);
 
   const payers = entryPayers(entry);
-  const canSetHandled = entry.kind === "expense" && !entry.combinedCount && !entry.pending &&
+  const canManageHandled = entry.kind === "expense" && !entry.combinedCount &&
     g.members.some((person) => person.userID === user && !person.removed);
 
+  const canSetHandled = canManageHandled && !entry.pending;
   const handledResponsePath = `/v1/entries/${entry.id}/handled-response`;
   useEffect(() => {
     let alive = true;
@@ -215,7 +217,7 @@ function ExpenseDrawer({
                 <button className="btn btn-xs" onClick={toggleLike}>
                   {entry.likedByMe ? "♥" : "♡"} {entry.likeCount ?? 0}
                 </button>
-                {entry.editable && !dispute && entry.kind === "expense" && (
+                {entry.kind === "expense" && !entry.combinedCount && !dispute?.canResolve && g.members.some(m => m.userID === user && !m.removed) && (
                   <button
                     className="btn btn-xs"
                     onClick={() => nav(`/g/${g.id}/e/${entry.id}/edit`)}
@@ -231,7 +233,8 @@ function ExpenseDrawer({
               </div>
             </div>
 
-            {canSetHandled && (
+            {canManageHandled && <HandledAmounts entry={entry} group={g} />}
+            {canSetHandled && !entry.handledAmounts?.length && (
               <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy} onClick={() => void changeHandled()}>
                 {entry.handled ? "Include in balances" : "Mark as handled"}
               </button>
@@ -453,6 +456,53 @@ function ExpenseDrawer({
 }
 
 /** An upper bound on what `from` owes `to` from confirmed entries only. */
+function HandledAmounts({ entry, group }: { entry: Expense; group: Group }) {
+  const { request, save, user } = useLedger();
+  type Report = HandledAmount & { id: string; decision: string | null; canRespond: boolean };
+  type Details = { options: HandledAmount[]; reports: Report[] };
+  const [details, setDetails] = useState<Details>();
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState("");
+  const reportID=useRef(crypto.randomUUID());
+  const path=`/v1/entries/${entry.id}/handled-amounts`;
+  useEffect(() => {
+    let live=true;
+    request<Details>(path).then(data=>{ if (live) setDetails(data); }).catch(e=>{ if (live) setError(e.message); });
+    return ()=>{ live=false; };
+  },[path,request,entry.handledAmounts,entry.handled,entry.amount,entry.splits,revision]);
+  const member=(id: string)=>group.members.find(m=>m.id===id)?.name ?? id;
+  const me=group.members.find(m=>m.userID===user)?.id;
+  if (!details && !error) return null;
+  const reports=details?.reports.filter(r=>r.debtor===me || r.creditor===me) ?? [];
+  if (!details?.options.length && !reports.length && !error) return null;
+  return <details className="form-stack" open={reports.some(r=>r.canRespond) || undefined}>
+    <summary>Handle my share</summary>
+    {error && <p role="alert">{error}</p>}
+    {details?.options.map(line=><Form key={line.creditor + ":" + line.amount} label="Record handled amount" submit={async form=>{
+      await save(path,{action:"report",report:reportID.current,creditor:line.creditor,currency:line.currency,amount:minor(value(form,"amount"))});
+      reportID.current=crypto.randomUUID();
+      setRevision(previous=>previous+1);
+    }}>
+      <label className="field">
+        You owe {member(line.creditor)} {money(line.amount,line.currency)} on this expense
+        <input name="amount" inputMode="decimal" required defaultValue={(line.amount/100).toFixed(2)} />
+      </label>
+    </Form>)}
+    {details?.options.length ? <p className="muted">Use this for an amount handled outside Split. A repayment already in the group ledger is counted there.</p> : null}
+    {reports.map(report=><div key={report.id}>
+      <p>{member(report.debtor)} → {member(report.creditor)} · {money(report.amount,report.currency)} · {
+        report.decision==="approve" ? "Confirmed" : report.decision==="decline" ? "Denied" : "Awaiting confirmation"
+      }</p>
+      {report.canRespond && <Form label="Submit response" submit={async form=>{
+        await save(path,{action:value(form,"decision"),report:report.id});
+        setRevision(previous=>previous+1);
+      }}>
+        <label className="field">Response<select name="decision"><option value="approve">Confirm amount</option><option value="decline">Deny amount</option></select></label>
+      </Form>}
+    </div>)}
+  </details>;
+}
+
 function groupConfirmed(confirmedOnly: Record<string, number>, from: string, to: string) {
   const owe = Math.max(0, -(confirmedOnly[from] ?? 0)), owed = Math.max(0, confirmedOnly[to] ?? 0);
   return Math.min(owe, owed);

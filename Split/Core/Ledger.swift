@@ -104,6 +104,13 @@ enum SplitMode: String, Codable, CaseIterable {
         }
     }
 }
+struct HandledAmount: Codable, Equatable {
+    let debtor: String
+    let creditor: String
+    let currency: String
+    let amount: Int64
+}
+
 struct LedgerEntry: Codable, Identifiable, Equatable {
     var id: String = UUID().uuidString
     var groupID: String
@@ -127,6 +134,12 @@ struct LedgerEntry: Codable, Identifiable, Equatable {
     var likeCount: Int? = nil
     var likedByMe: Bool? = nil
     var handled: Bool? = nil
+    var handledAmounts: [HandledAmount]? = nil
+    var handledBaseline: [HandledAmount]? = nil
+    var nightPrices: [String: Int64]? = nil
+    var effectiveHandledAmounts: [HandledAmount] {
+        (handledAmounts ?? []) + (isHandled ? handledBaseline ?? [] : [])
+    }
     /// The original expense a refund gives money back for. Absent for standalone credits.
     var refundOf: String? = nil
     /// Receipt item IDs of the original's bill that this refund gives back, each exactly once.
@@ -296,8 +309,8 @@ enum Money {
 }
 enum Ledger {
     /// Largest-remainder allocation preserves every cent and resolves ties in input order.
-    static func allocate(total: Int64, weights: [Int64], maximumTotal: Int64 = Money.maxAmount) throws -> [Int64] {
-        guard total > 0, total <= maximumTotal, !weights.isEmpty, weights.count <= 50,
+    static func allocate(total: Int64, weights: [Int64], maximumTotal: Int64 = Money.maxAmount, maximumWeights: Int = 50) throws -> [Int64] {
+        guard total > 0, total <= maximumTotal, !weights.isEmpty, weights.count <= maximumWeights,
               weights.allSatisfy({ $0 >= 0 && $0 <= Money.maxAmount }), weights.contains(where: { $0 > 0 }) else { throw LedgerError.invalid("Enter a positive amount and at least one participant.") }
         let sum = weights.reduce(Decimal(0)) { $0 + Decimal($1) }
         let raw = weights.map { Decimal(total) * Decimal($0) / sum }
@@ -357,11 +370,15 @@ enum Ledger {
     /// pass `includePending: false` for the confirmed-only view.
     static func balances(_ entries: [LedgerEntry], currency: String, includePending: Bool = true) -> [String:Int64] {
         var values: [String:Int64] = [:]
-        for entry in entries where !entry.isHandled && (includePending || !entry.isPending) {
+        for entry in entries where (!entry.isHandled || entry.handledBaseline != nil) && (includePending || !entry.isPending) {
             let e = entry.settling
             guard e.currency == currency else { continue }
             for payer in e.allPayers { values[payer.memberID, default: 0] += e.sign * payer.amount }
             for s in e.splits { values[s.memberID, default: 0] -= e.sign * s.amount }
+            for line in e.effectiveHandledAmounts where line.currency == currency {
+                values[line.debtor, default: 0] += line.amount
+                values[line.creditor, default: 0] -= line.amount
+            }
         }
         return values
     }
@@ -377,7 +394,13 @@ enum Ledger {
         entries.filter { $0.isPending && !$0.isHandled && $0.settling.currency == currency }
     }
     static func net(_ entry: LedgerEntry, for memberID: String) -> Int64 {
-        entry.isHandled ? 0 : paid(entry, by: memberID) - share(entry, of: memberID)
+        guard !entry.isHandled || entry.handledBaseline != nil else { return 0 }
+        var amount = paid(entry, by: memberID) - share(entry, of: memberID)
+        for line in entry.effectiveHandledAmounts where line.currency == entry.currency {
+            if line.debtor == memberID { amount += line.amount }
+            if line.creditor == memberID { amount -= line.amount }
+        }
+        return amount
     }
     static func simplify(_ entries: [LedgerEntry], currency: String) -> [Transfer] {
         plan(balances(entries,currency:currency),currency:currency)

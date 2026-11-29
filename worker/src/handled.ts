@@ -1,6 +1,6 @@
 import { noOpenDispute } from './disputes';
 import { body, HTTPError, json } from './http';
-import { balances, InputError, type Entry } from './ledger';
+import { balances, expenseObligations, InputError, validID, type Entry, type HandledAmount } from './ledger';
 import { notifyActivity } from './notifications';
 import { resolveEntry } from './people';
 import { groupAliases } from './refunds';
@@ -67,6 +67,80 @@ export async function handledReportRoute(request: Request, env: Env, actor: stri
     AND viewer.id=? AND e.payload=? AND (${latestReport})=?
     AND ${noOpenDispute.replaceAll('entries.id','e.id')} ON CONFLICT DO NOTHING`)
     .bind(row.reportID,actor,decision,actor,id,row.viewer,row.payload,row.reportID).run();
-  if (!saved.meta.changes) throw new HTTPError(409,'This handled report changed. Refresh and try again.');
+  if (!saved.meta.changes && await env.DB.prepare('SELECT decision FROM handled_responses WHERE report_id=? AND member_id=?')
+    .bind(row.reportID,row.viewer).first('decision')!==decision)
+    throw new HTTPError(409,'This handled report changed. Refresh and try again.');
   return json({ok:true,decision});
+}
+
+interface AmountReport extends HandledAmount {
+  id: string;
+  actor: string;
+  decision: 'approve' | 'decline' | null;
+  decisionActor: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export const noHandledAmounts = `NOT EXISTS (SELECT 1 FROM expense_handled_amounts
+  WHERE entry_id=entries.id AND decision IS NOT 'decline')`;
+
+export async function handledAmountRoute(request: Request, env: Env, actor: string) {
+  const match = new URL(request.url).pathname.match(/^\/v1\/entries\/([\w-]+)\/handled-amounts$/);
+  if (!match || (request.method !== 'GET' && request.method !== 'POST')) return null;
+  const id=match[1];
+  const row=await env.DB.prepare(`SELECT e.payload,e.group_id AS groupID,viewer.id AS viewer
+    ${activeExpense}`).bind(actor,id).first<{payload:string;groupID:string;viewer:string}>();
+  if (!row) throw new HTTPError(404,'Expense unavailable.');
+  const aliases=await groupAliases(env.DB,row.groupID);
+  const seat=(memberID: string) => aliases.get(memberID) ?? memberID;
+  const entry=resolveEntry(JSON.parse(row.payload),aliases);
+  const {results:reports}=await env.DB.prepare(`SELECT id,debtor,creditor,currency,amount,actor,decision,
+      decision_actor AS decisionActor,created_at AS createdAt,decided_at AS decidedAt
+    FROM expense_handled_amounts WHERE entry_id=? ORDER BY created_at,id`).bind(id).all<AmountReport>();
+  entry.handledAmounts=reports.filter(r=>r.decision!=='decline').map(r=>({...r,debtor:seat(r.debtor),creditor:seat(r.creditor)}));
+  const available=entry.kind==='expense' && !entry.pending && !entry.combinedCount;
+  const options=available ? expenseObligations(entry).filter(line=>line.debtor===row.viewer) : [];
+  if (request.method==='GET') return json({options,reports:reports.map(r=>({
+    ...r,debtor:seat(r.debtor),creditor:seat(r.creditor),canRespond:seat(r.creditor)===row.viewer && !r.decision,
+  }))});
+  const b=await body(request);
+  const reportID=b.report;
+  if (!validID(reportID)) throw new InputError('Provide a valid report ID.');
+  const prior=reports.find(r=>r.id===reportID);
+  if (b.action==='approve' || b.action==='decline') {
+    if (!prior || seat(prior.creditor)!==row.viewer) throw new HTTPError(403,'Only the member owed this amount can respond.');
+    if (prior.decision===b.action) return json({ok:true,decision:b.action});
+    const result=await env.DB.prepare(`UPDATE expense_handled_amounts
+      SET decision=?,decision_actor=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      WHERE id=? AND entry_id=? AND decision IS NULL AND EXISTS (SELECT 1 ${activeExpense}
+        AND viewer.id=COALESCE((SELECT canonical_id FROM member_aliases WHERE member_id=expense_handled_amounts.creditor),
+          expense_handled_amounts.creditor))`).bind(b.action,actor,reportID,id,actor,id).run();
+    if (!result.meta.changes && await env.DB.prepare('SELECT decision FROM expense_handled_amounts WHERE id=?').bind(reportID).first('decision')!==b.action)
+      throw new HTTPError(409,'This report already has a response.');
+    return json({ok:true,decision:b.action});
+  }
+  if (b.action!=='report' || typeof b.amount!=='number' || !Number.isSafeInteger(b.amount) || b.amount<1)
+    throw new InputError('Enter a positive handled amount in minor units.');
+  const matches=(r: Pick<AmountReport,'actor'|'creditor'|'amount'|'currency'>) =>
+    r.actor===actor && seat(r.creditor)===b.creditor && r.amount===b.amount && r.currency===b.currency;
+  if (prior) {
+    if (!matches(prior)) throw new HTTPError(409,'This report ID was already used.');
+    return json({ok:true,report:reportID});
+  }
+  const line=options.find(o=>o.creditor===b.creditor && o.currency===b.currency);
+  if (!line || b.amount>line.amount) throw new HTTPError(409,'Review the remaining amount you owe on this expense.');
+  const result=await env.DB.prepare(`INSERT INTO expense_handled_amounts(id,entry_id,debtor,creditor,currency,amount,actor)
+    SELECT ?,e.id,viewer.id,?,?,?,? ${activeExpense}
+    AND e.payload=? AND viewer.id=? AND ${noOpenDispute.replaceAll('entries.id','e.id')}
+    AND (SELECT count(*) FROM expense_handled_amounts WHERE entry_id=e.id)=?
+    AND (SELECT count(decision) FROM expense_handled_amounts WHERE entry_id=e.id)=?
+    ON CONFLICT(id) DO NOTHING`).bind(reportID,line.creditor,line.currency,b.amount,actor,
+      actor,id,row.payload,row.viewer,reports.length,reports.filter(r=>r.decision).length).run();
+  if (!result.meta.changes) {
+    const recorded=await env.DB.prepare('SELECT actor,creditor,amount,currency FROM expense_handled_amounts WHERE id=? AND entry_id=?')
+      .bind(reportID,id).first<AmountReport>();
+    if (!recorded || !matches(recorded)) throw new HTTPError(409,'This expense changed. Review the remaining amount and try again.');
+  }
+  return json({ok:true,report:reportID});
 }

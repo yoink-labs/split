@@ -54,6 +54,9 @@ struct ChangeHistoryEvent: Decodable, Identifiable {
         case "dispute-edit": "resolved the dispute by editing"
         case "dispute-dismiss": "dismissed the dispute on"
         case "dispute-withdraw": "withdrew the dispute on"
+        case "handle-amount": "reported a handled amount on"
+        case "handle-amount-approve": "confirmed a handled amount on"
+        case "handle-amount-decline": "denied a handled amount on"
         case "schedule": "updated the schedule for"
         default: "changed"
         }

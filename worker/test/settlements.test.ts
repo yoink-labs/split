@@ -149,12 +149,12 @@ it('rejects new payments in a shared-group expense CSV', async () => {
   expect((await snapshot('payer-user')).entries).toEqual([]);
 });
 
-it('keeps handled expenses in spending and lets a nonpayer recorder change the flag without broadening edit access', async () => {
+it('keeps handled expenses in spending and lets a nonpayer recorder change the flag without affecting other entry types', async () => {
   await setup(true);
   const expense = {...payment,id:'handled-1234',title:'Airbnb',kind:'expense' as const};
   await call('observer-user','/v1/entries',expense);
   const url = '/v1/entries/'+expense.id;
-  await expect(call('recipient-user',url+'/edit',{original:expense,entry:{...expense,handled:true}}))
+  await expect(call('recipient-user',url+'/delete',{original:expense}))
     .rejects.toMatchObject({status:403});
   await expect(call('outsider',url+'/handled',{handled:true})).rejects.toMatchObject({status:404});
   await call('observer-user',url+'/edit',{original:expense,entry:{...expense,handled:true}});

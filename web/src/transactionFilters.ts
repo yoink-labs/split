@@ -1,3 +1,4 @@
+import { balanceLine } from "../../worker/src/ledger";
 import { recordedDay } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { categoryMeta } from "./categories";
@@ -20,12 +21,11 @@ export function transactionPayerNames(g: Group, entry: Expense) {
 }
 
 export function transactionPosition(entry: Expense, id?: string) {
-  const involved = !!id && [...entryPayers(entry), ...entry.splits].some((part) => part.memberID === id);
-  if (!involved || entry.handled || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
-  const settled = settlementEntry(entry);
-  const paid = entryPayers(settled).reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
-  const share = settled.splits.reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
-  return { involved, net: sign(entry) * (paid - share), currency: settled.currency };
+  const involved = !!id && ([...entryPayers(entry), ...entry.splits].some(part=>part.memberID===id) ||
+    [...(entry.handledAmounts ?? []), ...(entry.handledBaseline ?? [])].some(line=>line.debtor===id || line.creditor===id));
+  if (!involved || !id || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
+  const { amount, currency }=balanceLine(entry,id);
+  return { involved, net:amount, currency };
 }
 
 export function transactionCategory(entry: Expense) {

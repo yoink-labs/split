@@ -45,6 +45,18 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(e.settling.splits.map(\.amount).reduce(0,+),104990)
         XCTAssertEqual(e.settling.settling,e.settling)
     }
+    func testHandledAmountUsesSettlementCurrencyWithoutChangingRecordedShares() {
+        let exchange = Exchange(target: "USD", rateE8: 200_000_000, date: "2026-11-12", source: "Manual")
+        var stay = LedgerEntry(groupID: "trip", title: "Cabin", amount: 10_000, currency: "EUR", paidBy: "amine",
+                               splits: [Portion(memberID: "amine", amount: 4_000), Portion(memberID: "alex", amount: 6_000)],
+                               exchange: exchange)
+        stay.handledAmounts = [HandledAmount(debtor: "alex", creditor: "amine", currency: "USD", amount: 3_500)]
+        XCTAssertEqual(Ledger.share(stay, of: "alex"), 6_000)
+        XCTAssertEqual(Ledger.net(stay, for: "alex"), -6_000)
+        XCTAssertEqual(Ledger.net(stay.settling, for: "alex"), -8_500)
+        XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 8_500, "alex": -8_500])
+    }
+
     func testCSVImportAndExport() throws {
         let csv="Date,Description,Category,Cost,Currency,Alex,Maya\r\n2025-01-10,\"Lunch, downtown\",Dining,10.00,USD,3.00,-3.00"
         let row=try XCTUnwrap(LedgerCSV.parse(csv,defaultCurrency:"ARS").first)

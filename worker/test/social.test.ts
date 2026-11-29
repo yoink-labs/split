@@ -306,6 +306,6 @@ describe('expense disputes', () => {
     const { events } = (await call(userA,'/v1/groups/'+group+'/history?expense=payer-edit')).data;
     expect(events[0]).toMatchObject({action:'dispute-edit',actor:userB,reason:'Updated'});
     expect(events[1]).toMatchObject({action:'edit',actor:userB,changes:{amount:{before:1000,after:800}}});
-    await expect(call(userB,editPath,{original,entry,disputeReply:'Updated'})).rejects.toMatchObject({status:403});
+    await expect(call(userB,editPath,{original,entry,disputeReply:'Updated'})).rejects.toMatchObject({status:409});
   });
 });

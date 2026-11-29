@@ -57,7 +57,7 @@ it('shares, reopens and closes remaining purchases, rejecting stale and outsider
   expect(await cmd('items_close',{expense:e.id,participants:[guest]})).toEqual({ok:true,closed:true});
   await expect(call('alex',base+'/claim',claim)).rejects.toThrow('claims changed');
 });
-it('closes fully assigned bills at creation and reopens them when an author edits in an open item',async()=>{
+it('closes fully assigned bills at creation and reopens them when another group member edits in an open item',async()=>{
   const full={...bill,items:[bill.items[0],{...bill.items[1],memberIDs:[other]}]};
   const assigned={...e,bill:full,splits:itemSplit(full,payer)};
   await expect(call('alex','/v1/entries',{...assigned,amount:e.amount+1,
@@ -67,8 +67,7 @@ it('closes fully assigned bills at creation and reopens them when an author edit
   expect(original.bill?.closed).toBe(true);
   // A client may retain its original closed flag when adding an unassigned item.
   const edit={...original,bill:{...bill,closed:true},splits:e.splits};
-  await expect(call('maya',base+'/edit',{original,entry:edit})).rejects.toThrow('recorded');
-  await call('alex',base+'/edit',{original,entry:edit});
+  await call('maya',base+'/edit',{original,entry:edit});
   expect((await snapshot()).bill?.closed).toBe(false);
 });
 
@@ -252,13 +251,13 @@ it('applies receipt-wide changes atomically and conserves cents at each status t
   ]);
 });
 
-it('allows only the author to edit people on a photo-only receipt', async () => {
+it('allows active group members to edit people on a photo-only receipt', async () => {
   const {bill: _, ...standard}=e;
   await call('alex','/v1/entries',{...standard,photos:[photo]});
-  await expect(call('maya',base+'/receipt-people',{add:[guest],remove:[]})).rejects.toThrow('recorded');
+  await expect(call('outside',base+'/receipt-people',{add:[guest],remove:[]})).rejects.toMatchObject({status:404});
   await expect(call('alex',base+'/reopen',{})).rejects.toThrow('no items');
   await expect(call('alex',base+'/receipt-people',{add:[],remove:[payer,other]})).rejects.toThrow('one and fifty');
-  await call('alex',base+'/receipt-people',{add:[guest],remove:[]});
+  await call('maya',base+'/receipt-people',{add:[guest],remove:[]});
   expect(await snapshot()).toMatchObject({splitMode:'equal',splits:[
     {memberID:payer,amount:601},{memberID:other,amount:600},{memberID:guest,amount:600},
   ]});

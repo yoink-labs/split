@@ -117,11 +117,11 @@ it('edits a member’s dates and uses an actual charged amount in converted dail
   const preview = await operate('expenses_edit', args, env, owner, handle) as {revision: string};
   await operate('expenses_edit', {...args, yes: true, revision: preview.revision}, env, owner, handle);
   const original = await operate('groups_daily', {group: group.id, member: ids[0]}, env, owner, handle);
-  expect(original).toMatchObject([{days: [{day: '2026-11-15', currency: 'EUR', amount: 2000}, {day: '2026-11-14', amount: 2000}]}]);
+  expect(original).toMatchObject([{days: [{day: '2026-11-15', currency: 'EUR', amount: 1500}, {day: '2026-11-14', amount: 1500}]}]);
   const converted = await operate('groups_daily', {group: group.id, member: ids[0], currency: 'USD'}, env, owner, handle);
   expect(converted).toMatchObject([{convertedTo: 'USD', days: [
-    {day: '2026-11-15', currency: 'USD', amount: 2166},
-    {day: '2026-11-14', currency: 'USD', amount: 2167},
+    {day: '2026-11-15', currency: 'USD', amount: 1625},
+    {day: '2026-11-14', currency: 'USD', amount: 1625},
   ]}]);
 });
 

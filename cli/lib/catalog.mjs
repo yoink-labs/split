@@ -71,6 +71,13 @@ const allocation = {
       member, start: day('Inclusive check-in.'), end: day('Exclusive check-out.')
     } }
   },
+  nightPrices: {
+    type: 'array', description: 'Actual prices for all booked nights, for example [{ "day": "2026-11-12", "amount": "125.00" }].',
+    minItems: 1, maxItems: 366,
+    items: { type: 'object', additionalProperties: false, required: ['day','amount'], properties: {
+      day: day('Date of the booked night.'), amount: money,
+    } }
+  },
   participants: list('Member IDs, in rounding order. Equal split defaults to all members.', member),
   values: listValues()
 };
@@ -97,6 +104,11 @@ export const tools = [
     currency:enumeration('Foreign currency to convert from.',['USD','ARS','EUR','GBP','BRL','CAD','AUD','MXN']),
     rate:{...text('Trip currency units per one foreign unit, e.g. "1050.5", or "none".',17),pattern:'^(none|(0|[1-9][0-9]{0,6})([.][0-9]{1,8})?)$'}},['group','currency','rate']),
   op('expenses_handled','Mark a group expense as already handled outside Split, or unhandled again.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled'])},['group','expense']),
+  op('expenses_handled-amounts','See what you owe on an expense, report an amount handled, or confirm or deny receipt.',{
+    group,expense,report:text('Unique report ID. Reuse it when retrying the same report.',80),
+    action:enumeration('Omit to list report options and responses.',['report','approve','decline']),
+    amount:money,receiver:member,currency:{...text("Settlement currency from the listed option.",3),pattern:"^[A-Z]{3}$"}
+  },['group','expense']),
   op('expenses_handled-response','Read a handled report or respond to it as a member owed money.',{group,expense,report:{ ...text('Report ID from the read response.', 15), pattern:'^[1-9][0-9]*$' },action:enumeration('Omit to read the report.',['approve','decline'])},['group','expense']),
   op('expenses_dispute','Dispute an expense you share and post the reason for the payer.',{group,expense,comment:text('Why you are disputing it.',2000)},['group','expense','comment']),
   op('disputes_list','List open disputes in your groups, including those you can resolve.',{group},[],true),
@@ -227,7 +239,7 @@ export const tools = [
   op('comments_add','Comment on an expense.', { group, expense, text: text('Comment.', 2000) }, ['group','expense','text']),
   op('comments_delete','Delete one of your comments.', { group, expense, comment: id('Comment ID.') }, ['group','expense','comment'], false, true),
   op('receipts_add','Attach up to four receipt photos to an expense you recorded.', { group, expense, photos: receiptPhotos }, ['group','expense','photos']),
-  op('expenses_edit','Preview changes to your expense, or edit only the category of your refund. Supply a bill to break a whole expense into items. Review the preview before confirming with yes and revision.', { group, expense, ...allocation, phase: enumeration('Override the trip phase, or use auto to follow the expense date.', ['pre','during','post','auto']), bill: receiptBill, date: day("Expense date."), reason, disputeReply: text('Required reply when resolving a dispute by editing.',2000), ...confirmation }, ['group','expense'], false, true),
+  op('expenses_edit','Preview changes to a group expense, or edit the category of a refund you recorded. Supply a bill to break a whole expense into items. Review the preview before confirming with yes and revision.', { group, expense, ...allocation, phase: enumeration('Override the trip phase, or use auto to follow the expense date.', ['pre','during','post','auto']), bill: receiptBill, date: day("Expense date."), reason, disputeReply: text('Required reply when resolving a dispute by editing.',2000), ...confirmation }, ['group','expense'], false, true),
   op('expenses_delete','Preview deletion of your expense. Review the preview before confirming with yes and revision.', { group, expense, reason, ...confirmation }, ['group','expense'], false, true),
   op('balances','Show each member’s net balance and suggested settlements, separately by currency, in minor units. Pending expenses count; confirmedNet and pending show the balance without them. Provide a member ID for signed expense, payment and refund lines that add up to their balance.', { group, member }, ['group'], true),
   op('settlements_pending','List payments awaiting receipt confirmation, who reported them and what you can do.', { group }, ['group'], true),

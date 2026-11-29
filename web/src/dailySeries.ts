@@ -31,7 +31,7 @@ export function dailySeries(entries: Expense[], memberID: string, from: string, 
     for (const portion of dailyCostPortions(entry, memberID, basis)) {
       const rows = basis === "paid"
         ? [{ day: entry.createdAt.slice(0, 10), amount: entrySign(entry) * portion.amount }]
-        : dailyCosts([{ ...entry, splits: [portion] }], portion.memberID);
+        : dailyCosts([entry], portion.memberID);
       for (const row of rows) {
         if ((from && row.day < from) || (to && row.day > to)) continue;
         perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.amount);

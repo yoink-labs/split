@@ -21,6 +21,11 @@ export function verifiedProfile(user: ClerkUser): Profile {
 // A duplicate seat resolves to the same person for both payer and portions.
 export function resolveEntry(entry: Entry, aliases: Map<string,string>): Entry {
   if (!aliases.size) return entry;
+  for (const field of ['handledAmounts','handledBaseline'] as const) {
+    if (entry[field]) entry = {...entry,[field]:entry[field].map(line=>({
+      ...line,debtor:aliases.get(line.debtor) ?? line.debtor,creditor:aliases.get(line.creditor) ?? line.creditor,
+    }))};
+  }
   const amounts = new Map<string, number>();
   const nights = new Map<string, number>();
   const stays = new Map<string, Entry["spread"]>();

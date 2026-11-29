@@ -103,7 +103,6 @@ export async function purchaseRoute(req:Request,env:Env,user:string,ownExpensesO
       if(entry.kind!=='expense' || entry.combinedCount ||
          !await env.DB.prepare('SELECT 1 FROM expense_receipts WHERE entry_id=? LIMIT 1').bind(id).first())
         throw new HTTPError(409,'Choose an expense with a receipt photo.');
-      if(row.author!==user) throw new HTTPError(403,'Only the person who recorded this expense can change its direct split.');
       const current=entry.splits.map(s=>s.memberID);
       const next=change(current);
       if(JSON.stringify(next)===JSON.stringify(current)) return json({ok:true,closed:null});
@@ -111,6 +110,7 @@ export async function purchaseRoute(req:Request,env:Env,user:string,ownExpensesO
       const amounts=allocate(entry.amount,next.map(()=>1));
       entry.splits=next.map((memberID,i)=>({memberID,amount:amounts[i]}));
       entry.splitMode='equal';
+      delete entry.nightPrices;
     }
   } else if(bill) {
     const ids=b.memberIDs;

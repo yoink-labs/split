@@ -83,7 +83,8 @@ export function describe(item: ActivityItem): { line: string; detail?: string } 
     case 'receiptStatus':
       return { line: `${quote(item.title)} ${item.variant === 'reopened' ? 'reopened' : 'closed'} after ${item.actor} updated the receipt` };
     case 'handledReports':
-      return { line: `${item.actor} marked ${quote(item.title)} as handled outside Split`,
+      return { line: amount ? `${item.actor} reported handling ${amount} for ${quote(item.title)}`
+        : `${item.actor} marked ${quote(item.title)} as handled outside Split`,
         detail: 'Open the expense in Split to confirm or deny it.' };
     case 'disputes':
       return { line: `${item.actor} disputed ${quote(item.title)}`, detail: 'Open Split to review the dispute.' };

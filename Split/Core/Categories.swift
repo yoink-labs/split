@@ -40,3 +40,21 @@ struct CategoryMeta: Identifiable, Equatable {
 
     static let grid: [CategoryMeta] = all.filter { $0.name != "General" }
 }
+
+
+struct GroupCategory: Codable, Equatable {
+    var path: String
+    var archived: Bool
+
+    static let limit = 120
+    static let financeDefaults: [String] = {
+        guard let url = Bundle.main.url(forResource: "FinanceCategories", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return values
+    }()
+
+    static func key(_ path: String) -> String {
+        path.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()
+    }
+}

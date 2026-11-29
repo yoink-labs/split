@@ -221,16 +221,16 @@ enum SpendAnalytics {
     static func categoryID(_ name: String?) -> String {
         guard let name, !name.isEmpty else { return "Other" }
         let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        for category in AnalyticsCategory.web {
-            if category.id.lowercased() == lower || category.label.lowercased() == lower { return category.id }
-            switch category.id {
-            case "Dining" where lower.contains("food"): return category.id
-            case "Lodging" where lower.contains("hotel"): return category.id
-            case "Rent & Utilities" where lower.contains("rent") || lower.contains("util"): return category.id
-            case "Drinks" where lower.contains("coffee"): return category.id
-            case "Transport" where lower.contains("taxi") || lower.contains("uber"): return category.id
-            default: continue
-            }
+        if let category = AnalyticsCategory.web.first(where: { $0.id.lowercased() == lower || $0.label.lowercased() == lower }) {
+            return category.id
+        }
+        switch lower {
+        case "food", "street food": return "Dining"
+        case "hotel", "hotels": return "Lodging"
+        case "rent", "utilities": return "Rent & Utilities"
+        case "coffee": return "Drinks"
+        case "taxi", "uber": return "Transport"
+        default: break
         }
         return name
     }

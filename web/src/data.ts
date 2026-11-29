@@ -68,6 +68,7 @@ export interface Group {
   members: Person[];
   defaultWeights?: Record<string, number>;
   tripRates?: Record<string, number>;
+  categories?: import("../../worker/src/ledger").GroupCategory[];
 }
 
 export interface Snapshot {

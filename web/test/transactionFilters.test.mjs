@@ -155,3 +155,11 @@ test("date bounds are inclusive and follow the rendered local day in either dire
     else process.env.TZ = previousTZ;
   }
 });
+
+test("category filtering preserves Finance paths and custom labels containing legacy keywords", () => {
+  const labels = ["Dining & Food", "Dining & Food › Food trucks", "Hotel supplies", "Coffee equipment", "Dining"];
+  const rows = labels.map((category, index) => entry(String(index), { category }));
+  for (const [index, category] of labels.entries()) {
+    assert.deepEqual(filterTransactions(group, rows, { category }).map(row => row.id), [String(index)]);
+  }
+});

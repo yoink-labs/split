@@ -407,6 +407,38 @@ function browserSuite(viewport) {
         assert.match(read(viewAs("Maya Lin")).text, /Maya Lin/);
       });
 
+      check("Overview Daily Costs changes leave the group spending perspective in place", () => {
+        const url = new URL(group, origin);
+        url.search = new URLSearchParams({ demo: "1", tab: "overview", viewAs: "m-alex" });
+        call("open", String(url), "--no-panel", "--text");
+        const viewAs = (name) => `button[aria-label="View as: ${name}"]`;
+        const dailyFor = (name) => `button[aria-label="Daily costs for: ${name}"]`;
+        const ledger = ".overview-ledger";
+        const lodging = `${ledger} tr[data-entry-id="e-ba-airbnb"] .ledger-value`;
+        call("wait", "--selector", dailyFor("Alex Rivera"), "--timeout-ms", "10000", "--text");
+        assert.equal(read(lodging).text, "$252.60");
+        assert.match(read(`${ledger} a.txn-all`).text, /Open transactions/);
+        const summary = read(".overview-stack .metric-strip").text;
+
+        click(dailyFor("Alex Rivera"));
+        click('[popover][aria-label="Daily costs for"] .picker-options > button:nth-of-type(5)');
+        assert.equal(read(dailyFor("Sam Patel")).text, "Sam Patel");
+        assert.match(read(viewAs("Alex Rivera")).text, /Alex Rivera/);
+        assert.equal(new URL(read(ledger).url).searchParams.get("viewAs"), "m-alex");
+        assert.equal(read(lodging).text, "$252.60");
+        assert.equal(read(".overview-stack .metric-strip").text, summary);
+
+        click(viewAs("Alex Rivera"));
+        click('[popover][aria-label="View as"] .picker-options > button:nth-of-type(2)');
+        assert.equal(read(dailyFor("Harris")).text, "Harris");
+        click(viewAs("Harris"));
+        click('[popover][aria-label="View as"] .picker-options > button:first-child');
+        assert.equal(read(dailyFor("Whole group")).text, "Whole group");
+        assert.equal(new URL(read(ledger).url).searchParams.get("viewAs"), null);
+        assert.equal(read(lodging).text, "$1,094.60");
+        assert.equal(read(".overview-stack .metric-strip").text, summary);
+      });
+
       check("direct perspective links validate the current group and keep existing filters", () => {
         navigate(`${group}/e/e-ba-airbnb`, { ...fixtureQuery, cat: "Lodging", viewAs: "m-harris" });
         click(`${detail} button[aria-label="Close"]`);

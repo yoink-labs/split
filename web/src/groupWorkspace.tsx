@@ -556,7 +556,6 @@ export function GroupWorkspace() {
 }
 
 function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
-  const [dailyMemberID, setDailyMemberID] = useState("");
   const { data, user } = useLedger();
   const nav = useNavigate();
   const [query, setQuery] = useSearchParams();
@@ -590,10 +589,13 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)),
     [data.entries, g.id],
   );
-  const perspectiveID = query.get(groupPerspectiveParam);
-  const perspective = perspectiveID
-    ? groupPerspectiveMembers(g, entries).find((member) => member.id === perspectiveID)
-    : undefined;
+  const perspectivePeople = useMemo(() => groupPerspectiveMembers(g, entries), [g, entries]);
+  const perspective = perspectivePeople.find((member) => member.id === query.get(groupPerspectiveParam));
+  const perspectiveID = perspective?.id ?? "";
+  const [overviewDailyScope, setOverviewDailyScope] = useState({ perspectiveID, memberID: perspectiveID });
+  if (overviewDailyScope.perspectiveID !== perspectiveID) {
+    setOverviewDailyScope({ perspectiveID, memberID: perspectiveID });
+  }
 
   function selectPerspective(id: string) {
     const params = new URLSearchParams(query);
@@ -615,15 +617,19 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     .map((entry) => entry.id)), [entries, homeMoney.home]);
   const foreignSpend = convertedSpendIDs.size > 0;
   const spending = breakdown(homeEntries, g.members, homeMoney.home);
-  const overviewAnalytics = useMemo(
+  const groupSpending = useMemo(
     () => analyze(entries, homeMoney.project, homeMoney.home, {}, g.members.map((m) => m.id)),
     [entries, homeMoney.project, homeMoney.home, g.members],
   );
+  const overviewAnalytics = useMemo(() => perspective
+    ? analyze(entries, homeMoney.project, homeMoney.home, { memberID: perspective.id }, [perspective.id])
+    : groupSpending, [entries, homeMoney.project, homeMoney.home, perspective, groupSpending]);
   const overviewCategory = overviewAnalytics.categories.find((category) => category.id === query.get("cat"))?.id ?? "";
-  const overviewEntries = overviewCategory
-    ? overviewAnalytics.rows.filter((row) => row.category === overviewCategory).map((row) => row.entry)
+  const overviewEntries = overviewCategory || perspective
+    ? overviewAnalytics.rows.filter((row) => !overviewCategory || row.category === overviewCategory).map((row) => row.entry)
     : entries;
   const overviewFilterLabel = overviewCategory ? `Filtered by ${categoryMeta(overviewCategory).label}` : "All categories";
+  const overviewShareLabel = perspective ? `${perspective.name}’s share` : "";
   const spendText = (amount: number) => missingSpend ? "Rate unavailable" : homeMoney.format(amount, foreignSpend);
   const myStats = me ? spending.members.find((member) => member.id === me.id) : undefined;
   const myBalances = me ? memberBalances(entries, me.id) : {};
@@ -746,26 +752,27 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
       {/* TAB 1: OVERVIEW & CHARTS */}
       {tab === "overview" && (
         <div className="overview-stack">
-          <div className="metric-strip" role="region" aria-label="Group summary">
+          <div className="metric-strip" role="region" aria-label="Group and account summary">
             <div className="metric-cell">
               <div className="metric-label">Total group spend</div>
               <div className="metric-val num">
-                {overviewAnalytics.excluded > 0 && !overviewAnalytics.priced.length
+                {groupSpending.excluded > 0 && !groupSpending.priced.length
                   ? "Rate unavailable"
-                  : homeMoney.format(overviewAnalytics.total, overviewAnalytics.estimated)}
+                  : homeMoney.format(groupSpending.total, groupSpending.estimated)}
               </div>
               <div className="metric-sub">
-                {overviewAnalytics.rows.length} {overviewAnalytics.rows.length === 1 ? "entry" : "entries"}
-                {overviewAnalytics.estimated && ` · ≈ converted to ${homeMoney.home}`}
+                {groupSpending.rows.length} {groupSpending.rows.length === 1 ? "entry" : "entries"}
+                {groupSpending.estimated && ` · ≈ converted to ${homeMoney.home}`}
+                {groupSpending.excluded > 0 && ` · ${groupSpending.excluded} without a rate`}
               </div>
             </div>
             <div className="metric-cell">
-              <div className="metric-label">Your total share</div>
+              <div className="metric-label">Your account’s share</div>
               <div className="metric-val num">{spendText(myStats?.share ?? 0)}</div>
               <div className="metric-sub">You paid {spendText(myStats?.paid ?? 0)}</div>
             </div>
             <div className="metric-cell">
-              <div className="metric-label">Your net balance</div>
+              <div className="metric-label">Your account’s net balance</div>
               <div className={"metric-val num " + (!myNet.missing.length && myNet.amount > 0 ? "pos" : !myNet.missing.length && myNet.amount < 0 ? "neg" : "")}>
                 {homeMoney.totalText(myBalances)}
               </div>
@@ -787,28 +794,34 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             </button>
           </div>
 
-          <div className="overview-pair">
-            <section className="card overview-card" aria-labelledby="overview-cats-title">
+          <div className="group-spend-layout">
+            <section className="card overview-card group-spend-panel" aria-labelledby="overview-cats-title">
               <div className="card-head">
                 <div>
                   <h3 id="overview-cats-title">Spending by category</h3>
                   <p className="muted card-sub">
-                    {overviewAnalytics.categories.length > 0
-                      ? `Net of refunds in ${homeMoney.home} · click a category to filter`
-                      : `Net of refunds in ${homeMoney.home}`}
+                    {overviewShareLabel || "Group spending"}, net of refunds in {homeMoney.home}.
                   </p>
                 </div>
                 <button type="button" className="btn btn-xs btn-ghost" onClick={() => setTab("analytics")}>
                   Analytics ›
                 </button>
               </div>
+              <div className="overview-perspective">
+                <span className="muted">View as</span>
+                <Picker label="View as" value={perspective?.id ?? ""} onChange={selectPerspective} search={perspectivePeople.length > 8}
+                  options={[{ value: "", label: "Everyone" }, ...perspectivePeople.map((person) => ({
+                    value: person.id, label: person.name, icon: <Avatar name={person.name} avatarURL={person.avatarURL} size={21} />,
+                  }))]} />
+              </div>
               <div className="overview-card-body">
                 {overviewAnalytics.excluded > 0 && !overviewAnalytics.priced.length ? (
                   <p className="muted overview-empty">Waiting for exchange rates.</p>
                 ) : !overviewAnalytics.categories.length ? (
-                  <p className="muted overview-empty">No spending yet. Add an expense to see the breakdown.</p>
+                  <p className="muted overview-empty">{perspective ? "No spending for this member yet." : "No spending yet. Add an expense to see the breakdown."}</p>
                 ) : (
                   <CategoryDonut
+                    label={perspective ? "Net share" : undefined}
                     categories={overviewAnalytics.categories}
                     total={overviewAnalytics.total}
                     format={(amount) => homeMoney.format(amount, overviewAnalytics.estimated)}
@@ -828,19 +841,20 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               <span className="overview-filter-status" role="status">{overviewFilterLabel}</span>
               <TransactionTable
                 g={g}
-                key={overviewCategory}
+                key={[perspective?.id, overviewCategory].join("/")}
                 entries={overviewEntries}
                 all={entries}
                 size="compact"
+                share={perspective ? { memberID: perspective.id, label: overviewShareLabel } : undefined}
                 pageSize={25}
-                label="Recent transactions"
+                label={perspective ? `${overviewShareLabel} transactions` : "Recent transactions"}
                 inspectedID={inspected?.id}
                 onInspect={setInspectID}
-                empty="No transactions yet. Add an expense to get started."
+                empty={perspective ? "No spending for this member yet." : "No transactions yet. Add an expense to get started."}
                 header={
                   <>
                     <div>
-                      <h3 id="overview-recent-title">Recent transactions</h3>
+                      <h3 id="overview-recent-title">{perspective ? overviewShareLabel : "Recent transactions"}</h3>
                       <p className="muted card-sub">{overviewFilterLabel}</p>
                     </div>
                     {overviewCategory && (
@@ -855,7 +869,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                 }
                 viewAll={{
                   to: `/g/${g.id}?${tabParams("transactions")}`,
-                  label: perspective ? "Open transactions" : `View all ${entries.length} in ledger`,
+                  label: perspective ? "Open transactions" : `View all ${entries.length} transactions`,
                 }}
               />
             </section>
@@ -907,7 +921,8 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               </button>
             </div>
           </section>
-          <DailyCostView g={g} entries={entries} memberID={dailyMemberID} onMemberChange={setDailyMemberID} onInspect={setInspectID} />
+          <DailyCostView g={g} entries={entries} memberID={overviewDailyScope.memberID}
+            onMemberChange={(memberID) => setOverviewDailyScope({ perspectiveID, memberID })} onInspect={setInspectID} />
         </div>
       )}
 

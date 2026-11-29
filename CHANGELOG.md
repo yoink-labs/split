@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Group Overview and Analytics pair category spending with a responsive transaction ledger. Select a category to filter the list, or choose a member to see their share across both tabs without changing your balances.
+
 - Group Analytics remembers the selected member across group tabs and reloads, and carries that member into the full ledger as a transaction filter.
 
 - Explore your Home spending by category or group for this month or the last 30 days, and switch between your share and what you paid. Sort the matching transactions and open any row in your personal ledger.

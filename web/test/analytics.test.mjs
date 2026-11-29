@@ -13,7 +13,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 
-const { analyze, analyticsShare, drillRows } = await vite.ssrLoadModule("/src/analytics.ts");
+const { analyze, analyticsShare, drillRows, signedExpenseShare } = await vite.ssrLoadModule("/src/analytics.ts");
 const { CATEGORIES } = await vite.ssrLoadModule("/src/categories.ts");
 const { categoryChartColor } = await vite.ssrLoadModule("/src/chartColors.ts");
 const { BreakdownDonut } = await vite.ssrLoadModule("/src/categoryDonut.tsx");
@@ -42,6 +42,16 @@ test("person drill reconciles its signed shares, including paid-only entries", (
   assert.deepEqual(rows.map(row => row.entry.id), ["shared", "credit", "paid-only"]);
   assert.deepEqual(rows.map(row => analyticsShare(row, "a")), [501, -51, 0]);
   assert.equal(rows.reduce((sum, row) => sum + analyticsShare(row, "a"), 0), report.people[0].share);
+});
+
+test("personal ledger amounts use the converted allocation and fall back to the exact native refund share", () => {
+  const native = expense("refund", 1001, 501, { kind: "refund", currency: "EUR" });
+  const converted = expense("refund", 1201, 601, { kind: "refund" });
+  const report = analyze([native], () => converted, "USD", { memberID: "b" }, ["a", "b"]);
+  assert.equal(report.total, -600);
+  assert.equal(signedExpenseShare(converted, "b"), report.total);
+  assert.equal(signedExpenseShare(native, "b"), -500);
+  assert.equal(signedExpenseShare(native, "not-in-split"), 0);
 });
 
 test("phase drill honors dates and keeps the existing expense attribution", () => {

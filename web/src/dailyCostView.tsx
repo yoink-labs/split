@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { categoryMeta } from "./categories";
+import { categoryChartColor } from "./chartColors";
 import { dailyCostPortions, dailySeries, filterDailyCategories, type CostDay, type DailyCostBasis } from "./dailySeries";
 import { entryPayers, moneyCompact, type Expense, type Group } from "./data";
 import { useHomeMoney } from "./homeMoney";
@@ -52,7 +53,7 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, basisLabel,
     </div>
     {categories.length > 0 && <ul className="analytics-legend tchart-legend daily-legend" aria-label="Filter daily costs by category">
       {categories.map(id => <li key={id}><button type="button" aria-pressed={!hidden.has(id)} onClick={() => onToggle(id)}>
-        <i aria-hidden="true" style={{ background: categoryMeta(id).color }} />{categoryMeta(id).label}{" "}
+        <i aria-hidden="true" style={{ background: categoryChartColor(id) }} />{categoryMeta(id).label}{" "}
         <span className="daily-legend-total">{fmt(totals.get(id) ?? 0)}</span>
       </button></li>)}
     </ul>}
@@ -81,7 +82,7 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, basisLabel,
               if (event.key === "Escape") setHover("");
             }}>
             {day.segments.map(segment => <span key={segment.id} className="daily-bar" aria-hidden="true"
-              style={{ background: categoryMeta(segment.id).color, top: (high - segment.top) / span * 100 + "%",
+              style={{ background: categoryChartColor(segment.id), top: (high - segment.top) / span * 100 + "%",
                 height: Math.abs(segment.amount) / span * 100 + "%" }} />)}
             {(multipleMonths ? day.date.endsWith("-01") || i === 0 : i === 0 || i === days.length - 1 || (i % 5 === 0 && days.length - i > 2)) &&
               <span className="daily-tick" aria-hidden="true">{multipleMonths ? asDate(day.date).toLocaleDateString(undefined, { month: "short", timeZone: "UTC" }) : Number(day.date.slice(-2))}</span>}
@@ -90,7 +91,7 @@ function DailyPlot({ series, month, rangeMonths, currency, from, to, basisLabel,
         {hovered && <div className="daily-tooltip" role="tooltip"
           style={{ [days.indexOf(hovered) > days.length / 2 ? "left" : "right"]: "0.65rem" }}>
           <strong>{dateLabel.format(asDate(hovered.date))} <b>{fmt(hovered.amount)}</b></strong>
-          {hovered.items.slice(0, 4).map(item => <span key={item.id}>{categoryMeta(item.category).label} · {item.title} <b>{fmt(item.amount)}</b></span>)}
+          {hovered.items.slice(0, 4).map(item => <span key={item.id}><i className="donut-swatch" style={{ background: categoryChartColor(categoryMeta(item.category).id) }} aria-hidden="true" /><span>{categoryMeta(item.category).label} · {item.title}</span><b>{fmt(item.amount)}</b></span>)}
           {hovered.items.length > 4 && <small>+{hovered.items.length - 4} more</small>}
           {!hovered.items.length && <small>No expenses</small>}
         </div>}

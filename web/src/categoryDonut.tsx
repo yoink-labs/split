@@ -1,154 +1,118 @@
-import { useState } from "react";
-import type { CategoryTotal } from "./analytics";
+import { useId, useState } from "react";
+import { percents, type CategoryTotal } from "./analytics";
 import { categoryMeta } from "./categories";
-import { CategoryIcon } from "./ui";
+import { categoryChartColor } from "./chartColors";
 
-/**
- * Interactive SVG donut + ranked category breakdown backed by `analyze()` in `web/src/analytics.ts`.
- * Amounts are integer cents (refunds net out); percentages come from largest-remainder `percents()`.
- */
-export function CategoryDonut({
-  categories,
-  total,
-  format,
-  active = "",
-  onSelect,
-  compact = false,
-}: {
-  categories: CategoryTotal[];
-  total: number;
+interface DonutValue<ID extends string> {
+  id: ID;
+  label: string;
+  amount: number | null;
+  color: string;
+  detail: string;
+}
+
+interface Selection<ID extends string> {
+  active?: ID | "";
+  onSelect?: (id: ID) => void;
+}
+
+export function BreakdownDonut<ID extends string>({ rows, label, total, format, active = "", onSelect }: Selection<ID> & {
+  rows: DonutValue<ID>[];
+  label: string;
+  total: number | null;
   format: (amount: number) => string;
-  active?: string;
-  onSelect?: (id: string) => void;
-  compact?: boolean;
 }) {
+  const totalID = useId();
   const [hovered, setHovered] = useState("");
-  const positive = categories.filter((c) => c.amount > 0);
-  const positiveTotal = positive.reduce((sum, c) => sum + c.amount, 0);
-  const max = Math.max(1, ...categories.map((c) => Math.abs(c.amount)));
-
-  const focusID = hovered || active;
-  const focused = focusID ? categories.find((c) => c.id === focusID) : undefined;
-  const centerLabel = focused ? categoryMeta(focused.id).label : "Net spend";
-  const centerValue = format(focused ? focused.amount : total);
-  const centerSub = focused ? `${focused.percent}% · ${focused.count} ${focused.count === 1 ? "item" : "items"}` : `${categories.length} ${categories.length === 1 ? "category" : "categories"}`;
-
-  // Scale center readout font size so even long currency figures fit cleanly inside the donut hole.
-  const valFontSize = centerValue.length > 13 ? 11.5 : centerValue.length > 10 ? 13 : 15;
-
-  const size = compact ? 156 : 172;
-  const cx = size / 2;
-  const radius = compact ? 58 : 65;
-  const strokeWidth = compact ? 18 : 20;
-  const circumference = 2 * Math.PI * radius;
-  const gap = positive.length > 1 ? 2 : 0;
+  const [focused, setFocused] = useState("");
+  const selected = rows.find(row => row.id === (hovered || focused || active));
+  const positive = rows.filter(row => (row.amount ?? 0) > 0);
+  const weights = positive.map(row => row.amount ?? 0);
+  const positiveTotal = weights.reduce((sum, amount) => sum + amount, 0);
+  const shares = percents(weights);
+  const percentages = new Map(positive.map((row, index) => [row.id, shares[index]]));
+  const selectedShare = selected ? percentages.get(selected.id) : undefined;
+  const amountText = (amount: number | null) => amount === null ? "Rate unavailable" : format(amount);
+  const centerValue = amountText(selected ? selected.amount : total);
+  const circumference = 2 * Math.PI * 83;
   let offset = 0;
 
   return (
-    <div className={"donut-layout" + (compact ? " donut-compact" : "")}>
+    <div className="donut-layout" onKeyDown={event => {
+      if (event.key === "Escape") { setHovered(""); setFocused(""); }
+    }}>
+      <p className="visually-hidden" id={totalID}>{label}: {amountText(total)}</p>
       <div className="donut-stage">
-        <svg
-          className="donut-svg"
-          viewBox={`0 0 ${size} ${size}`}
-          width={size}
-          height={size}
-          role="img"
-          aria-label={`Spending by category, total ${format(total)}`}
-        >
-          <circle
-            cx={cx}
-            cy={cx}
-            r={radius}
-            fill="none"
-            stroke="var(--surface-2)"
-            strokeWidth={strokeWidth}
-          />
-          {positiveTotal > 0 && positive.map((c) => {
-            const meta = categoryMeta(c.id);
-            const frac = c.amount / positiveTotal;
-            const segLen = frac * circumference;
-            const dashLen = Math.max(1.5, segLen - gap);
-            const dashOffset = -offset;
-            offset += segLen;
-            const isActive = focusID === c.id;
-            const dimmed = Boolean(focusID && !isActive);
+        <svg className="donut-svg" viewBox="0 0 200 200" width="200" height="200" aria-hidden="true">
+          <circle cx="100" cy="100" r="83" fill="none" stroke="var(--surface-2)" strokeWidth="18" />
+          {positive.map(row => {
+            const length = (row.amount ?? 0) / positiveTotal * circumference;
+            const gap = positive.length > 1 ? Math.min(2.2, length * 0.24) : 0;
+            const start = offset + gap / 2;
+            offset += length;
             return (
-              <circle
-                key={c.id}
-                cx={cx}
-                cy={cx}
-                r={radius}
-                fill="none"
-                stroke={meta.color}
-                strokeWidth={isActive ? strokeWidth + 3 : strokeWidth}
-                strokeDasharray={`${dashLen} ${circumference}`}
-                strokeDashoffset={dashOffset}
-                transform={`rotate(-90 ${cx} ${cx})`}
-                className={"donut-slice" + (onSelect ? " clickable" : "") + (dimmed ? " dimmed" : "")}
-                onMouseEnter={() => setHovered(c.id)}
-                onMouseLeave={() => setHovered("")}
-                onClick={() => onSelect?.(c.id)}
-              >
-                <title>{`${meta.label}: ${format(c.amount)} (${c.percent}%)`}</title>
-              </circle>
+              <circle key={row.id} cx="100" cy="100" r="83" fill="none" stroke={row.color} strokeWidth="18"
+                strokeDasharray={`${length - gap} ${circumference}`} strokeDashoffset={-start}
+                transform="rotate(-90 100 100)" className={onSelect ? "donut-slice clickable" : "donut-slice"}
+                data-dimmed={selected && selected.id !== row.id ? "true" : undefined}
+                onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(row.id); }}
+                onPointerLeave={() => setHovered("")}
+                onClick={() => onSelect?.(row.id)} />
             );
           })}
-          <text x={cx} y={cx - 12} textAnchor="middle" fill="var(--muted)" fontSize="10.5" fontWeight="600">
-            {centerLabel.length > 16 ? centerLabel.slice(0, 15) + "…" : centerLabel}
-          </text>
-          <text
-            x={cx}
-            y={cx + 6}
-            textAnchor="middle"
-            fill="var(--ink)"
-            fontSize={valFontSize}
-            fontWeight="750"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {centerValue}
-          </text>
-          <text x={cx} y={cx + 22} textAnchor="middle" fill="var(--muted)" fontSize="10" fontWeight="550">
-            {centerSub}
-          </text>
         </svg>
+        <div className="donut-readout" aria-hidden="true">
+          <span className="donut-readout-label">
+            {selected && <i className="donut-swatch" style={{ background: selected.color }} />}
+            <span>{selected?.label ?? label}</span>
+          </span>
+          <strong className="num" data-compact={centerValue.length > 13}>{centerValue}</strong>
+          {selectedShare !== undefined && <small>{selectedShare}% of positive amounts</small>}
+        </div>
       </div>
 
-      <ul className="donut-list" aria-label="Category breakdown">
-        {categories.map((c) => {
-          const meta = categoryMeta(c.id);
-          const isSelected = active === c.id;
-          const isHovered = hovered === c.id;
-          return (
-            <li key={c.id}>
-              <button
-                type="button"
-                className={"donut-row" + (isHovered ? " hovered" : "")}
-                aria-pressed={onSelect ? isSelected : undefined}
-                onMouseEnter={() => setHovered(c.id)}
-                onMouseLeave={() => setHovered("")}
-                onFocus={() => setHovered(c.id)}
-                onBlur={() => setHovered("")}
-                onClick={() => onSelect?.(c.id)}
-              >
-                <CategoryIcon category={c.id} />
-                <span className="donut-row-main">
-                  <span className="donut-row-top">
-                    <b>{meta.label}</b>
-                    <small className="muted">{c.count}</small>
-                  </span>
-                  <span className="donut-row-bar" aria-hidden="true">
-                    <span style={{ inlineSize: `${(Math.max(0, c.amount) / max) * 100}%`, background: meta.color }} />
-                  </span>
-                </span>
-                <span className="donut-row-val">
-                  <b className={"num" + (c.amount < 0 ? " pos" : "")}>{format(c.amount)}</b>
-                  <small className="muted num">{c.amount < 0 ? "credit" : `${c.percent}%`}</small>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {rows.length ? (
+        <ul className="donut-list" aria-label={label} aria-describedby={totalID}>
+          {rows.map(row => {
+            const share = percentages.get(row.id);
+            const content = <>
+              <i className="donut-swatch" style={{ background: row.color }} aria-hidden="true" />
+              <span className="donut-row-label">
+                <strong>{row.label}</strong>
+                <small>{row.detail}</small>
+              </span>
+              <span className="donut-row-val">
+                <b className={row.amount !== null && row.amount < 0 ? "num pos" : "num"}>{amountText(row.amount)}</b>
+                {share !== undefined && <small>{share}%</small>}
+              </span>
+            </>;
+            return (
+              <li key={row.id}>
+                {onSelect ? (
+                  <button type="button" className="donut-row" aria-pressed={active === row.id}
+                    data-highlighted={selected?.id === row.id}
+                    onPointerEnter={event => { if (event.pointerType !== "touch") setHovered(row.id); }}
+                    onPointerLeave={() => setHovered("")}
+                    onFocus={() => setFocused(row.id)} onBlur={() => setFocused("")}
+                    onClick={() => onSelect(row.id)}>{content}</button>
+                ) : <div className="donut-row">{content}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="muted donut-empty">No priced expenses in this view.</p>}
     </div>
   );
+}
+
+export function CategoryDonut({ categories, total, format, active, onSelect }: Selection<string> & {
+  categories: CategoryTotal[];
+  total: number | null;
+  format: (amount: number) => string;
+}) {
+  return <BreakdownDonut label="Net spend" total={total} format={format} active={active} onSelect={onSelect}
+    rows={categories.map(({ id, amount, count }) => ({
+      id, label: categoryMeta(id).label, amount, color: categoryChartColor(id),
+      detail: `${count} ${count === 1 ? "entry" : "entries"}`,
+    }))} />;
 }

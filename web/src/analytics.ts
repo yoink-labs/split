@@ -1,3 +1,4 @@
+import { expenseTripPhase, type GroupSchedule, type TripPhase } from "../../worker/src/tripPhases";
 import { categoryMeta } from "./categories";
 import { entryPayers, isSpend, sign, type Expense } from "./data";
 
@@ -12,6 +13,7 @@ export interface AnalyticsFilter {
   /** When set, only expenses this member paid for or shares in, measured by their share. */
   memberID?: string;
   memberByGroup?: ReadonlyMap<string, string>;
+  group?: GroupSchedule;
 }
 
 export interface AnalyticsRow {
@@ -20,6 +22,7 @@ export interface AnalyticsRow {
   home: Expense | null;
   day: string;
   category: string;
+  phase?: TripPhase;
   /** The measured amount in home cents (whole expense, or the member's share). Null without a rate. */
   amount: number | null;
   /** The measured amount in the expense's own currency. */
@@ -106,6 +109,11 @@ export function percents(amounts: number[]) {
 const portion = (parts: { memberID: string; amount: number }[], id: string) =>
   parts.reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
 
+/** Signed share on the cent allocation used by the person chart. */
+export function analyticsShare(row: AnalyticsRow, memberID: string) {
+  return row.home ? sign(row.entry) * portion(row.home.splits, memberID) : null;
+}
+
 /** The rows an analytics view covers: expenses and refunds (negative amounts, so spending is net of refunds), inside the date range, involving the member. */
 export function analyticsRows(entries: Expense[], project: (entry: Expense) => Expense | null, home: string, filter: AnalyticsFilter) {
   const rows: AnalyticsRow[] = [];
@@ -121,8 +129,9 @@ export function analyticsRows(entries: Expense[], project: (entry: Expense) => E
     const projected = project(entry);
     const direction = sign(entry);
     const amount = projected ? direction * (member ? portion(projected.splits, member) : projected.amount) : null;
+    const phase = filter.group && expenseTripPhase(filter.group, entry);
     rows.push({
-      entry, home: projected, day, category: categoryMeta(entry.category).id,
+      entry, home: projected, day, category: categoryMeta(entry.category).id, phase,
       amount, original: direction * (member ? portion(entry.splits, member) : entry.amount),
       estimated: (entry.exchange?.statementAmount !== undefined ? entry.exchange.target : entry.currency) !== home,
     });
@@ -174,7 +183,7 @@ export function analyze(
       const direction = sign(row.entry);
       const seat = filter.memberByGroup?.get(row.entry.groupID) ?? memberID;
       const p = direction * portion(entryPayers(row.home!), seat);
-      const s = direction * portion(row.home!.splits, seat);
+      const s = analyticsShare(row, seat) ?? 0;
       paid += p;
       share += s;
       if (p || s) count += 1;
@@ -210,6 +219,7 @@ export type Drill =
   | { kind: "bucket"; key: string }
   | { kind: "category"; id: string }
   | { kind: "person"; memberID: string }
+  | { kind: "phase"; phase: TripPhase }
   | { kind: "currency"; currency: string };
 
 export function drillRows(analytics: Analytics, drill: Drill | null) {
@@ -217,6 +227,7 @@ export function drillRows(analytics: Analytics, drill: Drill | null) {
   switch (drill.kind) {
     case "bucket": return analytics.priced.filter((row) => bucketKey(row.day, analytics.granularity) === drill.key);
     case "category": return analytics.priced.filter((row) => row.category === drill.id);
+    case "phase": return analytics.rows.filter((row) => row.phase === drill.phase);
     case "currency": return analytics.rows.filter((row) => row.entry.currency === drill.currency);
     case "person": return analytics.priced.filter((row) =>
       portion(entryPayers(row.home!), drill.memberID) > 0 || portion(row.home!.splits, drill.memberID) > 0);

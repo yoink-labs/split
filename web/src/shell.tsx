@@ -82,8 +82,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      <a className="skip-main" href="#main-content">Skip to main content</a>
-      {navOpen && <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <a className="skip-main" inert={navOpen} href="#main-content">Skip to main content</a>
+      {navOpen && <button type="button" className="sidebar-backdrop" tabIndex={-1} aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
       <aside id="app-navigation" ref={sidebar} aria-label="Workspace navigation"
         onKeyDown={e => { if (e.key === "Escape" && navOpen) setNavOpen(false); }} className={"sidebar" + (navOpen ? " open" : "")}>
         <div className="sidebar-head">
@@ -122,28 +122,28 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <Link
           to="/"
-          className={"nav-item" + (loc.pathname === "/" ? " active" : "")}
+          aria-current={loc.pathname === "/" ? "page" : undefined} className={"nav-item" + (loc.pathname === "/" ? " active" : "")}
           onClick={() => setNavOpen(false)}
         >
           <span>Home</span>
         </Link>
         <Link
           to="/invitations"
-          className={"nav-item" + (loc.pathname === "/invitations" ? " active" : "")}
+          aria-current={loc.pathname === "/invitations" ? "page" : undefined} className={"nav-item" + (loc.pathname === "/invitations" ? " active" : "")}
           onClick={() => setNavOpen(false)}
           aria-label={invitationCount ? `Invitations, ${invitationCount} pending` : "Invitations"}
         >
           <span className="nav-item-main">Invitations</span>
           {invitationCount > 0 && <span className="nav-badge">{invitationCount}</span>}
         </Link>
-        <Link to="/disputes" className={"nav-item" + (loc.pathname === "/disputes" ? " active" : "")}
+        <Link to="/disputes" aria-current={loc.pathname === "/disputes" ? "page" : undefined} className={"nav-item" + (loc.pathname === "/disputes" ? " active" : "")}
           onClick={() => setNavOpen(false)}>
           <span className="nav-item-main">Disputes</span>
           {disputeCount > 0 && <span className="nav-badge" aria-label={`${disputeCount} to resolve`}>{disputeCount}</span>}
         </Link>
         <Link
           to="/friends"
-          className={"nav-item" + (loc.pathname === "/friends" ? " active" : "")}
+          aria-current={loc.pathname === "/friends" ? "page" : undefined} className={"nav-item" + (loc.pathname === "/friends" ? " active" : "")}
           onClick={() => setNavOpen(false)}
         >
           <span>Friends</span>

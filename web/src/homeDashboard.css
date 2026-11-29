@@ -4,22 +4,22 @@
 .personal-home h3 { font-size: 15px; font-weight: 700; }
 .personal-home p.muted { margin-top: 4px; font-size: 12px; }
 .personal-balance {
-  background: #162824;
-  color: #f0f7f0;
+  background: var(--surface);
+  color: var(--ink);
   border-radius: 18px;
   padding: clamp(16px, 3vw, 25px);
 }
-.personal-balance h2 { color: #bcd2c8; margin-bottom: 12px; }
+.personal-balance h2 { color: var(--muted); margin-bottom: 12px; }
 .personal-balance-row { display: flex; gap: 16px; align-items: baseline; padding-block: 10px; }
-.personal-balance-row + .personal-balance-row { border-top: 1px solid #3d5149; }
+.personal-balance-row + .personal-balance-row { border-top: 1px solid var(--border); }
 .personal-balance-row dl, .personal-spend-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
 .personal-balance-row dl { flex: 1; align-items: baseline; }
-.personal-currency { font-size: 12px; font-weight: 700; color: #bcd2c8; }
+.personal-currency { font-size: 12px; font-weight: 700; color: var(--muted); }
 .personal-balance dt, .personal-spend-totals dt { font-size: 12px; }
-.personal-balance dt { color: #bcd2c8; }
+.personal-balance dt { color: var(--muted); }
 .personal-balance dd, .personal-spend-totals dd { margin: 3px 0 0; font-size: clamp(16px, 2vw, 24px); font-weight: 700; overflow-wrap: anywhere; }
-.personal-balance .personal-net { color: #d8f78c; font-size: clamp(23px, 3.25vw, 42px); letter-spacing: -.035em; }
-.personal-balance .personal-net-negative { color: #ffbaa2; }
+.personal-balance .personal-net { color: var(--pos); font-size: clamp(23px, 3.25vw, 42px); letter-spacing: -.035em; }
+.personal-balance .personal-net-negative { color: var(--neg); }
 .personal-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(275px, 1fr); gap: 18px; align-items: start; }
 .personal-stack { display: grid; gap: 16px; min-width: 0; }
 .personal-panel { min-width: 0; padding: 16px; }
@@ -48,7 +48,7 @@
 .personal-transaction > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #personal-transactions { scroll-margin-top: 18px; }
 .personal-empty, .personal-more { margin-top: 10px; }
-.personal-home a:focus-visible, .personal-home summary:focus-visible, .personal-home button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.personal-home a:focus-visible, .personal-home summary:focus-visible, .personal-home button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 850px) { .personal-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
   .personal-home .personal-create { display: none; }

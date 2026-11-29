@@ -3,8 +3,9 @@ import { phaseOptions } from "./tripFields";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CATEGORIES, categoryMeta } from "./categories";
-import { breakdown, entryPayers, isSpend, memberPath, moneyCompact, settlementEntry, sign, type Expense, type Group } from "./data";
-import { openItems, TransactionTable } from "./transactionTable";
+import { breakdown, isSpend, memberPath, moneyCompact, type Expense, type Group } from "./data";
+import { TransactionTable } from "./transactionTable";
+import { filterTransactions, transactionCategory, transactionPosition, type TransactionStatus, type TransactionType } from "./transactionFilters";
 import { useHomeMoney } from "./homeMoney";
 import { canCombineExpense } from "../../worker/src/combinationMath";
 import { ExpenseCombinations } from "./expenseCombinations";
@@ -13,20 +14,8 @@ import { Picker } from "./picker";
 import { Avatar, CategoryIcon } from "./ui";
 
 type LedgerView = "summary" | "transactions";
-type Status = "all" | "receipt" | "open" | "recurring" | "pending" | "refund";
-
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 const shareOf = (amount: number, total: number) => total ? amount / total : 0;
-const categoryOf = (entry: Expense) => entry.category ?? "Other";
-
-function position(entry: Expense, id?: string) {
-  const involved = !!id && [...entryPayers(entry), ...entry.splits].some((part) => part.memberID === id);
-  if (!involved || entry.handled || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
-  const settled = settlementEntry(entry);
-  const paid = entryPayers(settled).reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
-  const share = settled.splits.reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
-  return { involved, net: sign(entry) * (paid - share), currency: settled.currency };
-}
 
 export function GroupLedger({
   g, entries, memberID, view, category, onSelectCategory, inspectedID, onInspect,
@@ -51,6 +40,7 @@ export function GroupLedger({
   const chosen = entries.filter(entry => selectedIDs.includes(entry.id) && eligible.has(entry.id))
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
   const heading = useRef<HTMLHeadingElement>(null);
+  const filtersToggle = useRef<HTMLButtonElement>(null);
   const [search, setSearch] = useState("");
   const [phaseFilter, setPhaseFilter] = useState("");
   const [groupByPhase, setGroupByPhase] = useState(false);
@@ -58,27 +48,19 @@ export function GroupLedger({
   const phase = isTrip ? phaseFilter : "";
   const [payer, setPayer] = useState("");
   const [person, setPerson] = useState("");
-  const [status, setStatus] = useState<Status>("all");
+  const [status, setStatus] = useState<TransactionStatus>("all");
+  const [type, setType] = useState<TransactionType>("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [involved, setInvolved] = useState(false);
   const [owes, setOwes] = useState(false);
 
-  const term = search.trim().toLowerCase();
-  const filtered = view === "transactions" ? entries.flatMap((entry) => {
-    if (phase && expenseTripPhase(g, entry) !== phase) return [];
-    if (term && ![entry.title, entry.notes, entry.category, categoryMeta(entry.category).label].some((s) => s?.toLowerCase().includes(term))) return [];
-    if (category && categoryOf(entry) !== category) return [];
-    if (payer && !entryPayers(entry).some((p) => p.memberID === payer)) return [];
-    if (person && ![...entryPayers(entry), ...entry.splits].some((p) => p.memberID === person)) return [];
-    if (status === "receipt" && !entry.bill && !entry.receiptIDs?.length) return [];
-    if (status === "open" && !openItems(entry)) return [];
-    if (status === "recurring" && (!entry.recurrence || entry.recurrence === "off")) return [];
-    if (status === "pending" && !entry.pending) return [];
-    if (status === "refund" && entry.kind !== "refund") return [];
-    const mine = position(entry, memberID);
-    if ((involved && !mine.involved) || (owes && mine.net >= 0)) return [];
-    return [{ entry, mine }];
-  }) : [];
-  const hasFilters = !!(search || category || payer || person || status !== "all" || involved || owes || phase);
+  const rows = view === "transactions"
+    ? filterTransactions(g, entries, { search, phase, category, payer, person, status, type, from, to, memberID, involved, owes })
+    : [];
+  const hasAdvancedFilters = !!(category || payer || person || phase || status !== "all" || type || from || to || groupByPhase);
+  const hasFilters = !!(hasAdvancedFilters || search || involved || owes);
+  const rangeInvalid = !!(from && to && from > to);
 
   function clearFilters() {
     setSearch("");
@@ -87,12 +69,15 @@ export function GroupLedger({
     setPayer("");
     setPerson("");
     setStatus("all");
+    setType("");
+    setFrom("");
+    setTo("");
     setInvolved(false);
     setOwes(false);
     if (category) onSelectCategory();
+    filtersToggle.current?.focus({ preventScroll: true });
   }
 
-  const rows = filtered.map(({ entry }) => entry);
   const sections = isTrip && groupByPhase && rows.length
     ? [...phaseOptions, { value: "", label: "Other transactions" }].map(({ value, label }) => ({
         label, rows: rows.filter((entry) => (expenseTripPhase(g, entry) ?? "") === value),
@@ -114,9 +99,9 @@ export function GroupLedger({
         <>
           <section className="card ledger-filters" aria-label="Transaction filters">
             <div className="ledger-filter-top">
-              <input type="search" name="search" aria-label="Search transactions" placeholder="Search transactions…" value={search} onChange={e => setSearch(e.target.value)} />
-              <button type="button" className="btn btn-sm" aria-expanded={showFilters} aria-controls="transaction-filters"
-                onClick={() => setShowFilters(!showFilters)}>Filters{[category, payer, person, phase, status !== "all", groupByPhase].filter(Boolean).length > 0 ? " · Active" : ""}</button>
+              <input type="search" name="search" autoComplete="off" aria-label="Search transactions" placeholder="Search transactions…" value={search} onChange={e => setSearch(e.target.value)} />
+              <button ref={filtersToggle} type="button" className="btn btn-sm" aria-expanded={showFilters} aria-controls="transaction-filters"
+                onClick={() => setShowFilters(!showFilters)}>Filters{hasAdvancedFilters ? " · Active" : ""}</button>
               {memberID && (
                 <div className="ledger-scopes" role="group" aria-label="Filter by your involvement">
                   <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes} onClick={() => { setInvolved(false); setOwes(false); }}>Everyone</button>
@@ -130,7 +115,7 @@ export function GroupLedger({
                 <Picker label="Filter by category" value={category} search
                   onChange={onSelectCategory}
                   options={[{ value: "", label: "All categories" },
-                    ...[...new Set([...CATEGORIES.map((c) => c.id), ...entries.map(categoryOf)])].map((cat) => ({
+                    ...[...new Set([...CATEGORIES.map((c) => c.id), ...entries.map(transactionCategory).filter(Boolean)])].map((cat) => ({
                       value: cat, label: categoryMeta(cat).label, icon: <CategoryIcon category={cat} />,
                     })),
                   ]} />
@@ -138,20 +123,36 @@ export function GroupLedger({
                   options={[{ value: "", label: "Any payer" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
                 <Picker label="Filter by participant" value={person} onChange={setPerson} search={g.members.length > 8}
                   options={[{ value: "", label: "Any participant" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
-                <Picker label="Filter by status" value={status} onChange={(value) => setStatus(value as Status)}
+                <Picker label="Filter by status" value={status} onChange={(value) => setStatus(value as TransactionStatus)}
                   options={[
                     { value: "all", label: "Any status" }, { value: "open", label: "Needs claiming" },
                     { value: "receipt", label: "Has receipt" }, { value: "recurring", label: "Recurring" },
                     { value: "pending", label: "Pending" }, { value: "refund", label: "Refunds & credits" },
                   ]} />
+                <Picker label="Filter by type" value={type} onChange={(value) => setType(value as TransactionType)}
+                  options={[
+                    { value: "", label: "Any type" }, { value: "expense", label: "Expense" },
+                    { value: "refund", label: "Refund / credit" }, { value: "settlement", label: "Settlement" },
+                  ]} />
                 {isTrip && <Picker label="Filter by trip phase" value={phase} onChange={setPhaseFilter}
                   options={[{ value: "", label: "All phases" }, ...phaseOptions]} />}
               </div>
+              <div className="ledger-filter-dates">
+                <label className="field">From date
+                  <input type="date" name="from" autoComplete="off" value={from} onChange={(event) => setFrom(event.target.value)}
+                    aria-invalid={rangeInvalid || undefined} aria-describedby={rangeInvalid ? "transaction-date-error" : undefined} />
+                </label>
+                <label className="field">To date
+                  <input type="date" name="to" autoComplete="off" value={to} onChange={(event) => setTo(event.target.value)}
+                    aria-invalid={rangeInvalid || undefined} aria-describedby={rangeInvalid ? "transaction-date-error" : undefined} />
+                </label>
+              </div>
+              {rangeInvalid && <p className="ledger-note" id="transaction-date-error" role="status">The end date must be on or after the start date.</p>}
               {isTrip && <label className="ledger-phase-toggle"><input type="checkbox" checked={groupByPhase}
                 onChange={(event) => setGroupByPhase(event.target.checked)} /> Group by trip phase</label>}
             </div>
             {hasFilters && <div className="ledger-filter-foot">
-              <p className="muted" role="status">{filtered.length} of {entries.length} transactions</p>
+              <p className="muted" role="status">{rows.length} of {entries.length} transactions</p>
               <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>
             </div>}
             {owes && <p className="muted ledger-note">Shows expenses where your share exceeds what you paid, excluding expenses marked handled. Settle Up shows what you owe after payments.</p>}
@@ -160,7 +161,7 @@ export function GroupLedger({
 
           {canCombine && chosen.length > 0 && <ExpenseCombinations group={g} chosen={chosen} select={select} onInspect={onInspect} />}
           {sections.map(({ label, rows }) => <TransactionTable
-            key={[label, search, category, payer, person, status, involved, owes, phase].join("|")}
+            key={JSON.stringify([label, search, category, payer, person, status, involved, owes, phase, type, from, to])}
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
             selectRow={canCombine ? entry => {
@@ -175,7 +176,7 @@ export function GroupLedger({
             inspectedID={inspectedID} onInspect={onInspect}
             empty={entries.length ? "No transactions match these filters." : "No transactions yet."}
             extra={memberID ? { header: "Your position", cell: (entry) => {
-              const mine = position(entry, memberID);
+              const mine = transactionPosition(entry, memberID);
               return mine.net ? (
                 <strong className={mine.net < 0 ? "neg" : "pos"}>
                   {mine.net < 0 ? "Owe" : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
@@ -217,7 +218,7 @@ function LedgerSummary({ g, entries, memberID, onCategory }: {
       </p>}
       {currencies.map((currency) => {
         const amounts = missing ? expenses : projected.filter((e): e is Expense => e !== null);
-        const matching = amounts.filter((e) => e.currency === currency).map((e) => ({ ...e, category: categoryOf(e) }));
+        const matching = amounts.filter((e) => e.currency === currency).map((e) => ({ ...e, category: transactionCategory(e) }));
         const spend = breakdown(matching, g.members, currency);
         const categories = Object.entries(spend.categories).sort(([a, left], [b, right]) => right - left || a.localeCompare(b));
         const people = spend.members.filter((m) => m.expenses.length).sort((a, b) => b.share - a.share || b.paid - a.paid || a.name.localeCompare(b.name));

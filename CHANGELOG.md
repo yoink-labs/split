@@ -86,6 +86,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Fixed
 
+- Group Transactions on the web now match displayed payment titles, linked refunds, payer names, statuses and legacy category labels. Filter by transaction type and inclusive dates, and keep category filters and demo mode when returning from a transaction detail.
+
 - On Overview and Analytics, personal Daily costs label each member’s share and offer a Paid view. Shares follow stay nights, and payments and refunds follow the recorded expense date.
 
 - The Daily costs chart has a working person picker on both Analytics and Overview. Overview also separates it from Who owes whom with the standard section gap.

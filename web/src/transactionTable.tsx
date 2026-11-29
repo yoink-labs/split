@@ -2,13 +2,11 @@ import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { categoryMeta } from "./categories";
-import { entryPayers, memberName, moneyCompact, shortDate, type Expense, type Group } from "./data";
+import { moneyCompact, shortDate, type Expense, type Group } from "./data";
 import { useHomeMoney } from "./homeMoney";
 import { CategoryIcon } from "./ui";
+import { openItems, transactionPayerNames, transactionTitle } from "./transactionFilters";
 import "./analytics.css";
-
-export const openItems = (entry: Expense) => entry.bill && !entry.bill.closed
-  ? entry.bill.items.filter((item) => !item.memberIDs.length).length : 0;
 
 export interface ExtraColumn {
   header: string;
@@ -81,19 +79,18 @@ export function TransactionTable({
               const payment = entry.kind === "settlement";
               const refund = entry.kind === "refund";
               const original = refund && entry.refundOf ? all.find((e) => e.id === entry.refundOf) : undefined;
-              const title = payment ? `Payment to ${entry.splits.map((s) => memberName(g, s.memberID)).join(", ")}` : entry.title;
-              const payers = entryPayers(entry).map((p) => memberName(g, p.memberID)).join(", ");
+              const payers = transactionPayerNames(g, entry);
               const open = openItems(entry);
               const projected = homeMoney.project(entry);
               const foreign = entry.currency !== homeMoney.home;
               return (
-                <tr key={entry.id} className={[inspectedID === entry.id ? "selected" : "", refund ? "refund-row" : "", entry.pending ? "pending-row" : ""].filter(Boolean).join(" ") || undefined}>
+                <tr key={entry.id} data-entry-id={entry.id} className={[inspectedID === entry.id ? "selected" : "", refund ? "refund-row" : "", entry.pending ? "pending-row" : ""].filter(Boolean).join(" ") || undefined}>
                   <td>
                     <div className="ledger-transaction">
                       {selectRow?.(entry)}
                       <CategoryIcon category={entry.category} settlement={payment} />
                       <div className="txn-title">
-                        <button type="button" className="ledger-entry-link" onClick={() => onInspect(entry.id)}>{title}</button>
+                        <button type="button" className="ledger-entry-link" onClick={() => onInspect(entry.id)}>{transactionTitle(g, entry)}</button>
                         <div className="ledger-entry-meta muted">
                           <span className="txn-inline-date">{shortDate(entry.createdAt)} ·</span>
                           {payment ? "Settlement" : categoryMeta(entry.category).label}

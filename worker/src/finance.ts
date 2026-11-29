@@ -78,6 +78,7 @@ export async function financeRoute(request: Request, env: Env, user: string, han
     return {
       ...details,
       id: entry.id, groupID: group.id, kind: entry.kind, title: entry.title, date: entry.createdAt, group: group.name,
+      ...(collection === '/expenses' ? { members: Array.from(group.members, ([id, name]) => ({ id, name })) } : {}),
       amount: entry.amount, currency: entry.currency, splits: entry.splits, receiptIDs,
       category: entry.category, notes: entry.notes, ...(entry.pending ? { pending: true } : {}),
       ...(entry.handled ? { handled: true } : {}),

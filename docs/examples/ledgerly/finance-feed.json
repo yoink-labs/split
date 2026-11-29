@@ -25,6 +25,20 @@
         "title": "Pastry for Maya",
         "date": "2026-08-04T09:00:00.000Z",
         "group": "Lisbon Weekend",
+        "members": [
+          {
+            "id": "seat-alex-lisbon",
+            "name": "Alex"
+          },
+          {
+            "id": "seat-maya-lisbon",
+            "name": "Maya"
+          },
+          {
+            "id": "seat-sam-lisbon",
+            "name": "Sam"
+          }
+        ],
         "amount": 101,
         "currency": "USD",
         "splits": [
@@ -61,6 +75,20 @@
         "title": "Taxi",
         "date": "2026-08-04T08:00:00.000Z",
         "group": "Lisbon Weekend",
+        "members": [
+          {
+            "id": "seat-alex-lisbon",
+            "name": "Alex"
+          },
+          {
+            "id": "seat-maya-lisbon",
+            "name": "Maya"
+          },
+          {
+            "id": "seat-sam-lisbon",
+            "name": "Sam"
+          }
+        ],
         "amount": 3001,
         "currency": "USD",
         "splits": [
@@ -120,6 +148,20 @@
         "title": "Airbnb",
         "date": "2026-08-02T11:00:00.000Z",
         "group": "Lisbon Weekend",
+        "members": [
+          {
+            "id": "seat-alex-lisbon",
+            "name": "Alex"
+          },
+          {
+            "id": "seat-maya-lisbon",
+            "name": "Maya"
+          },
+          {
+            "id": "seat-sam-lisbon",
+            "name": "Sam"
+          }
+        ],
         "amount": 30001,
         "currency": "EUR",
         "splits": [
@@ -189,6 +231,20 @@
         "title": "Shared dinner",
         "date": "2026-08-01T18:00:00.000Z",
         "group": "Lisbon Weekend",
+        "members": [
+          {
+            "id": "seat-alex-lisbon",
+            "name": "Alex"
+          },
+          {
+            "id": "seat-maya-lisbon",
+            "name": "Maya"
+          },
+          {
+            "id": "seat-sam-lisbon",
+            "name": "Sam"
+          }
+        ],
         "amount": 6001,
         "currency": "EUR",
         "splits": [
@@ -301,7 +357,7 @@
         "exchange": null,
         "conversion": null,
         "status": "pending",
-        "reportedAt": "2026-11-29T16:41:30.327Z",
+        "reportedAt": "2026-11-29T18:50:48.687Z",
         "reporterMemberID": "seat-alex-lisbon",
         "effective": true,
         "allocationType": "group_balance",

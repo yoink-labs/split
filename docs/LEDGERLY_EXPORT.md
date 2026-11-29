@@ -17,7 +17,7 @@ Each Finance route returns integer `page`, `pageSize` (25), `total` and an array
 
 ## Identity and amounts
 
-All IDs are opaque strings. Use `id` to upsert the same entry across sources and `groupID` to identify the trip. `viewerMemberID`, payer IDs, split IDs and payment parties are **group member IDs**. In CLI JSON they join to `group.members[].id`. `group.members[].userID` is a separate nullable account ID. A merged duplicate seat resolves to its canonical member ID. Names are display strings and can change.
+All IDs are opaque strings. Use `id` to upsert the same entry across sources and `groupID` to identify the trip. `viewerMemberID`, payer IDs, split IDs and payment parties are **group member IDs**. In Finance expenses they join to that row’s `members[].id`. In CLI JSON they join to `group.members[].id`. `group.members[].userID` is a separate nullable account ID. A merged duplicate seat resolves to its canonical member ID in both the roster and expense allocations. Names reflect the current display name and can change while the seat ID stays the same. Keep associations scoped to `groupID`. Ledgerly owns person matching across groups and sources.
 
 JSON amounts are integers in Split’s stored minor units, two decimal places per currency. For example, `6001` in `EUR` is EUR 60.01. Codes are uppercase currency strings. Expenses, refunds and payments carry positive total magnitudes. Payer and split amounts are nonnegative magnitudes; both arrays sum separately to the total in their own currency. For the member’s categorized spend use `signedShare` in the native currency. In the converted currency, use `conversion.share` with the sign from `kind`. Use `share` for spend attribution, `paid` for cash advanced or received, and settlement rows for repayments. Ledgerly owns account matching and budgets.
 
@@ -33,6 +33,7 @@ JSON amounts are integers in Split’s stored minor units, two decimal places pe
 | `category`, `notes` | `entries[]` | Optional strings recorded on the entry. |
 | `pending`, `handled` | `entries[]` | Optional booleans emitted when true. Pending spending can change and is included in balances. Handled expenses still count as spend and are excluded from outstanding transfers. |
 | `viewerMemberID` | Root and `entries[].spending` | Connected member ID string. |
+| `members` | `group.members` | Expense rows include the full authorized group roster projected to `{id: string, name: string}[]`, including nonpaying debtors, seats absent from the expense, and archived seats retained by the ledger. |
 | `paid`, `share`, `signedShare` | `entries[].spending` | Integers. `paid` is the member’s contribution on an expense or receipt of funds on a refund. `share` is the member’s expense portion or refund credit. Each is zero when the member has no amount. `signedShare` adds expense share and subtracts refund share. |
 | `payers` | `entries[].spending.payers` | Array of `{memberID: string, amount: integer}`. Includes the legacy single payer when raw CLI `entries[].payers` is absent. Raw `entries[].paidBy` is one payer or refund receiver. |
 | `splits` | `entries[].splits` | Array of `{memberID: string, amount: integer}`. Optional historical stay fields are `nights` (integer) and `stay` (`{start: string, end: string}`, calendar dates). |

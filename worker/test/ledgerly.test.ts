@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:test';
 import {expect, it} from 'vitest';
-import {alex, group, maya, repayment, seedLedgerlyTrip, tripAPI} from './ledgerlyFixture';
+import {alex, group, maya, repayment, sam, seedLedgerlyTrip, tripAPI} from './ledgerlyFixture';
 
 type Portion = {memberID: string; amount: number};
 type Spending = {
@@ -8,6 +8,7 @@ type Spending = {
   payers: Portion[]; splits: Portion[];
   conversion?: {total: number; payers: Portion[]; splits: Portion[]};
 };
+type Expense = Spending & {groupID: string; members: {id: string; name: string}[]};
 const endpoint = '/v1/integrations/finance/';
 const total = (rows: Portion[]) => rows.reduce((sum, row) => sum + row.amount, 0);
 
@@ -20,7 +21,7 @@ it('exports the same cent-exact trip through authenticated Finance and CLI route
     expect(response.status).toBe(200);
     return JSON.parse((await response.json<{content: string}>()).content);
   };
-  const {expenses} = await (await feed('expenses')).json<{expenses: Spending[]}>();
+  const {expenses} = await (await feed('expenses')).json<{expenses: Expense[]}>();
   expect(expenses.map(e => e.id)).toEqual(['lisbon-pastry', 'lisbon-taxi', 'lisbon-airbnb', 'lisbon-dinner']);
   expect(expenses[0]).toMatchObject({paid: 101, share: 0, viewerMemberID: alex, groupID: group});
   expect(expenses[1]).toMatchObject({paid: 500, share: 2000, payers: [{memberID: maya, amount: 2501}, {memberID: alex, amount: 500}]});
@@ -34,6 +35,12 @@ it('exports the same cent-exact trip through authenticated Finance and CLI route
   const exported = await exportTrip();
   expect(exported.viewerMemberID).toBe(alex);
   expect(exported.entries).toHaveLength(7);
+  for (const row of expenses) {
+    expect(row.members).toEqual(exported.group.members.map(({id, name}: Expense['members'][number]) => ({id, name})));
+    for (const portion of [...row.payers, ...row.splits]) {
+      expect(row.members.some(member => member.id === portion.memberID)).toBe(true);
+    }
+  }
   for (const row of [...expenses, ...refunds]) {
     const match = exported.entries.find((entry: {id: string}) => entry.id === row.id);
     expect(match).toMatchObject({amount: row.amount, splits: row.splits, spending: {
@@ -83,6 +90,50 @@ it('exports the same cent-exact trip through authenticated Finance and CLI route
   }
   expect((await send('/v1/cli', {name: 'groups_export', arguments: {group, format: 'json'}}, finance)).status).toBe(403);
   expect((await send('/v1/cli', {name: 'groups_export', arguments: {group, format: 'json'}}, await device('outsider', 'cli'))).status).toBe(404);
+});
+
+it('keeps expense rosters scoped to the group and aligned with renamed, archived and merged seats', async () => {
+  const {finance} = await seedLedgerlyTrip(env);
+  const {send, call} = tripAPI(env);
+  const list = async () => {
+    const response = await send(endpoint + 'expenses', undefined, finance);
+    expect(response.status).toBe(200);
+    return (await response.json<{expenses: Expense[]}>()).expenses;
+  };
+  const before = await list();
+  const path = '/v1/groups/' + group + '/members/';
+  expect((await call('maya', path + maya + '/rename', {name: 'Maya R.'})).status).toBe(200);
+  const renamed = await list();
+  expect(renamed).toEqual(before.map(row => ({...row, members: row.members.map(member =>
+    member.id === maya ? {...member, name: 'Maya R.'} : member)})));
+
+  const duplicate = 'seat-duplicate-lisbon';
+  await env.DB.prepare('INSERT INTO members (id,group_id,name) VALUES (?,?,?)').bind(duplicate, group, 'Duplicate').run();
+  const historical = {...repayment, id: 'lisbon-historical', kind: 'expense', paidBy: duplicate,
+    splits: [{memberID: sam, amount: 2999}, {memberID: alex, amount: 5000}]};
+  expect((await call('alex', '/v1/entries', historical)).status).toBe(200);
+  await env.DB.prepare('INSERT INTO member_aliases VALUES (?,?)').bind(duplicate, maya).run();
+  expect((await call('alex', path + sam + '/remove', {mode: 'archive'})).status).toBe(200);
+
+  const otherSeat = 'seat-alex-other';
+  for (const [id, user, seat] of [['other-group', 'alex', otherSeat], ['private-group', 'outsider', 'seat-outsider-private']]) {
+    expect((await call(user, '/v1/groups', {id, name: id, currency: 'USD', kind: 'trip',
+      members: [{id: seat, userID: user, name: user === 'alex' ? 'Alex' : 'Private name'}]})).status).toBe(201);
+    expect((await call(user, '/v1/entries', {...repayment, id: id + '-expense', groupID: id, kind: 'expense',
+      paidBy: seat, splits: [{memberID: seat, amount: repayment.amount}]})).status).toBe(200);
+  }
+
+  const after = await list();
+  expect(after).toHaveLength(6);
+  for (const row of after.filter(row => row.groupID === group)) {
+    expect(row.members).toEqual([{id: alex, name: 'Alex'}, {id: maya, name: 'Maya R.'}, {id: sam, name: 'Sam'}]);
+  }
+  expect(after.find(row => row.id === historical.id)).toMatchObject({
+    paid: 0, share: 5000, payers: [{memberID: maya, amount: historical.amount}], splits: historical.splits,
+  });
+  expect(after.filter(row => row.groupID !== group)).toEqual([
+    expect.objectContaining({groupID: 'other-group', members: [{id: otherSeat, name: 'Alex'}]}),
+  ]);
 });
 
 it('paginates Finance using date and ID and keeps legacy expense filters', async () => {

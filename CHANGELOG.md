@@ -83,6 +83,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ### Fixed
 
+- On Overview and Analytics, personal Daily costs label each member’s share and offer a Paid view. Shares follow stay nights, and payments and refunds follow the recorded expense date.
+
 - The Daily costs chart has a working person picker on both Analytics and Overview. Overview also separates it from Who owes whom with the standard section gap.
 
 - Normalize whitespace in member and account names. The CLI and MCP now show who was linked, which member stayed, and how much expense history came with the link.

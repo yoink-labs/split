@@ -469,6 +469,20 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         return { ok: true } as T;
       }
 
+      const categoryRoute = path.match(/^\/v1\/groups\/([\w-]+)\/categories$/);
+      if (categoryRoute && body) {
+        const { categories } = body as { categories: NonNullable<Group["categories"]> };
+        setData(prev => ({
+          ...prev,
+          groups: prev.groups.map(group => group.id === categoryRoute[1] ? {
+            ...group,
+            categories: [...new Map([...(group.categories ?? []), ...categories].map(row =>
+              [row.path.toLowerCase(), row])).values()],
+          } : group),
+        }));
+        return { ok: true } as T;
+      }
+
       // Update group
       const updGroup = path.match(/^\/v1\/groups\/([\w-]+)\/update$/);
       if (updGroup && body) {

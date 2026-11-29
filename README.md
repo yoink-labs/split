@@ -98,6 +98,10 @@ Supported currencies are USD, ARS, EUR, GBP, BRL, CAD, AUD, and MXN. Amounts use
 
 [Open Split](https://split.yoinklabs.dev) and sign in with your Yoink account. Create or join a group, add an expense, attach receipt photos, enter line items, claim purchases, or record a payment from Balances. The browser uses the same group memberships and cent allocations as the iOS app. Both clients suggest line items from photos on the device and let you correct the results and assign each item to people in the group.
 
+To create a shared category, open **Add expense** or **Edit expense**, then choose **Category → New category**. A saved category is reusable by active members of that group. The picker also offers labels already used on that group's expenses.
+
+On web, **Category → Import Finance categories** accepts the category tree from the Finance CLI. From the Finance checkout, run `./fin --json categories --all > finance-categories.json`, then choose that file in the destination group's expense form. Importing makes the names available to the group's active members. Child labels show their parent, and archived categories stay out of new selections. Split also includes Finance's shipped classifier categories and built-in transfer hierarchy as defaults.
+
 On either client, tap **You** or a person in a group to see their charges. People with several shared groups get a group picker. Tap a charge for the original receipt, purchases and each person's share, then choose another person under **Split with**. A placeholder has its own statement in that group. [Member navigation plan](docs/plans/member-drilldown.md) · [iOS and web screenshots](screenshots/split-drilldown)
 
 <p>

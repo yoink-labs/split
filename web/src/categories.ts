@@ -1,3 +1,5 @@
+import financeCatalog from "../../Split/Resources/FinanceCategories.json";
+
 export interface CategoryMeta {
   id: string;
   label: string;
@@ -19,21 +21,22 @@ export const CATEGORIES: CategoryMeta[] = [
   { id: "Other", label: "Other", color: "#64748B", bg: "rgba(100,116,139,0.14)", glyph: "tag" },
 ];
 
+export const CATEGORY_LIMIT = 120;
+
+const legacyAliases = new Map([
+  ["food", "Dining"], ["street food", "Dining"], ["hotel", "Lodging"], ["hotels", "Lodging"],
+  ["rent", "Rent & Utilities"], ["utilities", "Rent & Utilities"],
+  ["coffee", "Drinks"], ["taxi", "Transport"], ["uber", "Transport"],
+]);
+
+export const EXPENSE_CATEGORY_NAMES = [...new Set([...CATEGORIES.map(c => c.id), ...financeCatalog])];
+export const categoryKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
+
 export function categoryMeta(name?: string | null): CategoryMeta {
   if (!name) return CATEGORIES[CATEGORIES.length - 1];
-  const lower = name.trim().toLowerCase();
-  const found = CATEGORIES.find(
-    (c) =>
-      c.id.toLowerCase() === lower ||
-      c.label.toLowerCase() === lower ||
-      (lower.includes("food") && c.id === "Dining") ||
-      (lower.includes("hotel") && c.id === "Lodging") ||
-      (lower.includes("rent") && c.id === "Rent & Utilities") ||
-      (lower.includes("util") && c.id === "Rent & Utilities") ||
-      (lower.includes("coffee") && c.id === "Drinks") ||
-      (lower.includes("taxi") && c.id === "Transport") ||
-      (lower.includes("uber") && c.id === "Transport"),
-  );
+  const key = categoryKey(name);
+  const id = legacyAliases.get(key);
+  const found = CATEGORIES.find(c => categoryKey(c.id) === key || categoryKey(c.label) === key || c.id === id);
   return found ?? { id: name, label: name, color: "#475569", bg: "rgba(71,85,105,0.12)", glyph: "tag" };
 }
 

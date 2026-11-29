@@ -126,6 +126,8 @@ final class SpendAnalyticsTests: XCTestCase {
         XCTAssertEqual(SpendAnalytics.categoryID("Utilities"), "Rent & Utilities")
         XCTAssertEqual(SpendAnalytics.categoryID("Uber"), "Transport")
         XCTAssertEqual(SpendAnalytics.categoryID("General"), "General")
+        XCTAssertTrue(CategoryMeta.grid.contains { $0.name == "Lodging" })
+        XCTAssertEqual(SpendAnalytics.categoryID("Lodging"), "Lodging")
     }
 
     func testRoundsLikeMathRound() {

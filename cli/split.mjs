@@ -332,9 +332,9 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'import_splitwise') delete values.yes;
     const guided = io.interactive && !compact;
     for (const [key,value] of Object.entries(values)) {
-      const { type, enum: allowed } = tool.inputSchema.properties[key];
-      if (key === 'category' && !allowed.includes(value)) {
-        throw new Error('--category must be one of: ' + allowed.join(', ') + '.');
+      const { type, maxLength, pattern } = tool.inputSchema.properties[key];
+      if (key === 'category' && (value.length > maxLength || !new RegExp(pattern).test(value))) {
+        throw new Error('--category must contain 1 to 120 characters without line breaks.');
       }
       if (type === 'array' || type === 'object') {
         const expected = '--' + key + ' requires a JSON ' + type + '.';

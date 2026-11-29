@@ -12,6 +12,7 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { filterTransactions, transactionTitle } = await vite.ssrLoadModule("/src/transactionFilters.ts");
+const { EXPENSE_CATEGORY_NAMES } = await vite.ssrLoadModule("/src/categories.ts");
 const { shortDate } = await vite.ssrLoadModule("/src/data.ts");
 const { groupPerspectiveMembers } = await vite.ssrLoadModule("/src/groupPerspective.ts");
 
@@ -153,4 +154,23 @@ test("date bounds use the recorded expense day in every timezone", () => {
     if (previousTZ === undefined) delete process.env.TZ;
     else process.env.TZ = previousTZ;
   }
+});
+
+test("category filtering preserves Finance paths and custom labels containing legacy keywords", () => {
+  const labels = ["Dining & Food", "Dining & Food › Food trucks", "Hotel supplies", "Coffee equipment", "Dining"];
+  const rows = labels.map((category, index) => entry(String(index), { category }));
+  for (const [index, category] of labels.entries()) {
+    assert.deepEqual(filterTransactions(group, rows, { category }).map(row => row.id), [String(index)]);
+  }
+});
+
+
+test("Lodging is selectable and a recategorized stay leaves the Rent filter", () => {
+  assert.ok(EXPENSE_CATEGORY_NAMES.includes("Lodging"));
+  const before = entry("stay", { category: "Rent", amount: 1001 });
+  const after = { ...before, category: "Lodging" };
+  assert.deepEqual(ids({ category: "Rent" }, [before]), ["stay"]);
+  assert.deepEqual(ids({ category: "Rent" }, [after]), []);
+  assert.deepEqual(ids({ category: "Lodging" }, [after]), ["stay"]);
+  assert.equal(after.amount, 1001);
 });

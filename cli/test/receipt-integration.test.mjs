@@ -61,7 +61,7 @@ test('CLI receipts close automatically and accept large HEIC and PNG uploads', {
   assert.ok(ready, logs);
 
   const cli = async (...args) => {
-    const { stdout } = await run(process.execPath, [join(root, 'cli', 'bin', 'split'), ...args, '--json'], {
+    const { stdout } = await run(process.execPath, [join(root, 'cli', 'bin', 'split-finance'), ...args, '--json'], {
       env: { ...env, SPLIT_API_URL: origin, SPLIT_TOKEN: token },
     });
     return JSON.parse(stdout);

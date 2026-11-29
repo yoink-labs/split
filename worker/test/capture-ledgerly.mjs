@@ -1,7 +1,7 @@
 // Capture both public export paths from the same isolated, fictional ledger.
 import {execFile} from 'node:child_process';
-import {readFile, readdir, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {build} from 'esbuild';
@@ -10,6 +10,7 @@ import {unstable_splitSqlQuery} from 'wrangler';
 
 const workerDir = fileURLToPath(new URL('../', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
+const launcher = resolve(process.argv[2] ?? join(repo, 'cli/bin/split-finance'));
 const output = new URL('../../docs/examples/ledgerly/', import.meta.url);
 const bundle = await build({
   absWorkingDir: workerDir, bundle: true, format: 'esm', write: false,
@@ -34,6 +35,7 @@ async function checked(response) {
   if (!response.ok) throw new Error('Fixture request failed: HTTP ' + response.status);
   return response.json();
 }
+let config;
 try {
   const db = await instance.getD1Database('DB');
   const migrations = join(workerDir, 'migrations');
@@ -48,12 +50,26 @@ try {
     const route = '/v1/integrations/finance/' + collection;
     feed[route] = await checked(await fetch(origin + route, {headers: {Authorization: 'Bearer ' + finance}}));
   }
+  const scratch = join(workerDir, '.wrangler');
+  await mkdir(scratch, {recursive: true});
+  config = await mkdtemp(join(scratch, 'ledgerly-cli-'));
+  const credentials = JSON.stringify({origin, token: cli}) + '\n';
+  const credentialsDir = join(config, 'split');
+  await mkdir(credentialsDir, {mode: 0o700});
+  const credentialsPath = join(credentialsDir, 'credentials.json');
+  await writeFile(credentialsPath, credentials, {mode: 0o600});
+  const cliEnv = {...process.env, SPLIT_API_URL: origin, XDG_CONFIG_HOME: config};
+  delete cliEnv.SPLIT_TOKEN;
   const {stdout} = await promisify(execFile)(process.execPath, [
-    'cli/bin/split', 'groups', 'export', '--group', 'lisbon-weekend', '--format', 'json',
-  ], {cwd: repo, env: {...process.env, SPLIT_API_URL: origin, SPLIT_TOKEN: cli, XDG_CONFIG_HOME: join(repo, 'worker', '.wrangler', 'fictional-cli')}});
-  JSON.parse(stdout);
+    launcher, 'groups', 'export', '--group', 'lisbon-weekend', '--format', 'json',
+  ], {cwd: repo, env: cliEnv});
+  const exported = JSON.parse(stdout);
+  if (exported.viewerMemberID !== 'seat-alex-lisbon' || exported.settlements[0]?.amount !== 7999)
+    throw new Error('CLI returned an unexpected ledger.');
+  if (await readFile(credentialsPath, 'utf8') !== credentials) throw new Error('CLI changed the saved credentials.');
   await writeFile(new URL('finance-feed.json', output), JSON.stringify(feed, null, 2) + '\n');
   await writeFile(new URL('cli-export.json', output), stdout);
 } finally {
   await instance.dispose();
+  if (config) await rm(config, {recursive: true, force: true});
 }

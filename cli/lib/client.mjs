@@ -25,7 +25,7 @@ export async function client(env = process.env) {
   const token = env.SPLIT_TOKEN || (saved?.origin === origin ? saved.token : undefined);
 
   async function request(path, data, authenticated = true, extraHeaders = {}) {
-    if (authenticated && !token) throw new Error('Sign in with split login or set SPLIT_TOKEN.');
+    if (authenticated && !token) throw new Error('Sign in with split-finance login or set SPLIT_TOKEN.');
     // Node fetch can replay a POST after a 421. Send ledger writes exactly once.
     const target = new URL(path, origin);
     const transport = target.protocol === 'https:' ? https : http;

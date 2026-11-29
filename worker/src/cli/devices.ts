@@ -17,7 +17,7 @@ const capabilityList = (capabilities: string) => capabilities ? capabilities.spl
 export async function deviceRoute(request: Request, env: Env) {
   const path = new URL(request.url).pathname;
   if (path === '/device' && request.method === 'GET') {
-    return new Response('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a computer · Split</title><main style="font:18px system-ui;max-width:32em;margin:10vh auto;padding:1em"><h1>Connect a computer</h1><p>Enter the code shown by <code>split login</code> on your own computer in one of these places, review its name and approve access:</p><ul><li>On the web: <a href="https://split.yoinklabs.dev/ai?tab=access&amp;action=pair">Split → AI &amp; CLI → Pair a computer</a></li><li>On iPhone: <strong>Split → You → Connected computers</strong></li></ul><p>Approval lets this computer read and change your Split groups and expenses. You can revoke access from the same screen.</p></main></html>', {
+    return new Response('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect a computer · Split</title><main style="font:18px system-ui;max-width:32em;margin:10vh auto;padding:1em"><h1>Connect a computer</h1><p>Enter the code shown by <code>split-finance login</code> on your own computer in one of these places, review its name and approve access:</p><ul><li>On the web: <a href="https://split.yoinklabs.dev/ai?tab=access&amp;action=pair">Split → AI &amp; CLI → Pair a computer</a></li><li>On iPhone: <strong>Split → You → Connected computers</strong></li></ul><p>Approval lets this computer read and change your Split groups and expenses. You can revoke access from the same screen.</p></main></html>', {
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer' }
     });
   }
@@ -48,7 +48,7 @@ export async function deviceRoute(request: Request, env: Env) {
   if (typeof device !== 'string' || device.length !== 72) throw new HTTPError(400, 'Invalid device request.');
   const key = await digest(device);
   const row = await env.DB.prepare('SELECT approved_by,scope FROM cli_requests WHERE device_hash=? AND expires_at>?').bind(key,now).first();
-  if (!row) throw new HTTPError(410, 'Code expired or already used. Run split login again.');
+  if (!row) throw new HTTPError(410, 'Code expired or already used. Start a new connection.');
   if (!row.approved_by) return json({ status: 'pending' }, 202);
   const token = (row.scope === 'finance' ? 'sfi_' : 'spl_') + secret();
   const [insert] = await env.DB.batch([
@@ -65,7 +65,7 @@ export async function deviceIdentity(env: Env, token: string) {
   const key = await digest(token);
   const row = await env.DB.prepare('SELECT id,user_id,last_used,scope,is_remote,capabilities FROM cli_tokens WHERE token_hash=? AND revoked_at IS NULL')
     .bind(key).first<DeviceIdentity>();
-  if (!row) throw new HTTPError(401, 'Device access expired or was revoked. Run split login.');
+  if (!row) throw new HTTPError(401, 'Device access expired or was revoked. Connect this device again.');
   if (Date.now() - (row.last_used ?? 0) > 60_000) {
     await env.DB.prepare('UPDATE cli_tokens SET last_used=? WHERE id=? AND revoked_at IS NULL').bind(Date.now(), row.id).run();
   }

@@ -15,5 +15,5 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   fi
 else
   gh release create "$tag" "$archive" --repo "$repo" --target main --title "Split CLI ${tag#split-v}" \
-    --notes 'Install with `brew install yoink-labs/tap/split`. Run `split login` to connect a computer, or `split mcp` from your MCP client.'
+    --notes 'Install with `brew install yoink-labs/tap/split`. Upgrade with `brew upgrade yoink-labs/tap/split`. Run `split-finance --version` and update scripts and local MCP commands to `split-finance`. Existing sign-in is preserved.'
 fi

@@ -3,22 +3,17 @@ import { Picker } from "./picker";
 import { nightRate } from "../../worker/src/ledger";
 import { DisputeControls } from "./disputes";
 import { PaymentOptions } from "./paymentMethods";
-import { memberBalances, useHomeMoney } from "./homeMoney";
+import { useHomeMoney } from "./homeMoney";
 import { PendingPayments } from "./settlements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { analyze } from "./analytics";
-import { DailyCostView } from "./dailyCostView";
 import { GroupAnalytics } from "./analyticsView";
 import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
-import { CategoryDonut } from "./categoryDonut";
-import { TransactionTable } from "./transactionTable";
 import { LedgerSheet } from "./ledgerSheet";
 import { categoryMeta } from "./categories";
 import { Form, useLedger, value } from "./context";
 import {
   balances,
-  breakdown,
   buildGroupCSV,
   dateText,
   entryItems,
@@ -46,6 +41,7 @@ import { ReceiptsHub } from "./receiptsHub";
 import { Avatar, AvatarStack, CategoryIcon } from "./ui";
 
 import { GroupLedger } from "./groupLedger";
+import { GroupOverview } from "./groupOverview";
 import { PendingPanel, PendingSummary } from "./pending";
 import { RefundForm } from "./refundForm";
 import { pendingView, refundRoom, refundsOf } from "../../worker/src/refundMath";
@@ -571,7 +567,6 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
   const [inspectID, setInspectID] = useState<string | null>(null);
   const [crediting, setCrediting] = useState(false);
   const groupActions = useRef<HTMLDetailsElement>(null);
-  const recentTransactions = useRef<HTMLElement>(null);
   const receiptFocusID = query.get("receipt");
 
   const me = g.members.find((m) => m.userID === user);
@@ -609,33 +604,6 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     () => [...new Set([g.currency, ...converted.map((e) => e.currency)])],
     [g.currency, converted],
   );
-  const projected = entries.map(homeMoney.project);
-  const missingSpend = projected.some((entry, index) => !entry && entries[index].kind === "expense");
-  const homeEntries = projected.filter((entry): entry is Expense => entry !== null);
-  const convertedSpendIDs = useMemo(() => new Set(entries
-    .filter((entry) => entry.kind === "expense" && entry.currency !== homeMoney.home)
-    .map((entry) => entry.id)), [entries, homeMoney.home]);
-  const foreignSpend = convertedSpendIDs.size > 0;
-  const spending = breakdown(homeEntries, g.members, homeMoney.home);
-  const groupSpending = useMemo(
-    () => analyze(entries, homeMoney.project, homeMoney.home, {}, g.members.map((m) => m.id)),
-    [entries, homeMoney.project, homeMoney.home, g.members],
-  );
-  const overviewAnalytics = useMemo(() => perspective
-    ? analyze(entries, homeMoney.project, homeMoney.home, { memberID: perspective.id }, [perspective.id])
-    : groupSpending, [entries, homeMoney.project, homeMoney.home, perspective, groupSpending]);
-  const overviewCategory = overviewAnalytics.categories.find((category) => category.id === query.get("cat"))?.id ?? "";
-  const overviewEntries = overviewCategory || perspective
-    ? overviewAnalytics.rows.filter((row) => !overviewCategory || row.category === overviewCategory).map((row) => row.entry)
-    : entries;
-  const overviewFilterLabel = overviewCategory ? `Filtered by ${categoryMeta(overviewCategory).label}` : "All categories";
-  const overviewShareLabel = perspective ? `${perspective.name}’s share` : "";
-  const spendText = (amount: number) => missingSpend ? "Rate unavailable" : homeMoney.format(amount, foreignSpend);
-  const myStats = me ? spending.members.find((member) => member.id === me.id) : undefined;
-  const myBalances = me ? memberBalances(entries, me.id) : {};
-  const myNet = homeMoney.total(myBalances);
-  const pendingCount = entries.filter((e) => e.pending && !e.handled).length;
-  const myConfirmed = me ? memberBalances(entries, me.id, false) : {};
   const suggestions = codes.flatMap((currency) =>
     groupTransfers(g, balances(converted, currency)).map((transfer) => ({ ...transfer, currency })),
   );
@@ -749,181 +717,40 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
           options={tabs.map(id => ({ value: id, label: tabNames[id] }))} onChange={id => setTab(id as Tab)} /></div>
       </div>
 
-      {/* TAB 1: OVERVIEW & CHARTS */}
       {tab === "overview" && (
-        <div className="overview-stack">
-          <div className="metric-strip" role="region" aria-label="Group and account summary">
-            <div className="metric-cell">
-              <div className="metric-label">Total group spend</div>
-              <div className="metric-val num">
-                {groupSpending.excluded > 0 && !groupSpending.priced.length
-                  ? "Rate unavailable"
-                  : homeMoney.format(groupSpending.total, groupSpending.estimated)}
-              </div>
-              <div className="metric-sub">
-                {groupSpending.rows.length} {groupSpending.rows.length === 1 ? "entry" : "entries"}
-                {groupSpending.estimated && ` · ≈ converted to ${homeMoney.home}`}
-                {groupSpending.excluded > 0 && ` · ${groupSpending.excluded} without a rate`}
-              </div>
-            </div>
-            <div className="metric-cell">
-              <div className="metric-label">Your account’s share</div>
-              <div className="metric-val num">{spendText(myStats?.share ?? 0)}</div>
-              <div className="metric-sub">You paid {spendText(myStats?.paid ?? 0)}</div>
-            </div>
-            <div className="metric-cell">
-              <div className="metric-label">Your account’s net balance</div>
-              <div className={"metric-val num " + (!myNet.missing.length && myNet.amount > 0 ? "pos" : !myNet.missing.length && myNet.amount < 0 ? "neg" : "")}>
-                {homeMoney.totalText(myBalances)}
-              </div>
-              <div className="metric-sub">
-                {!myNet.missing.length && (myNet.amount > 0 ? "You are owed" : myNet.amount < 0 ? "You owe" : "All settled")}
-                {pendingCount > 0 && <> · {pendingCount} pending · confirmed {homeMoney.totalText(myConfirmed, true)}</>}
-              </div>
-            </div>
-            <button type="button" className="metric-cell metric-cell-action" onClick={() => setTab("receipts")}>
-              <div className="metric-label">Unclaimed receipt items</div>
-              <div className={"metric-val num " + (openReceiptsCount > 0 ? "warn" : "pos")}>
-                {openItemsCount || "All claimed"}
-              </div>
-              <div className="metric-sub">
-                {openReceiptsCount > 0
-                  ? `${openReceiptsCount} open receipt${openReceiptsCount === 1 ? "" : "s"} · Review`
-                  : "Every receipt item is assigned"}
-              </div>
-            </button>
-          </div>
-
-          <div className="group-spend-layout">
-            <section className="card overview-card group-spend-panel" aria-labelledby="overview-cats-title">
-              <div className="card-head">
-                <div>
-                  <h3 id="overview-cats-title">Spending by category</h3>
-                  <p className="muted card-sub">
-                    {overviewShareLabel || "Group spending"}, net of refunds in {homeMoney.home}.
-                  </p>
-                </div>
-                <button type="button" className="btn btn-xs btn-ghost" onClick={() => setTab("analytics")}>
-                  Analytics ›
-                </button>
-              </div>
-              <div className="overview-perspective">
-                <span className="muted">View as</span>
-                <Picker label="View as" value={perspective?.id ?? ""} onChange={selectPerspective} search={perspectivePeople.length > 8}
-                  options={[{ value: "", label: "Everyone" }, ...perspectivePeople.map((person) => ({
-                    value: person.id, label: person.name, icon: <Avatar name={person.name} avatarURL={person.avatarURL} size={21} />,
-                  }))]} />
-              </div>
-              <div className="overview-card-body">
-                {overviewAnalytics.excluded > 0 && !overviewAnalytics.priced.length ? (
-                  <p className="muted overview-empty">Waiting for exchange rates.</p>
-                ) : !overviewAnalytics.categories.length ? (
-                  <p className="muted overview-empty">{perspective ? "No spending for this member yet." : "No spending yet. Add an expense to see the breakdown."}</p>
-                ) : (
-                  <CategoryDonut
-                    label={perspective ? "Net share" : undefined}
-                    categories={overviewAnalytics.categories}
-                    total={overviewAnalytics.total}
-                    format={(amount) => homeMoney.format(amount, overviewAnalytics.estimated)}
-                    active={overviewCategory}
-                    onSelect={(id) => setTab("overview", id === overviewCategory ? undefined : { cat: id })}
-                  />
-                )}
-              </div>
-              {overviewAnalytics.excluded > 0 && (
-                <div className="overview-card-foot muted">
-                  {overviewAnalytics.excluded} {overviewAnalytics.excluded === 1 ? "entry has" : "entries have"} no {homeMoney.home} rate yet.
-                </div>
-              )}
-            </section>
-
-            <section className="overview-ledger" aria-labelledby="overview-recent-title" ref={recentTransactions} tabIndex={-1}>
-              <span className="overview-filter-status" role="status">{overviewFilterLabel}</span>
-              <TransactionTable
-                g={g}
-                key={[perspective?.id, overviewCategory].join("/")}
-                entries={overviewEntries}
-                all={entries}
-                size="compact"
-                share={perspective ? { memberID: perspective.id, label: overviewShareLabel } : undefined}
-                pageSize={25}
-                label={perspective ? `${overviewShareLabel} transactions` : "Recent transactions"}
-                inspectedID={inspected?.id}
-                onInspect={setInspectID}
-                empty={perspective ? "No spending for this member yet." : "No transactions yet. Add an expense to get started."}
-                header={
-                  <>
-                    <div>
-                      <h3 id="overview-recent-title">{perspective ? overviewShareLabel : "Recent transactions"}</h3>
-                      <p className="muted card-sub">{overviewFilterLabel}</p>
-                    </div>
-                    {overviewCategory && (
-                      <button type="button" className="btn btn-xs" onClick={() => {
-                        recentTransactions.current?.focus({ preventScroll: true });
-                        setTab("overview");
-                      }}>
-                        Clear filter
-                      </button>
-                    )}
-                  </>
-                }
-                viewAll={{
-                  to: `/g/${g.id}?${tabParams("transactions")}`,
-                  label: perspective ? "Open transactions" : `View all ${entries.length} transactions`,
-                }}
-              />
-            </section>
-          </div>
-
-          <section className="card overview-card" aria-labelledby="overview-owes-title">
-            <div className="card-head">
-              <div>
-                <h3 id="overview-owes-title">Who owes whom</h3>
-                <p className="muted card-sub">
-                  {suggestions.length
-                    ? `${suggestions.length} simplified ${suggestions.length === 1 ? "transfer" : "transfers"} to settle`
-                    : "All balances clear"}
-                </p>
-              </div>
-              <button type="button" className="btn btn-xs btn-ghost" onClick={() => setTab("settle")}>
-                Settle up ›
-              </button>
-            </div>
-            <div className="overview-card-body overview-owes-body">
-              {suggestions.length ? (
-                <div className="bounded-list overview-owes-list">
-                  {suggestions.map((t) => (
-                    <div className="row" key={t.currency + "-" + t.from + "-" + t.to}>
-                      <span className="overview-transfer-names">
-                        <strong>{memberName(g, t.from)}</strong>
-                        <span className="muted" aria-hidden="true"> → </span>
-                        <strong>{memberName(g, t.to)}</strong>
-                      </span>
-                      <div className="overview-transfer-amt">
-                        <b className="num">{homeMoney.totalText({ [t.currency]: t.amount })}</b>
-                        {t.currency !== homeMoney.home && <div className="muted num">Pay {money(t.amount, t.currency)}</div>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="muted overview-empty">Everyone is settled up.</p>
-              )}
-            </div>
-            <div className="overview-card-foot">
-              <span className="muted">
-                {suggestions.length
-                  ? `${activeMembers.length} active ${activeMembers.length === 1 ? "member" : "members"}`
-                  : "No payments needed"}
-              </span>
-              <button type="button" className="btn btn-xs" onClick={() => setTab("settle")}>
-                Open money flow
-              </button>
-            </div>
-          </section>
-          <DailyCostView g={g} entries={entries} memberID={overviewDailyScope.memberID}
-            onMemberChange={(memberID) => setOverviewDailyScope({ perspectiveID, memberID })} onInspect={setInspectID} />
-        </div>
+        <GroupOverview group={g} entries={entries} account={me} perspective={perspective} people={perspectivePeople}
+          category={categoryParam} onPerspective={selectPerspective}
+          onCategory={category => setTab("overview", category ? { cat: category } : undefined)}
+          onInspect={setInspectID} inspectedID={inspected?.id}
+          dailyMemberID={overviewDailyScope.memberID}
+          onDailyMember={memberID => setOverviewDailyScope({ perspectiveID, memberID })}
+          transactions={category => `/g/${g.id}?${tabParams("transactions", category ? { cat: category } : undefined)}`}
+          detailPath={(entry, category) => `/g/${g.id}/e/${entry.id}?${tabParams("transactions", category ? { cat: category } : undefined)}`}
+          analytics={`/g/${g.id}?${tabParams("analytics")}`}
+          receipts={`/g/${g.id}?${tabParams("receipts")}`} openReceipts={openReceiptsCount} openItems={openItemsCount}
+          balances={<section className="card personal-panel" aria-labelledby="overview-owes-title">
+            <h2 id="overview-owes-title">Who owes whom</h2>
+            <p className="muted">{suggestions.length
+              ? `${suggestions.length} simplified ${suggestions.length === 1 ? "transfer" : "transfers"} to settle`
+              : "Everyone is settled up."}</p>
+            {!!suggestions.length && (
+              <ul className="bounded-list overview-owes-list">
+                {suggestions.map(t => (
+                  <li className="personal-group-row" key={t.currency + "-" + t.from + "-" + t.to}>
+                    <strong className="overview-transfer-names">
+                      {memberName(g, t.from)} <span className="muted" aria-hidden="true">→</span>{" "}
+                      <span className="visually-hidden">owes </span>{memberName(g, t.to)}
+                    </strong>
+                    <span className="num overview-transfer-amt">
+                      <strong>{homeMoney.totalText({ [t.currency]: t.amount })}</strong>
+                      {t.currency !== homeMoney.home && <small>Pay {money(t.amount, t.currency)}</small>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link className="btn btn-xs" to={`/g/${g.id}?${tabParams("settle")}`}>Open money flow</Link>
+          </section>} />
       )}
 
       {tab === "analytics" && (

@@ -90,13 +90,19 @@ export function windowedSpend(rows: PersonalSpendRow[], groups: ReadonlyMap<stri
 }
 
 export function sortSpendRows(rows: readonly PersonalSpendRow[], sort: SpendSort, basis: SpendBasis = "share") {
-  const newest = (a: PersonalSpendRow, b: PersonalSpendRow) =>
+  return sortMeasuredSpend(rows, sort, row => spendPortion(row, basis).amount);
+}
+
+export function sortMeasuredSpend<T extends Pick<AnalyticsRow, "entry">>(
+  rows: readonly T[], sort: SpendSort, amount: (row: T) => number | null,
+) {
+  const newest = (a: T, b: T) =>
     b.entry.createdAt.localeCompare(a.entry.createdAt) || b.entry.id.localeCompare(a.entry.id);
   return [...rows].sort((a, b) => {
     if (sort === "date_desc") return newest(a, b);
     if (sort === "date_asc") return newest(b, a);
-    const x = spendPortion(a, basis).amount;
-    const y = spendPortion(b, basis).amount;
+    const x = amount(a);
+    const y = amount(b);
     if (x === null || y === null) {
       if (x === y) return newest(a, b);
       return x === null ? 1 : -1;

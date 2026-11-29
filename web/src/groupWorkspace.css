@@ -467,11 +467,32 @@
 .ledger-position-note { color: var(--muted); font-weight: 400; }
 .group-ledger .txn-empty, .overview-ledger .txn-empty { padding: 13px 14px; text-align: start; }
 
-.overview-stack .metric-val { font-weight: 650; }
-.overview-stack .overview-empty { padding: 6px 0; text-align: start; }
-.overview-owes-body .overview-empty { padding: 12px 14px; }
-.overview-stack .overview-card-foot { background: var(--surface); }
-.overview-stack :is(.overview-card, .txn-card) .card-head { flex-wrap: wrap; }
+.group-overview-balance-note { border-top: 1px solid var(--border); padding-top: 8px; }
+.group-overview-totals { margin: 12px 0 0; }
+.group-overview-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding-block: 8px; }
+.group-overview-totals > div + div, .group-overview-receipts { border-top: 1px solid var(--border); }
+.group-overview-totals dt, .group-overview-receipts { font-size: 12px; }
+.group-overview-totals dt { color: var(--muted); }
+.group-overview-totals dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.group-overview-receipts { margin-top: 8px; }
+.overview-perspective { margin-top: 12px; }
+.overview-perspective .picker { min-width: 0; max-width: min(100%, 19rem); }
+.group-overview-spend-foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); text-align: end; }
+.group-overview-spend-foot a { display: inline-flex; align-items: center; }
+.overview-owes-list { list-style: none; padding: 0; margin: 10px 0; max-block-size: 268px; }
+.overview-owes-list .personal-group-row:hover { background: transparent; }
+.overview-owes-list .personal-group-row { padding-inline-end: 4px; }
+.overview-owes-list .overview-transfer-amt { flex: 0 0 auto; }
+.overview-ledger .txn-head { flex-wrap: wrap; }
+@media (pointer: coarse) {
+  .group-overview-spend-foot a { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .overview-stack .personal-spend-legend-line { gap: 8px; }
+  .overview-stack .personal-spend-legend-amounts { gap: 6px; }
+  .overview-stack .personal-spend-legend-amounts > strong { min-width: 0; }
+}
+
 
 @container ledger (max-width: 620px) {
   .group-ledger .txn-card .txn-table { min-width: 0; table-layout: fixed; }

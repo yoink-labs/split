@@ -1,7 +1,7 @@
+import { instantText } from "./dates";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Form, useLedger, value } from "./context";
-import { dateText } from "./data";
 
 export interface OpenDispute {
   id: string;
@@ -99,7 +99,7 @@ export function DisputesScreen() {
               </strong>
               {event.comment && <p>{event.comment}</p>}
             </div>
-            <span className="muted">{dateText(event.at)}</span>
+            <span className="muted">{instantText(event.at)}</span>
           </div>
         ))}
       </section>

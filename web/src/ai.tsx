@@ -1,3 +1,4 @@
+import { instantText } from "./dates";
 import { Picker } from "./picker";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -209,7 +210,6 @@ function Setup({ openAccess }: { openAccess: (action: AccessAction) => void }) {
   );
 }
 
-const formatDate = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function Access({ initialAction }: { initialAction: AccessAction | null }) {
   const { request, demo } = useLedger();
@@ -389,7 +389,7 @@ function Access({ initialAction }: { initialAction: AccessAction | null }) {
                 <div>
                   <strong>{connection.name}</strong>
                   <p className="muted">{connection.scope === "finance" ? (updatesCharges(connection.capabilities) ? "Finance (reads expenses, updates card charges)" : "Finance (read-only)") : connection.is_remote ? "Remote MCP token" : "CLI & local MCP"}</p>
-                  <p className="muted">Created {formatDate(connection.created_at)} · {connection.last_used ? `Last used ${formatDate(connection.last_used)}` : "Never used"}</p>
+                  <p className="muted">Created {instantText(connection.created_at)} · {connection.last_used ? `Last used ${instantText(connection.last_used)}` : "Never used"}</p>
                 </div>
                 {revoke?.id !== connection.id && (
                   <button className="btn btn-sm" type="button" aria-label={`Revoke ${connection.name}`} disabled={busy || !!issued}

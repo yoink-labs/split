@@ -127,20 +127,19 @@ test("type, status, phase, search, date and quick filters intersect without chan
   assert.deepEqual(ids({}), entries.map(({ id }) => id));
 });
 
-test("date bounds are inclusive and follow the rendered local day in either direction from UTC", () => {
+test("date bounds use the recorded expense day in every timezone", () => {
   const previousTZ = process.env.TZ;
   const dates = [
-    entry("before", { createdAt: "2026-06-04T21:00:00Z" }),
+    entry("before", { createdAt: "2026-06-04" }),
     entry("early", { createdAt: "2026-06-05T00:30:00Z" }),
     entry("late", { createdAt: "2026-06-05T23:30:00Z" }),
     entry("after", { createdAt: "2026-06-06T07:00:00Z" }),
   ];
   try {
-    for (const [zone, expected, from, to] of [
-      ["UTC", ["early", "late"], ["early", "late", "after"], ["before", "early", "late"]],
-      ["America/Los_Angeles", ["late"], ["late", "after"], ["before", "early", "late"]],
-      ["Asia/Tokyo", ["before", "early"], dates.map(({ id }) => id), ["before", "early"]],
-    ]) {
+    const expected = ["early", "late"];
+    const from = ["early", "late", "after"];
+    const to = ["before", "early", "late"];
+    for (const zone of ["UTC", "America/Los_Angeles", "Asia/Tokyo"]) {
       process.env.TZ = zone;
       const day = "2026-06-05";
       assert.deepEqual(ids({ from: day, to: day }, dates), expected, zone);

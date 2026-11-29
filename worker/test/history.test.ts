@@ -56,6 +56,15 @@ it('records authorized edits atomically, keeps cents exact, and exposes a read-o
   const day = String(events[0].timestamp).slice(0,10);
   const dated = await (await call(timeline + '&from=' + day + '&to=' + day)).json<{events:unknown[]}>();
   expect(dated.events).toHaveLength(2);
+  const start = String(events[1].timestamp);
+  const end = new Date(Date.parse(String(events[0].timestamp)) + 1).toISOString();
+  const bounds = '&since=' + start + '&until=' + end;
+  expect(await (await call(timeline + bounds)).json()).toMatchObject({ events });
+  const excluded = await (await call(timeline + '&until=' + start)).json<{ events: unknown[] }>();
+  expect(excluded.events).toEqual([]);
+  await expect(call(timeline + '&since=' + day)).rejects.toThrow('Invalid history time bound.');
+  await expect(call(timeline + '&since=' + end + '&until=' + start)).rejects.toThrow('End time must be on or after the start time.');
+  await expect(call(timeline + bounds, undefined, 'other-account-history')).rejects.toMatchObject({ status: 403 });
   const beforeTracking = await (await call(timeline + '&to=2000-01-01')).json<{events:unknown[]}>();
   expect(beforeTracking.events).toHaveLength(0);
   const id = events[0].id;

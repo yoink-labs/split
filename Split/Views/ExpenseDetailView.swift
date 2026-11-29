@@ -116,10 +116,7 @@ struct EntryDetails: View {
         return entry.splitMode.title
     }
     private var dateText: String {
-        guard let date = ISO8601DateFormatter().date(from: entry.createdAt) else {
-            return String(entry.createdAt.prefix(10))
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day().year())
+        ViewerDate.recordedDate(entry.createdAt, as: .dateTime.month(.abbreviated).day().year())
     }
 
     var body: some View {

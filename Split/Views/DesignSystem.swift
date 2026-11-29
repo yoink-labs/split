@@ -253,22 +253,11 @@ struct EmptyStateView: View {
 // MARK: - Dates
 
 enum LedgerDate {
-    private static let parser: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-    private static let plain = ISO8601DateFormatter()
-
-    static func date(_ stamp: String) -> Date? {
-        parser.date(from: stamp) ?? plain.date(from: stamp)
-    }
-
-    /// "Nov 17", or "Nov 17, 2025" outside the current year.
+    /// The recorded accounting date, with the year shown when it differs from this year.
     static func short(_ stamp: String) -> String {
-        guard let date = date(stamp) else { return String(stamp.prefix(10)) }
-        let sameYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
-        return sameYear ? date.formatted(.dateTime.month(.abbreviated).day()) : date.formatted(.dateTime.month(.abbreviated).day().year())
+        let currentYear = Calendar.autoupdatingCurrent.component(.year, from: .now)
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        return ViewerDate.recordedDate(stamp, as: Int(stamp.prefix(4)) == currentYear ? style : style.year())
     }
 }
 

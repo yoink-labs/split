@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PendingSettlementsView: View {
+    @Environment(\.timeZone) private var timeZone
     @EnvironmentObject private var fx: FXStore
     var groupID: String? = nil
     @EnvironmentObject private var store: ExpenseStore
@@ -68,7 +69,7 @@ struct PendingSettlementsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             let reporter = group.members.first { $0.id == payment.reporterMemberID }
-            Text([groupID == nil ? group.name : nil, LedgerDate.short(payment.reportedAt ?? payment.createdAt),
+            Text([groupID == nil ? group.name : nil, payment.reportedAt.map { ViewerDate.timestamp($0, in: timeZone) } ?? LedgerDate.short(payment.createdAt),
                   reporter.map { "Reported by \($0.name)" }].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption)
                 .foregroundStyle(.secondary)

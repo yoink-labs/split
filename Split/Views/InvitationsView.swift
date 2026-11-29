@@ -19,7 +19,7 @@ struct InvitationsView: View {
                         ContentUnavailableView {
                             Label("You’re all caught up", systemImage: "tray")
                         } description: {
-                            Text("Group invitations, friend requests, and linked placeholders appear here.")
+                            Text("Invites and friend requests show up here.")
                         }
                         .listRowBackground(Color.clear)
                     }

@@ -16,6 +16,7 @@ struct AccountView: View {
     @State private var exportText = ""
     @State private var exportError: String?
     @State private var showTipJar = false
+    @State private var choosingAvatar = false
 
     private var activeGroups: [ExpenseGroup] {
         store.groups.filter { !($0.archived ?? false) }
@@ -40,16 +41,7 @@ struct AccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if size == .regular {
-                        HStack(alignment: .top, spacing: 18) {
-                            profileLink.frame(maxWidth: .infinity)
-                            freeCard.frame(maxWidth: 320, maxHeight: .infinity, alignment: .topLeading)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        profileLink
-                        freeCard
-                    }
+                    profileLink
                     if size == .regular {
                         HStack(alignment: .top, spacing: 18) {
                             VStack(alignment: .leading, spacing: 18) {
@@ -116,39 +108,63 @@ struct AccountView: View {
         NavigationLink(value: LedgerRoute.account(session.userID ?? "")) { profile }
             .buttonStyle(.plain)
             .accessibilityHint("Opens your charges by group")
+            .sheet(isPresented: $choosingAvatar) { AvatarPickerView() }
     }
 
     private var profile: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Avatar(name: session.displayName, size: 56, tint: Palette.lime)
+        let identity = HStack(spacing: 14) {
+                Button { choosingAvatar = true } label: {
+                    Avatar(name: session.displayName, size: 56, tint: Palette.lime, avatarURL: store.myAvatarURL)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 10, weight: .bold))
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Palette.lime))
+                                .foregroundStyle(Palette.hero)
+                                .overlay(Circle().stroke(Palette.hero, lineWidth: 2))
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change avatar")
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.displayName)
                         .font(.splitDisplay(24))
                         .foregroundStyle(Palette.onHero)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
-                    Text(session.isDemo ? "Sample preview · changes stay on this device" : "Your Yoink account")
+                    Text(session.isDemo ? "Sample preview" : "Free, every feature, no ads")
                         .font(.caption)
                         .foregroundStyle(Palette.lime.opacity(0.62))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(Palette.lime.opacity(0.5))
             }
-            HStack(spacing: 0) {
-                stat("\(activeGroups.count)", label: "Groups")
-                statDivider
-                stat("\(peopleCount)", label: "People")
-                statDivider
-                stat("\(entryCount)", label: "Entries")
+        let stats = HStack(spacing: 0) {
+            stat("\(activeGroups.count)", label: "Groups")
+            statDivider
+            stat("\(peopleCount)", label: "People")
+            statDivider
+            stat("\(entryCount)", label: "Entries")
+        }
+        .padding(.vertical, 10)
+        .background(Palette.onHero.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(activeGroups.count) groups, \(peopleCount) people, \(entryCount) entries")
+        let chevron = Image(systemName: "chevron.right")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Palette.lime.opacity(0.5))
+        return Group {
+            if size == .regular {
+                HStack(spacing: Spacing.l) {
+                    identity.frame(maxWidth: .infinity, alignment: .leading)
+                    stats.frame(maxWidth: 360)
+                    chevron
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack { identity; Spacer(minLength: 0); chevron }
+                    stats
+                }
             }
-            .padding(.vertical, 10)
-            .background(Palette.onHero.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(activeGroups.count) groups, \(peopleCount) people, \(entryCount) entries")
         }
         .padding(18)
         .background(
@@ -156,41 +172,6 @@ struct AccountView: View {
             in: RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous)
         )
         .overlay(RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous).strokeBorder(Palette.lime.opacity(0.14)))
-        .accessibilityElement(children: .combine)
-    }
-
-    private var freeCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Image(systemName: "heart.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.evergreen)
-                    .accessibilityHidden(true)
-                Text("Free. Every feature.")
-                    .font(.headline)
-                    .foregroundStyle(Palette.ink)
-            }
-            Text("Search, charts, currency conversion, receipts, reminders and exports are included. No Pro tier, no ads, no paywall.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.ink.opacity(0.78))
-                .fixedSize(horizontal: false, vertical: true)
-            if size == .regular { Spacer(minLength: 0) }
-            Button { showTipJar = true } label: {
-                Label("Tip the devs", systemImage: "heart")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.evergreen)
-                    .frame(minHeight: HitTarget.minimum)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity, maxHeight: size == .regular ? .infinity : nil, alignment: .topLeading)
-        .background(Palette.mint)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Palette.evergreen.opacity(0.16), lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 
@@ -217,29 +198,48 @@ struct AccountView: View {
             .accessibilityHidden(true)
     }
 
+    private var appearanceSummary: String {
+        let palettes = AppAppearance.shared
+        let mode = appearance == "light" ? "Light" : appearance == "dark" ? "Dark" : "System"
+        let palette = palettes.light == palettes.dark ? palettes.light.label : "\(palettes.light.label) / \(palettes.dark.label)"
+        return "\(mode) · \(palette)"
+    }
+
     private var preferences: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Preferences", subtitle: "How Split looks and reminds you")
+            SectionHeader(title: "Preferences")
             Card(padding: 0) {
                 VStack(spacing: 0) {
-                    settingsRow(
-                        icon: "circle.lefthalf.filled",
-                        title: "Appearance",
-                        subtitle: "Match the system or choose a look"
-                    ) {
-                        Picker("Appearance", selection: $appearance) {
-                            Text("System").tag("system")
-                            Text("Light").tag("light")
-                            Text("Dark").tag("dark")
+                    Button { choosingAvatar = true } label: {
+                        settingsRow(icon: "person.crop.circle", title: "Avatar", subtitle: nil) {
+                            HStack(spacing: 8) {
+                                Avatar(name: session.displayName, size: 28, avatarURL: store.myAvatarURL)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
                     }
+                    .buttonStyle(.plain)
+                    rowDivider
+                    NavigationLink {
+                        AppearanceView()
+                    } label: {
+                        settingsRow(icon: "paintpalette", title: "Appearance", subtitle: nil) {
+                            HStack(spacing: 6) {
+                                Text(appearanceSummary).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
                     rowDivider
                     settingsRow(
                         icon: "bell.badge",
-                        title: "Remind me about balances",
-                        subtitle: "Show open balances while you use Split"
+                        title: "Balance reminders",
+                        subtitle: nil
                     ) {
                         Toggle("Remind me about balances", isOn: $balanceReminders)
                             .labelsHidden()
@@ -251,7 +251,7 @@ struct AccountView: View {
                     settingsRow(
                         icon: "person.crop.circle.badge.questionmark",
                         title: "Let people find me",
-                        subtitle: "Allow friend requests by full sign-in email."
+                        subtitle: "Friend requests by sign-in email"
                     ) {
                         Toggle("Let people find me", isOn: Binding(
                             get: { store.discoverable },
@@ -264,7 +264,7 @@ struct AccountView: View {
                         PaymentSettings(initial: store.state.snapshot.paymentMethods,
                                         shareWithFriends: store.state.snapshot.sharePaymentWithFriends ?? false)
                     } label: {
-                        settingsRow(icon: "creditcard", title: "Payment methods", subtitle: "Choose how people can pay you") {
+                        settingsRow(icon: "creditcard", title: "Payment methods", subtitle: nil) {
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -275,7 +275,7 @@ struct AccountView: View {
                     settingsRow(
                         icon: "banknote",
                         title: "Home currency",
-                        subtitle: "Display currency for expenses and balances"
+                        subtitle: nil
                     ) {
                         Picker("Home currency", selection: $fx.home) {
                             ForEach(Money.currencies, id: \.self) { code in
@@ -291,7 +291,7 @@ struct AccountView: View {
                         settingsRow(
                             icon: "dollarsign.arrow.circlepath",
                             title: "Free currency conversion",
-                            subtitle: "Published rates from Frankfurter, or your own"
+                            subtitle: nil
                         ) {
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                         }
@@ -354,6 +354,7 @@ struct AccountView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(minHeight: 56)
+        .contentShape(Rectangle())
     }
 
     private var rowDivider: some View {
@@ -362,7 +363,7 @@ struct AccountView: View {
 
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Your data", subtitle: "Everything, in a spreadsheet")
+            SectionHeader(title: "Your data")
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     Button {
@@ -398,7 +399,7 @@ struct AccountView: View {
                     .accessibilityHint("Creates a CSV file with every group and entry")
                     rowDivider
                     Button { importing = true } label: {
-                        settingsRow(icon: "arrow.down.doc", title: "Import from Splitwise", subtitle: "Bring groups over from Splitwise spreadsheets") {
+                        settingsRow(icon: "arrow.down.doc", title: "Import from Splitwise", subtitle: nil) {
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
@@ -418,21 +419,21 @@ struct AccountView: View {
 
     private var exploreSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Explore", subtitle: "Every feature, included")
+            SectionHeader(title: "Explore")
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     NavigationLink { SearchView(showsClose: false) } label: {
-                        navigationLabel(icon: "magnifyingglass", title: "Search", subtitle: "Groups, people and expenses")
+                        navigationLabel(icon: "magnifyingglass", title: "Search", subtitle: nil)
                     }
                     .buttonStyle(.plain)
                     rowDivider
                     NavigationLink { AnalyticsView(groupID: nil) } label: {
-                        navigationLabel(icon: "chart.bar.xaxis", title: "Analytics", subtitle: "Spending over time, by category, person and currency")
+                        navigationLabel(icon: "chart.bar.xaxis", title: "Analytics", subtitle: nil)
                     }
                     .buttonStyle(.plain)
                     rowDivider
                     NavigationLink { FriendSettingsView() } label: {
-                        navigationLabel(icon: "person.crop.circle.badge.plus", title: "Friends", subtitle: "Manage friends and send requests")
+                        navigationLabel(icon: "person.crop.circle.badge.plus", title: "Friends", subtitle: nil)
                     }
                     .buttonStyle(.plain)
                     rowDivider
@@ -441,13 +442,11 @@ struct AccountView: View {
                                         subtitle: store.invitationCount > 0 ? "\(store.invitationCount) waiting for you" : "Groups you’re invited to")
                     }
                     .buttonStyle(.plain)
-                    if !session.isDemo {
-                        rowDivider
-                        NavigationLink { DeviceAccessView() } label: {
-                            navigationLabel(icon: "desktopcomputer", title: "Connected computers", subtitle: "Approve and revoke device access")
-                        }
-                        .buttonStyle(.plain)
+                    rowDivider
+                    NavigationLink { DeviceAccessView() } label: {
+                        navigationLabel(icon: "terminal", title: "AI & CLI", subtitle: nil)
                     }
+                    .buttonStyle(.plain)
                     rowDivider
                     Button { showTipJar = true } label: {
                         HStack(spacing: 12) {
@@ -482,7 +481,7 @@ struct AccountView: View {
                     .accessibilityIdentifier("account-tip-the-devs")
                     rowDivider
                     NavigationLink { ThirdPartyNoticesView() } label: {
-                        navigationLabel(icon: "doc.text", title: "Third-party notices", subtitle: "Licenses for the work Split builds on")
+                        navigationLabel(icon: "doc.text", title: "Third-party notices", subtitle: nil)
                     }
                     .buttonStyle(.plain)
                 }
@@ -490,7 +489,7 @@ struct AccountView: View {
         }
     }
 
-    private func navigationLabel(icon: String, title: String, subtitle: String) -> some View {
+    private func navigationLabel(icon: String, title: String, subtitle: String?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
@@ -503,9 +502,11 @@ struct AccountView: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")
@@ -520,7 +521,7 @@ struct AccountView: View {
 
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Sync", subtitle: "Your ledger on every device")
+            SectionHeader(title: "Sync")
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 9) {
@@ -654,7 +655,7 @@ private struct ThirdPartyNoticesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Card {
-                    Text("Split adapts permissively licensed work. The linked license files retain the upstream notices.")
+                    Text("Open-source work Split builds on.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

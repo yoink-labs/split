@@ -6,6 +6,7 @@ struct InviteView: View {
     var group: ExpenseGroup
     @EnvironmentObject private var store: ExpenseStore
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var fx: FXStore
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var adding = false
     @State private var managing: Person?
@@ -25,6 +26,48 @@ struct InviteView: View {
     private var current: ExpenseGroup { store.group(group.id) ?? group }
     private var placeholders: [Person] { current.members.filter { $0.userID == nil && $0.removed != true } }
     private var joined: [Person] { current.members.filter { $0.userID != nil && $0.removed != true } }
+
+    /// Each member's paid, share and balance across the group's currencies,
+    /// in the home currency, so the roster reads like the web's.
+    private var standing: [String: (paid: Int64, share: Int64, net: Int64, approximate: Bool)] {
+        let entries = store.entries(in: current)
+        let currencies = Set(entries.map(\.currency))
+        var result: [String: (paid: Int64, share: Int64, net: Int64, approximate: Bool)] = [:]
+        for currency in currencies {
+            let converts = currency != fx.home
+            for row in Analytics.personSpend(current, entries: entries, currency: currency, people: current.members) {
+                func home(_ amount: Int64) -> Int64 { converts ? fx.total([currency: amount], in: fx.home).amount : amount }
+                var value = result[row.person.id] ?? (0, 0, 0, false)
+                value.paid += home(row.paid)
+                value.share += home(row.share)
+                value.net += home(row.net)
+                if converts && (row.paid != 0 || row.share != 0 || row.net != 0) { value.approximate = true }
+                result[row.person.id] = value
+            }
+        }
+        return result
+    }
+
+    private func paidShare(_ value: (paid: Int64, share: Int64, net: Int64, approximate: Bool)) -> String {
+        "Paid \(Money.display(value.paid, fx.home)) · Share \(Money.display(value.share, fx.home))"
+    }
+
+    private var narrowRoster: Bool { width > 0 && width < 480 }
+
+    private func standingColumn(_ value: (paid: Int64, share: Int64, net: Int64, approximate: Bool)?) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let value, value.paid != 0 || value.share != 0 || value.net != 0 {
+                let mark = value.approximate ? "≈ " : ""
+                Text(value.net == 0 ? "Settled" : mark + Money.display(abs(value.net), fx.home))
+                    .font(.splitAmount(14))
+                    .foregroundStyle(value.net > 0 ? Palette.positive : value.net < 0 ? Palette.negative : Color.secondary)
+                if !narrowRoster {
+                    Text(paidShare(value)).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .lineLimit(1)
+    }
 
     private var canManage: Bool {
         current.members.contains { $0.userID == session.userID && $0.userID != nil && $0.removed != true }
@@ -78,7 +121,7 @@ struct InviteView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let notice { Label(notice, systemImage: "checkmark.circle").font(.subheadline) }
             if !active.isEmpty {
-                SectionHeader(title: "Open invitations", subtitle: "Links that still work. Revoke one to stop it.")
+                SectionHeader(title: "Open invitations")
                 Card(padding: 0) {
                     ForEach(active) { invite in
                         VStack(alignment: .leading, spacing: 8) {
@@ -208,27 +251,31 @@ struct InviteView: View {
         }
     }
 
+    private var inviteHeading: some View {
+        HStack(spacing: 12) {
+            Image(systemName: current.symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(Palette.hero)
+                .background(Palette.lime, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Invite people")
+                    .font(.headline)
+                    .foregroundStyle(Palette.onHero)
+                Text("A link, QR code or short code. Lasts 7 days.")
+                    .font(.caption)
+                    .foregroundStyle(Palette.lime.opacity(0.75))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var groupInvite: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: current.symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(Palette.hero)
-                    .background(Palette.lime, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Invite people")
-                        .font(.headline)
-                        .foregroundStyle(Palette.onHero)
-                    Text("Anyone with the link or code joins \(current.name).")
-                        .font(.caption)
-                        .foregroundStyle(Palette.lime.opacity(0.75))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
             if let link = links["group"] {
+                inviteHeading
                 QRCodeView(text: link.absoluteString)
                     .frame(maxWidth: 220)
                     .frame(maxWidth: .infinity)
@@ -259,16 +306,19 @@ struct InviteView: View {
                     copyButton(link, key: "group", onHero: true)
                     Spacer(minLength: 0)
                 }
-                Label("Expires in 7 days. Make a new one any time; older links keep working until they expire.", systemImage: "clock")
-                    .font(.caption)
-                    .foregroundStyle(Palette.lime.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Share a link, QR code or short code. It works for seven days.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.onHero.opacity(0.8))
-                    .fixedSize(horizontal: false, vertical: true)
-                createButton(key: "group", member: nil, title: "Create invite link", onHero: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        inviteHeading
+                        Spacer(minLength: 8)
+                        createButton(key: "group", member: nil, title: "Create invite link", onHero: true)
+                            .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 16) {
+                        inviteHeading
+                        createButton(key: "group", member: nil, title: "Create invite link", onHero: true)
+                    }
+                }
             }
             if let error = errors["group"] { heroError(error) }
         }
@@ -284,7 +334,8 @@ struct InviteView: View {
     // MARK: - People
 
     private var peopleColumn: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
+        let table = standing
+        return VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(alignment: .center, spacing: Spacing.s) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(joined.count + placeholders.count) members").font(.headline).foregroundStyle(Palette.ink)
@@ -301,7 +352,7 @@ struct InviteView: View {
             if !joined.isEmpty {
                 Card(padding: 0) {
                     ForEach(joined) { member in
-                        memberRow(member)
+                        memberRow(member, standing: table[member.id])
                             .padding(.leading, Spacing.m)
                             .padding(.trailing, Spacing.xxs)
                             .padding(.vertical, 4)
@@ -311,11 +362,11 @@ struct InviteView: View {
             }
             if !placeholders.isEmpty {
                 SectionHeader(title: "Not on Split yet",
-                              subtitle: "Their history is kept. Send a personal link so they can claim it.")
+                              subtitle: "Invite them to claim their history")
                     .padding(.top, Spacing.xxs)
                 Card(padding: 0) {
                     ForEach(placeholders) { member in
-                        placeholderRow(member)
+                        placeholderRow(member, standing: table[member.id])
                         if member.id != placeholders.last?.id { RowDivider(inset: Spacing.m + 36 + 10) }
                     }
                 }
@@ -325,7 +376,7 @@ struct InviteView: View {
                 SectionHeader(title: "Removed").padding(.top, Spacing.xxs)
                 Card(padding: 0) {
                     ForEach(archived) { member in
-                        memberRow(member)
+                        memberRow(member, standing: table[member.id])
                             .padding(.leading, Spacing.m)
                             .padding(.trailing, Spacing.xxs)
                             .padding(.vertical, 4)
@@ -337,11 +388,11 @@ struct InviteView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func memberRow(_ member: Person) -> some View {
+    private func memberRow(_ member: Person, standing value: (paid: Int64, share: Int64, net: Int64, approximate: Bool)?) -> some View {
         HStack {
             NavigationLink(value: LedgerRoute.member(group: current.id, seat: member.id)) {
                 HStack(spacing: 10) {
-                    Avatar(name: member.name, size: 36)
+                    Avatar(name: member.name, size: 36, avatarURL: member.avatarURL)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(member.userID == session.userID ? "You" : member.name)
                             .font(.subheadline.weight(.semibold))
@@ -349,6 +400,9 @@ struct InviteView: View {
                             .lineLimit(1)
                         if let email = claimEmails[member.id] ?? member.email {
                             Text(email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if narrowRoster, let value, value.paid != 0 || value.share != 0 {
+                            Text(paidShare(value)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                         }
                         let addresses = Set(active.filter { $0.memberID == member.id }.compactMap(\.recipientEmail))
                         ForEach(addresses.sorted(), id: \.self) { email in
@@ -361,6 +415,8 @@ struct InviteView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens \(member.name)’s charges")
+            standingColumn(value)
+                .fixedSize()
             if canManage && (!store.isDemo || member.userID == nil) {
                 Button { managing = member } label: {
                     Image(systemName: "ellipsis.circle")
@@ -372,13 +428,19 @@ struct InviteView: View {
         }
     }
 
-    private func placeholderRow(_ member: Person) -> some View {
+    private func placeholderRow(_ member: Person, standing value: (paid: Int64, share: Int64, net: Int64, approximate: Bool)?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            let invitable = canManage && links[member.id] == nil
             HStack(spacing: Spacing.xs) {
-                memberRow(member)
-                if canManage && links[member.id] == nil {
+                memberRow(member, standing: value)
+                if invitable && width >= 720 {
                     createButton(key: member.id, member: member, title: "Invite", onHero: false)
                 }
+            }
+            if invitable && width < 720 {
+                createButton(key: member.id, member: member, title: "Send invite link", onHero: false)
+                    .padding(.leading, 46)
+                    .padding(.top, -12)
             }
             if let link = links[member.id] {
                 HStack(spacing: 8) {
@@ -391,7 +453,7 @@ struct InviteView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 46)
-                Text("Only \(member.name) should open this link. It links their account to this seat and its history.")
+                Text("Only \(member.name) should open this link.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

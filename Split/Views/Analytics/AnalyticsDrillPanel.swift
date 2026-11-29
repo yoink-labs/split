@@ -63,7 +63,6 @@ struct AnalyticsDrillPanel: View {
         if rows.contains(where: { $0.amount != nil }) {
             text += " · " + format.money(total, estimated: rows.contains { $0.estimated }) + (member == nil ? "" : " share")
         }
-        if !filtered { text += " · Tap a bar or row to filter" }
         return text
     }
 }
@@ -189,12 +188,12 @@ struct AnalyticsEntryRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(row.home.map { format.money(entry.sign * $0.amount, estimated: foreign) } ?? Money.text(entry.signedAmount, entry.currency))
+                Text(row.home.map { format.money(entry.sign * $0.amount, estimated: foreign) } ?? Money.display(entry.signedAmount, entry.currency))
                     .font(.splitAmount(14))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 if foreign {
-                    Text(row.home == nil ? "Rate unavailable" : Money.text(entry.signedAmount, entry.currency))
+                    Text(row.home == nil ? "Rate unavailable" : Money.display(entry.signedAmount, entry.currency))
                         .font(.caption2)
                         .foregroundStyle(row.home == nil ? Palette.amber : Color.secondary)
                         .lineLimit(1)

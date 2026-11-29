@@ -188,15 +188,16 @@ struct MemberCharges: View {
             return "\(statements.count) shared groups"
         }()
         func text(_ amount: Int64) -> String {
-            missing ? "Rate unavailable" : (approximate ? "≈ " : "") + Money.text(amount, fx.home)
+            missing ? "Rate unavailable" : (approximate ? "≈ " : "") + Money.display(amount, fx.home)
         }
-        return HeroHeader(title: name, subtitle: subtitle) {
-            Avatar(name: person.name, size: 52, tint: Palette.lime)
+        return HeroHeader(title: isMe ? session.displayName : name, subtitle: subtitle) {
+            Avatar(name: person.name, size: 44, tint: Palette.lime)
         } footer: {
             HeroBalances(balances: net.keys.sorted().map { ($0, net[$0] ?? 0) },
                          positive: isMe ? "you’re owed" : "gets back",
                          negative: isMe ? "you owe" : "owes")
-            HeroStats(items: [("Paid", text(paid)), ("Share", text(share)), ("Charges", "\(count)")])
+        } side: {
+            HeroStats(items: [("Paid", text(paid)), ("Share", text(share)), ("Charges", "\(count)")], vertical: true)
         }
     }
 
@@ -286,7 +287,7 @@ struct MemberCharges: View {
             LedgerRow(title: "\(memberName(entry.paidBy, in: statement.group)) → \(to)",
                       detail: date,
                       value: fx.entryText(entry, amount: entry.amount),
-                      valueCaption: entry.currency == fx.home ? "payment" : "Sent " + Money.text(entry.amount, entry.currency)) {
+                      valueCaption: entry.currency == fx.home ? "payment" : "Sent " + Money.display(entry.amount, entry.currency)) {
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.body.weight(.semibold))
                     .frame(width: 40, height: 40)

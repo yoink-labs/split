@@ -126,16 +126,17 @@ struct SearchView: View {
 
     private var idleState: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Card {
-                EmptyPanel(
-                    title: "Search all of Split",
-                    message: "Find a group by name or member, a person you share tabs with, or an expense by title, note, category or amount.",
-                    symbol: "magnifyingglass"
-                )
-            }
-            if !suggestions.isEmpty {
+            if suggestions.isEmpty {
+                Card {
+                    EmptyPanel(
+                        title: "Search all of Split",
+                        message: "Groups, people, expenses or amounts.",
+                        symbol: "magnifyingglass"
+                    )
+                }
+            } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "Try a search", subtitle: "A group or category from your ledger")
+                    SectionHeader(title: "Try a search")
                     FlowLayout(spacing: 8) {
                         ForEach(suggestions, id: \.self) { suggestion in
                             Chip(title: suggestion, symbol: "magnifyingglass") {
@@ -152,7 +153,7 @@ struct SearchView: View {
         Card {
             EmptyPanel(
                 title: "No matches for “\(trimmedQuery)”",
-                message: "Try a shorter word, a person’s name, or an amount like 42.50.",
+                message: "Try a name, a shorter word or an amount.",
                 symbol: "questionmark.circle",
                 actionTitle: "Clear search"
             ) {
@@ -300,7 +301,7 @@ struct SearchView: View {
                 .foregroundStyle(Palette.evergreen)
         } else {
             let amount = fx.total(summary.mine, in: fx.home).amount
-            Text(fx.homeTotalText(summary.mine, magnitude: true))
+            Text(fx.homeDisplayText(summary.mine, magnitude: true))
                 .font(.splitAmount(14))
                 .foregroundStyle(amount > 0 ? Palette.positive : Palette.negative)
                 .lineLimit(1)

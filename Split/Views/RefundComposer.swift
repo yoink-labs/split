@@ -87,12 +87,12 @@ struct RefundComposer: View {
                 if let original {
                     Section {
                         LabeledContent("Original", value: original.title)
-                        LabeledContent("Expense total", value: Money.text(original.amount, original.currency))
+                        LabeledContent("Expense total", value: Money.display(original.amount, original.currency))
                         if let remaining {
-                            LabeledContent("Can still be refunded", value: Money.text(remaining, original.currency))
+                            LabeledContent("Can still be refunded", value: Money.display(remaining, original.currency))
                         }
                     } footer: {
-                        Text("A refund lowers the shares of the people it credits. It can’t be more than the original or anyone’s share.")
+                        Text("Lowers the credited shares. Can’t exceed the original.")
                     }
                 }
                 Section("Refund") {
@@ -109,7 +109,7 @@ struct RefundComposer: View {
                     }
                     if byItems {
                         LabeledContent("Amount") {
-                            Text(total.map { Money.text($0, currency) } ?? "Choose items")
+                            Text(total.map { Money.display($0, currency) } ?? "Choose items")
                                 .font(.splitAmount(20))
                                 .foregroundStyle(total == nil ? Color.secondary : Palette.ink)
                         }
@@ -123,7 +123,7 @@ struct RefundComposer: View {
                                 .accessibilityIdentifier("refund-amount")
                         }
                         if let remaining, remaining > 0 {
-                            Button("Refund everything left (\(Money.text(remaining, currency)))") {
+                            Button("Refund everything left (\(Money.display(remaining, currency)))") {
                                 amount = Money.input(remaining)
                                 selected = Set(remainingShares.map(\.memberID))
                             }
@@ -149,7 +149,7 @@ struct RefundComposer: View {
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Text(Money.text(item.gross, currency)).font(.splitAmount(15))
+                                    Text(Money.display(item.gross, currency)).font(.splitAmount(15))
                                 }
                                 .foregroundStyle(Palette.ink)
                             }
@@ -179,10 +179,10 @@ struct RefundComposer: View {
                                 TextField("0.00", text: Binding(get: { values[person.id] ?? "" }, set: { values[person.id] = $0 }))
                                     .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(maxWidth: 110)
                             } else if let credit = preview.first(where: { $0.memberID == person.id }) {
-                                Text(Money.text(credit.amount, currency)).font(.splitAmount(15)).foregroundStyle(Palette.positive)
+                                Text(Money.display(credit.amount, currency)).font(.splitAmount(15)).foregroundStyle(Palette.positive)
                             }
                             if let share = remainingShares.first(where: { $0.memberID == person.id }) {
-                                Text("of \(Money.text(share.amount, currency))").font(.caption2).foregroundStyle(.secondary)
+                                Text("of \(Money.display(share.amount, currency))").font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -190,9 +190,9 @@ struct RefundComposer: View {
                     Text("Credit to")
                 } footer: {
                     Text(original == nil
-                         ? "Each person’s balance goes up by their credit, and the person giving it owes the total."
+                         ? "Credited people go up; the giver owes the total."
                          : byItems ? (itemIDs.isEmpty ? "Choose the items that were refunded." : "Exactly what the chosen items cost each person.")
-                         : "Split in proportion to what each person paid toward the original, to the cent.")
+                         : "In proportion to what each person paid.")
                 }
                 if !resolving {
                     Section {
@@ -296,7 +296,7 @@ struct PendingSheet: View {
                         .lineLimit(2...5)
                         .accessibilityIdentifier("pending-note")
                 } footer: {
-                    Text("Pending entries still count toward balances. Everyone sees balances with and without them, and settling up warns first.")
+                    Text("Still counts toward balances until confirmed.")
                 }
                 if let error { Section { InlineError(text: error) } }
                 }
@@ -353,13 +353,13 @@ struct AdjustAmountSheet: View {
                 } header: {
                     Text("Final amount")
                 } footer: {
-                    Text("Was \(Money.text(entry.amount, entry.currency)). Everyone’s share changes in proportion, and the expense is confirmed.")
+                    Text("Was \(Money.display(entry.amount, entry.currency)). Shares change in proportion.")
                 }
                 if let preview {
                     Section("New shares") {
                         ForEach(preview.splits, id: \.memberID) { portion in
                             LabeledContent(store.group(entry.groupID)?.members.first { $0.id == portion.memberID }?.name ?? "Someone",
-                                           value: Money.text(portion.amount, entry.currency))
+                                           value: Money.display(portion.amount, entry.currency))
                         }
                     }
                 }
@@ -392,7 +392,7 @@ struct AdjustAmountSheet: View {
                 var credited: [String: Int64] = [:]
                 for refund in refunds { for credit in refund.splits { credited[credit.memberID, default: 0] += credit.amount } }
                 guard value >= refunded, credited.allSatisfy({ $0.value <= Ledger.share(next, of: $0.key) }) else {
-                    throw LedgerError.invalid("This expense has refunds. Keep each share at or above what was refunded.")
+                    throw LedgerError.invalid("Keep each share at or above its refund.")
                 }
             }
             try await store.resolve(entry, .adjust(value))

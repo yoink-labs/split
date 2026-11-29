@@ -272,14 +272,14 @@ struct AddExpenseView: View {
                     currencyMenu
                 }
                 if itemized {
-                    Text(Money.text(bill.total, currency))
+                    Text(Money.display(bill.total, currency))
                         .font(.splitAmount(38))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                         .accessibilityIdentifier("expense-amount")
-                        .accessibilityLabel("Receipt total \(Money.text(bill.total, currency))")
-                    Text(bill.items.isEmpty ? "Add line items below to set the total." : "\(bill.items.count) \(bill.items.count == 1 ? "item" : "items") from your receipt.")
+                        .accessibilityLabel("Receipt total \(Money.display(bill.total, currency))")
+                    Text(bill.items.isEmpty ? "Add items below to set the total." : "\(bill.items.count) \(bill.items.count == 1 ? "item" : "items")" + (currency != fx.home && bill.total > 0 ? " · " + fx.homeDisplay(bill.total, currency: currency) : ""))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -296,8 +296,8 @@ struct AddExpenseView: View {
                         .accessibilityIdentifier("expense-amount")
                         .accessibilityLabel("Amount in \(currency)")
                 }
-                if let total = totalAmount, total > 0, currency != fx.home, settlementCurrency != fx.home || convertedTotal == nil {
-                    Text(fx.homeText(total, currency: currency))
+                if !itemized, let total = totalAmount, total > 0, currency != fx.home, settlementCurrency != fx.home || convertedTotal == nil {
+                    Text(fx.homeDisplay(total, currency: currency))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -306,7 +306,7 @@ struct AddExpenseView: View {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Palette.evergreen)
-                        Text("Settles in \(settlementCurrency) at \(Money.text(converted, settlementCurrency))")
+                        Text("Settles in \(settlementCurrency) at \(Money.display(converted, settlementCurrency))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -365,7 +365,7 @@ struct AddExpenseView: View {
     private var detailsCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeader(title: "Details", subtitle: "What was this for?")
+                SectionHeader(title: "Details")
                 if original != nil && !resolvingDispute {
                     TextField("Reason for change (optional)", text: $reason)
                         .textFieldStyle(.roundedBorder)
@@ -423,7 +423,7 @@ struct AddExpenseView: View {
                 Toggle(isOn: $handled.animation(.snappy)) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Already handled").font(.subheadline.weight(.semibold))
-                        Text("Keep it in spending history without changing anyone’s balance.")
+                        Text("Counts as spending, not toward balances.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -435,7 +435,7 @@ struct AddExpenseView: View {
                 Toggle(isOn: $pending.animation(.snappy)) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Pending").font(.subheadline.weight(.semibold))
-                        Text("The cost may still change, like a ticket you’re trying to get refunded. It still counts toward balances.")
+                        Text("The amount may still change.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -465,7 +465,7 @@ struct AddExpenseView: View {
                 HStack(alignment: .firstTextBaseline) {
                     SectionHeader(
                         title: "Converted to \(settlementCurrency)",
-                        subtitle: "Free. The \(currency) amount and this rate are saved with the expense."
+                        subtitle: "Saved with the expense."
                     )
                     Button { showConverter = true } label: {
                         Image(systemName: "dollarsign.arrow.circlepath")
@@ -481,13 +481,13 @@ struct AddExpenseView: View {
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Actually charged in \(settlementCurrency)")
                         .accessibilityIdentifier("composer-charged-amount")
-                    Text("The posted card total overrides the rate. Clear it to use the exchange rate.")
+                    Text("Overrides the exchange rate.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let exchange = liveExchange {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text((exchange.statementAmount == nil ? "≈ " : "") + (convertedTotal.map { Money.text($0, settlementCurrency) } ?? "\(settlementCurrency) —"))
+                        Text((exchange.statementAmount == nil ? "≈ " : "") + (convertedTotal.map { Money.display($0, settlementCurrency) } ?? "\(settlementCurrency) —"))
                             .font(.splitAmount(24, weight: .bold))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
@@ -638,7 +638,7 @@ struct AddExpenseView: View {
                         .buttonStyle(GhostButton())
                         .disabled(payers.count == availableMembers.count)
                     HStack(spacing: 8) {
-                        Text("Paid \(payerSum.map { Money.text($0, currency) } ?? "—") of \(totalAmount.map { Money.text($0, currency) } ?? "—")")
+                        Text("Paid \(payerSum.map { Money.display($0, currency) } ?? "—") of \(totalAmount.map { Money.display($0, currency) } ?? "—")")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(totalAmount != nil && payerSum == totalAmount ? Palette.positive : Palette.negative)
                         Spacer(minLength: 0)
@@ -690,7 +690,7 @@ struct AddExpenseView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else if let total = totalAmount {
-                    Text("Paid the full \(Money.text(total, currency))")
+                    Text("Paid the full \(Money.display(total, currency))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -831,7 +831,7 @@ struct AddExpenseView: View {
                 .accessibilityIdentifier("expense-add-member")
                 if mode == .adjustment {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Start from an equal split, then add + or − for each person. Adjustments must add up to zero.")
+                        Text("Equal split, then + or − per person. Must total zero.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Button("Start from equal") {
@@ -925,7 +925,7 @@ struct AddExpenseView: View {
                 }
             }
             if included, mode != .equal, let share {
-                Text("Share \(Money.text(share, currency))")
+                Text("Share \(Money.display(share, currency))")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 57)
@@ -948,7 +948,7 @@ struct AddExpenseView: View {
                     .foregroundStyle(portions == nil ? Palette.amber : Palette.positive)
                 Text(portions == nil
                      ? "Check the split before saving."
-                     : "\(Money.text(total, currency)) allocated across \(people.count) \(people.count == 1 ? "person" : "people").")
+                     : "\(Money.display(total, currency)) allocated across \(people.count) \(people.count == 1 ? "person" : "people").")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -965,7 +965,7 @@ struct AddExpenseView: View {
     private var receiptSplitCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Split", subtitle: "Shares come from the receipt line items.")
+                SectionHeader(title: "Split")
                 if receiptPortions.isEmpty {
                     Text("Add at least one line item to preview each person’s share.")
                         .font(.subheadline)
@@ -984,7 +984,7 @@ struct AddExpenseView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                Text("People can claim purchases after you save. Unclaimed items stay with \(personName(previewPayerID)).")
+                Text("Unclaimed items stay with \(personName(previewPayerID)).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1053,7 +1053,7 @@ struct AddExpenseView: View {
     private var notesCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Notes", subtitle: "Optional context for your group.")
+                SectionHeader(title: "Notes")
                 TextField("Add a note for everyone in \(group.name)…", text: $notes, axis: .vertical)
                     .lineLimit(3...8)
                     .font(.body)
@@ -1106,7 +1106,7 @@ struct AddExpenseView: View {
     private var repeatCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Repeat", subtitle: "Add this expense again on a schedule.")
+                SectionHeader(title: "Repeat")
                 if repeatWorking {
                     ProgressView().frame(minHeight: 44, alignment: .leading)
                 }
@@ -1139,7 +1139,7 @@ struct AddExpenseView: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Repeat schedule, \(recurrence == "off" ? "off" : recurrence)")
-                Text("Changing the schedule updates this expense now. It does not change the amount or split.")
+                Text("Doesn’t change the amount or split.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1189,7 +1189,7 @@ struct AddExpenseView: View {
                         if saving { ProgressView().tint(Palette.hero) }
                         Text(saving ? "Saving…" : "Save expense")
                         if !saving, let total = totalAmount {
-                            Text(Money.text(total, currency))
+                            Text(Money.display(total, currency))
                                 .font(.splitAmount(14, weight: .semibold))
                                 .opacity(0.75)
                                 .lineLimit(1)
@@ -1365,7 +1365,7 @@ struct AddExpenseView: View {
             result.append(Payer(memberID: payer.memberID, amount: value))
         }
         guard result.reduce(0, { $0 + $1.amount }) == total else {
-            throw LedgerError.invalid("What each payer paid must add up to \(Money.text(total, currency)).")
+            throw LedgerError.invalid("What each payer paid must add up to \(Money.display(total, currency)).")
         }
         return result
     }
@@ -1395,7 +1395,7 @@ struct AddExpenseView: View {
         if let charged, let total = totalAmount, let rate = Exchange.impliedRate(original: total, charged: charged) {
             return Exchange(target: settlementCurrency, rateE8: rate, date: quoteDate, source: "Statement", statementAmount: charged)
         }
-        throw LedgerError.invalid("Wait for the published rate, or enter a custom rate or the amount actually charged.")
+        throw LedgerError.invalid("Enter a rate or the amount charged.")
     }
 
     // MARK: - Initialization
@@ -1413,7 +1413,7 @@ struct AddExpenseView: View {
         guard !Task.isCancelled else { return }
         if bill.items.isEmpty { bill = suggestion }
         draftScanNote = suggestion.items.isEmpty
-            ? "No prices were recognized. Add the line items and choose who shared them."
+            ? "No prices found. Add items and who had them."
             : "Review the suggested line items and choose who shared each one."
     }
 

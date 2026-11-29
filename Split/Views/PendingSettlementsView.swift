@@ -21,7 +21,7 @@ struct PendingSettlementsView: View {
         if !payments.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Payments awaiting receipt confirmation", subtitle: "These payments already count toward balances. A denial reverses the payment.")
+                    SectionHeader(title: "Awaiting receipt confirmation", subtitle: "Already counted. Denying reverses it.")
                     ForEach(payments) { payment in
                         if let group = store.group(payment.groupID) {
                             paymentRow(payment, group: group)
@@ -42,7 +42,7 @@ struct PendingSettlementsView: View {
         if !unsentPayments.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionHeader(title: "Unsent older payments", subtitle: "Report these payments to add them to group balances.")
+                    SectionHeader(title: "Unsent older payments", subtitle: "Report them to count toward balances.")
                     ForEach(unsentPayments) { payment in
                         let group = store.group(payment.groupID)
                         let payer = group?.members.first { $0.id == payment.paidBy }?.name ?? "Payer"
@@ -65,7 +65,7 @@ struct PendingSettlementsView: View {
             Text(fx.entryText(payment))
                 .font(.title3.weight(.semibold).monospacedDigit())
             if payment.currency != fx.home {
-                Text("Payment sent as \(Money.text(payment.amount, payment.currency))")
+                Text("Payment sent as \(Money.display(payment.amount, payment.currency))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             let reporter = group.members.first { $0.id == payment.reporterMemberID }

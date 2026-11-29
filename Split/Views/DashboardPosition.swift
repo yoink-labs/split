@@ -16,7 +16,9 @@ struct DashboardPosition: View {
                 .foregroundStyle(Palette.onHero)
                 .accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
-                balanceGrid
+                // Spread across a wide card so it has no empty half.
+                balanceGrid(spread: true).frame(minWidth: 520)
+                balanceGrid(spread: false)
                 stackedBalances
             }
         }
@@ -25,13 +27,13 @@ struct DashboardPosition: View {
         .background(Palette.hero, in: RoundedRectangle(cornerRadius: Radius.header))
     }
 
-    private var balanceGrid: some View {
+    private func balanceGrid(spread: Bool) -> some View {
         Grid(alignment: .leading, horizontalSpacing: Spacing.s, verticalSpacing: Spacing.s) {
             GridRow {
                 Color.clear.frame(width: 0, height: 0)
-                heading("Net balance")
-                heading("You owe")
-                heading("You’re owed")
+                heading("Net balance").frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
+                heading("You owe").frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
+                heading("You’re owed").frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
             }
             .accessibilityHidden(true)
             ForEach(currencies, id: \.self) { currency in
@@ -43,9 +45,9 @@ struct DashboardPosition: View {
                 let owe = model.owe[currency, default: 0]
                 GridRow {
                     heading(currency).accessibilityHidden(true)
-                    amount("Net balance", owed - owe, currency: currency, net: true)
-                    amount("You owe", owe, currency: currency)
-                    amount("You’re owed", owed, currency: currency)
+                    amount("Net balance", owed - owe, currency: currency, net: true).frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
+                    amount("You owe", owe, currency: currency).frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
+                    amount("You’re owed", owed, currency: currency).frame(maxWidth: spread ? .infinity : nil, alignment: spread ? .trailing : .leading)
                 }
             }
         }

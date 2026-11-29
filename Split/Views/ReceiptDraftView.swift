@@ -18,9 +18,10 @@ struct ReceiptDraftView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    Card { ReceiptPhotoPicker(photos: $draft.photos, processing: $processing) }
                     Card {
                         VStack(alignment: .leading, spacing: 10) {
-                            SectionHeader(title: "Receipt name", subtitle: group.name)
+                            SectionHeader(title: "Name")
                             TextField("e.g. Dinner at Don Julio", text: $draft.title)
                                 .padding(12)
                                 .background(Palette.raised, in: RoundedRectangle(cornerRadius: 10))
@@ -30,14 +31,14 @@ struct ReceiptDraftView: View {
                                 }
                         }
                     }
-                    Card { ReceiptPhotoPicker(photos: $draft.photos, processing: $processing) }
-                    Text("Drafts are saved on this device. Turn a draft into an expense to share its photos with this group.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                     if let error { InlineError(text: error) }
                     Button("Continue to expense", systemImage: "arrow.right") { save(continueToExpense: true) }
-                        .buttonStyle(GhostButton())
+                        .buttonStyle(SolidButton())
                         .disabled(!canSave)
+                    Text("Drafts stay on this device until you make an expense.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
                     if store.receiptDrafts(in: group.id).contains(where: { $0.id == draft.id }) {
                         Button("Delete draft", role: .destructive) { deleting = true }
                             .disabled(processing)

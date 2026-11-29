@@ -150,7 +150,7 @@ struct GroupsView: View {
                     ProgressView()
                 } else if query.isEmpty {
                     VStack(spacing: Spacing.s) {
-                        EmptyStateView(title: "No groups yet", message: "Start a trip or a home, join with an invite code, or bring your groups from Splitwise.", symbol: "person.3", actionTitle: "New group") { showCreate = true }
+                        EmptyStateView(title: "No groups yet", message: "Start a trip or home, or join with a code.", symbol: "person.3", actionTitle: "New group") { showCreate = true }
                         Button { importing = true } label: { Label("Import from Splitwise", systemImage: "arrow.down.doc") }
                             .buttonStyle(.splitSecondary)
                             .fixedSize()
@@ -178,7 +178,7 @@ struct GroupsView: View {
 
     private func accessibility(_ summary: GroupSummary) -> String {
         if summary.isSettled { return "\(summary.group.name), settled up" }
-        return "\(summary.group.name), net balance \(fx.homeTotalText(summary.mine, signed: true))"
+        return "\(summary.group.name), net balance \(fx.homeDisplayText(summary.mine, signed: true))"
     }
 }
 

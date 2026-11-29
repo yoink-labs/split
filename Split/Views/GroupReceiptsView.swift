@@ -39,7 +39,7 @@ struct GroupReceiptsView: View {
             if receipts.isEmpty && drafts.isEmpty {
                 if inboxCount == 0 {
                     Card {
-                        EmptyPanel(title: "No receipts yet", message: "Upload a photo to the group inbox to pair with an expense later, or add a receipt to an expense.", symbol: "receipt")
+                        EmptyPanel(title: "No receipts yet", message: "Save a photo now, attach it later.", symbol: "receipt")
                     }
                 }
             } else {
@@ -59,7 +59,7 @@ struct GroupReceiptsView: View {
                 let matchingDrafts = drafts.filter { matches($0.title) }
                 let matchingReceipts = receipts.filter { matches($0.title) }
                 if !matchingDrafts.isEmpty {
-                    SectionHeader(title: "Drafts", subtitle: "Saved on this device")
+                    SectionHeader(title: "Drafts")
                     Card(padding: 0) {
                         ForEach(matchingDrafts) { draft in
                             Button { editingDraft = draft } label: {

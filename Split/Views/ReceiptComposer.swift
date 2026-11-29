@@ -69,7 +69,7 @@ struct ReceiptComposer: View {
                     }
                 }
                 if !chipsEditable {
-                    Text("Claims have already been made. Adjust who had an item from the saved expense.")
+                    Text("Items are already claimed. Edit claims from the expense.")
                         .font(.caption)
                         .foregroundStyle(Palette.amber)
                         .fixedSize(horizontal: false, vertical: true)
@@ -91,7 +91,7 @@ struct ReceiptComposer: View {
                     extraField("Tax", cents: $bill.tax)
                     extraField("Tip", cents: $bill.tip)
                 }
-                Text("Tax and tip follow each item’s price. Tap people to mark who shared an item. Unassigned items stay with \(payerLabel). People can still claim items after you save.")
+                Text("Tap people to mark who had each item. Tax and tip follow the price.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -158,13 +158,26 @@ struct ReceiptComposer: View {
                 .accessibilityLabel("Remove " + (value.title.isEmpty ? "line item" : value.title))
             }
             if !members.isEmpty {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(members) { person in
+                // Selected people first with names; everyone else as initials.
+                let chosen = members.filter { value.memberIDs.contains($0.id) }
+                let others = members.filter { !value.memberIDs.contains($0.id) }
+                FlowLayout(spacing: 6, lineSpacing: 2) {
+                    ForEach(chosen) { person in
                         PersonChip(
                             name: person.name,
                             label: label(person),
-                            selected: value.memberIDs.contains(person.id),
+                            selected: true,
                             compact: true,
+                            action: chipsEditable ? { toggle(person.id, in: item) } : nil
+                        )
+                    }
+                    ForEach(others) { person in
+                        PersonChip(
+                            name: person.name,
+                            label: label(person),
+                            selected: false,
+                            compact: true,
+                            initialsOnly: members.count > 4,
                             action: chipsEditable ? { toggle(person.id, in: item) } : nil
                         )
                     }
@@ -211,6 +224,6 @@ struct ReceiptComposer: View {
         bill.items.append(contentsOf: suggestion.items.prefix(50 - bill.items.count))
         bill.tax += suggestion.tax
         bill.tip += suggestion.tip
-        message = suggestion.items.isEmpty ? "No prices recognized. Turn on line-item splitting to enter items by hand." : "Review the suggested items and prices."
+        message = suggestion.items.isEmpty ? "No prices found. Turn on items to add them by hand." : "Review the suggested items and prices."
     }
 }

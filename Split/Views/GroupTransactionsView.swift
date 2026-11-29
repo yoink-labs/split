@@ -139,7 +139,7 @@ struct GroupTransactionsView: View {
     }
 
     private func amount(_ entry: LedgerEntry) -> some View {
-        Text(Money.text(entry.signedAmount, entry.currency))
+        Text(Money.display(entry.signedAmount, entry.currency))
             .font(.splitAmount(15))
             .foregroundStyle(entry.isRefund ? Palette.positive : Palette.ink)
             .lineLimit(1)
@@ -163,7 +163,8 @@ struct GroupTransactionsView: View {
             HStack(spacing: Spacing.s) {
                 EntryBadge(title: entry.title, category: entry.isSettlement ? "Payment" : entry.category, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(entry.isSettlement ? "Paid \(entry.splits.first.flatMap { names[$0.memberID] } ?? "someone")" : entry.title)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(category(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     phaseLabel(entry)
                 }
@@ -183,8 +184,9 @@ struct GroupTransactionsView: View {
         HStack(spacing: Spacing.s) {
             EntryBadge(title: entry.title, category: entry.isSettlement ? "Payment" : entry.category, size: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text("\(LedgerDate.short(entry.createdAt)) · " + (entry.isRefund ? "Refund to \(payer(entry, names: names))" : "\(payer(entry, names: names)) paid"))
+                Text(entry.isSettlement ? "\(payer(entry, names: names)) → \(entry.splits.first.flatMap { names[$0.memberID] } ?? "someone")" : entry.title)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text("\(LedgerDate.short(entry.createdAt)) · " + (entry.isSettlement ? "Payment" : entry.isRefund ? "Refund to \(payer(entry, names: names))" : "\(payer(entry, names: names)) paid"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

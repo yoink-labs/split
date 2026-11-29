@@ -127,7 +127,7 @@ struct FriendsView: View {
 
     private func accessibility(_ person: PersonBalance) -> String {
         guard person.hasBalance else { return "\(person.name), settled up" }
-        return "\(person.name), net balance \(fx.homeTotalText(person.amounts, signed: true))"
+        return "\(person.name), net balance \(fx.homeDisplayText(person.amounts, signed: true))"
     }
 }
 
@@ -208,6 +208,8 @@ struct FriendDetail: View {
     var balance: PersonBalance
     var friend: SplitUser? = nil
     @EnvironmentObject private var store: ExpenseStore
+    @EnvironmentObject private var fx: FXStore
+    @Environment(\.horizontalSizeClass) private var size
     @EnvironmentObject private var session: SessionStore
     @State private var newExpenseGroup: ExpenseGroup?
     @State private var settlingGroup: ExpenseGroup?
@@ -279,49 +281,80 @@ struct FriendDetail: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 14) {
-                    Avatar(name: person.name, size: 52, tint: Palette.lime, avatarURL: friend?.avatarURL)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(person.name)
-                            .font(.splitDisplay(24))
-                            .foregroundStyle(Palette.onHero)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("\(person.groupIDs.count) shared \(person.groupIDs.count == 1 ? "group" : "groups")\(history.isEmpty ? "" : " · \(history.count) \(history.count == 1 ? "entry" : "entries")")")
-                            .font(.caption).foregroundStyle(Palette.lime.opacity(0.62))
-                    }
-                    Spacer(minLength: 0)
-                }
+        let net = fx.total(person.amounts, in: fx.home)
+        let approximate = person.amounts.contains { $0.key != fx.home && $0.value != 0 }
+        let settled = !person.hasBalance
+        let identity = HStack(spacing: 12) {
+            Avatar(name: person.name, size: 44, tint: Palette.lime, avatarURL: friend?.avatarURL)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.name)
+                    .font(.splitDisplay(22))
+                    .foregroundStyle(Palette.onHero)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(person.groupIDs.count) shared \(person.groupIDs.count == 1 ? "group" : "groups")")
+                    .font(.caption).foregroundStyle(Palette.onHero.opacity(0.6))
+            }
+        }
+        let figure = VStack(alignment: .leading, spacing: 2) {
+            Text(settled ? "All square" : !net.missing.isEmpty ? "Balance" : net.amount > 0 ? "Owes you" : "You owe")
+                .font(.headline)
+                .foregroundStyle(Palette.onHero.opacity(0.85))
+            if settled {
+                Label("Settled up", systemImage: "checkmark.circle.fill")
+                    .font(.splitDisplay(28)).foregroundStyle(Palette.lime)
+            } else if net.missing.isEmpty {
+                MoneyText(minor: abs(net.amount), currency: fx.home, size: 42, approximate: approximate)
+                    .foregroundStyle(net.amount < 0 ? Palette.heroNegative : Palette.lime)
+            } else {
                 HeroBalances(balances: person.currencies.map { ($0, person.amount($0)) }, positive: "owes you", negative: "you owe")
             }
-            .padding(18)
-            .background(
-                LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.94)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: Radius.header)
-            )
-            .overlay(RoundedRectangle(cornerRadius: Radius.header).stroke(Palette.lime.opacity(0.16), lineWidth: 1))
-            ActionBar {
-                SplitActionButton(title: "Add expense", symbol: "plus", prominent: true) { addExpense() }
-                if let group = friendGroup ?? (sharedGroups.count == 1 ? sharedGroups.first : nil) {
-                    SplitActionButton(title: "Settle up", symbol: "arrow.left.arrow.right") { settlingGroup = group }
-                } else if !sharedGroups.isEmpty {
-                    Menu("Settle up", systemImage: "arrow.left.arrow.right") {
-                        ForEach(sharedGroups) { group in
-                            Button(group.name, systemImage: group.symbol) { settlingGroup = group }
-                        }
+        }
+        let add = SplitActionButton(title: "Add expense", symbol: "plus", prominent: true) { addExpense() }
+        let settle = Group {
+            if let group = friendGroup ?? (sharedGroups.count == 1 ? sharedGroups.first : nil) {
+                SplitActionButton(title: "Settle up", symbol: "arrow.left.arrow.right") { settlingGroup = group }
+            } else if !sharedGroups.isEmpty {
+                Menu {
+                    ForEach(sharedGroups) { group in
+                        Button(group.name, systemImage: group.symbol) { settlingGroup = group }
                     }
-                    .frame(minHeight: HitTarget.minimum)
+                } label: {
+                    Label("Settle up", systemImage: "arrow.left.arrow.right")
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.minimum)
+                }
+                .buttonStyle(GhostButton())
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        return Group {
+            if size == .regular {
+                HStack(alignment: .center, spacing: Spacing.xl) {
+                    VStack(alignment: .leading, spacing: 16) { identity; figure }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: Spacing.xs) { add; settle }.frame(width: 220)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    identity
+                    figure
+                    ActionBar { add; settle }
                 }
             }
         }
+        .padding(size == .regular ? 24 : 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [Palette.hero, Palette.hero.opacity(0.92)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous)
+        )
+        .overlay(RoundedRectangle(cornerRadius: Radius.header + 4, style: .continuous).strokeBorder(Palette.lime.opacity(0.14)))
     }
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "History", subtitle: history.isEmpty ? "No shared expenses yet" : "\(history.count) \(history.count == 1 ? "entry" : "entries") with \(person.name)")
+            SectionHeader(title: "History", subtitle: history.isEmpty ? "No shared expenses yet" : "\(history.count) \(history.count == 1 ? "entry" : "entries")")
             if history.isEmpty {
                 Card {
                     EmptyPanel(title: "Start a tab", message: "Add an expense with \(person.name) and it will show up here.", symbol: "receipt", actionTitle: "Add expense") { addExpense() }
@@ -354,7 +387,7 @@ struct FriendDetail: View {
 
     private var sharedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Shared groups", subtitle: "Balances combine here")
+            SectionHeader(title: "Shared groups")
             if sharedGroups.isEmpty {
                 Card {
                     HStack(spacing: 12) {
@@ -389,7 +422,7 @@ struct FriendDetail: View {
                 }
             }
             if friendGroup == nil {
-                Text("No one-to-one tab yet. Split will make one the first time you add an expense here.")
+                Text("Add an expense to start a tab.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

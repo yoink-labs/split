@@ -41,7 +41,7 @@ struct PaymentSettings: View {
                 Section {
                     Toggle("Share with accepted friends", isOn: $shareWithFriends)
                 } footer: {
-                    Text("Active group members can see the methods you share in their group.")
+                    Text("Group members see the methods you share.")
                 }
             }
             if !inherit {
@@ -113,7 +113,7 @@ struct PaymentSettings: View {
         if !inherit && methods.contains(where: {
             $0.platform.isEmpty || $0.platform.utf16.count > 60 || $0.handle.isEmpty || $0.handle.utf16.count > 500
         }) {
-            error = "Enter a platform up to 60 characters and a handle up to 500 characters."
+            error = "Platform up to 60 characters, handle up to 500."
             return
         }
         busy = true

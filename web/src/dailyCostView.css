@@ -17,10 +17,10 @@
 .daily-summary strong { font-size: clamp(27px, 3.4vw, 43px); line-height: 1.15; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .daily-plot { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 9px; padding-bottom: 23px; }
 .daily-axis, .daily-columns { height: clamp(135px, 18vw, 195px); position: relative; }
-.daily-axis { width: max-content; min-width: 4.8em; font: 11px var(--font-sans); color: var(--muted); }
+.daily-axis { width: max-content; min-width: 4.8em; font: 11px var(--font-sans); color: var(--chart-axis); }
 .daily-axis i { display: block; visibility: hidden; font-style: normal; }
 .daily-axis span { position: absolute; right: 0; white-space: nowrap; }
-.daily-columns { display: flex; align-items: stretch; background: repeating-linear-gradient(to top, var(--border) 0 1px, transparent 1px 25%); border-top: 1px solid var(--border); }
+.daily-columns { display: flex; align-items: stretch; background: repeating-linear-gradient(to top, var(--chart-grid) 0 1px, transparent 1px 25%); border-top: 1px solid var(--border); }
 .daily-zero { position: absolute; inset-inline: 0; border-bottom: 1px solid var(--ink-2); opacity: .5; }
 .daily-column { position: relative; flex: 1 1 0; min-width: 0; padding: 0; background: transparent; border: 0; cursor: pointer; }
 .daily-column:hover, .daily-column:focus-visible, .daily-column[data-active], .daily-column[aria-pressed="true"] { background: var(--primary-soft); }
@@ -28,7 +28,8 @@
 
 .daily-tick { position: absolute; bottom: -19px; left: 50%; transform: translateX(-50%); color: var(--muted); font: 11px var(--font-sans); }
 .daily-tooltip { position: absolute; top: 4px; z-index: 2; display: grid; gap: 4px; width: max-content; max-width: min(340px, 85%); padding: 10px 12px; background: var(--surface); color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow-md); font-size: 12px; pointer-events: none; }
-.daily-tooltip strong, .daily-tooltip span { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
+.daily-tooltip strong, .daily-tooltip > span { display: flex; align-items: baseline; gap: 6px; overflow-wrap: anywhere; }
+.daily-tooltip b { margin-inline-start: auto; }
 .daily-tooltip b { flex: none; }
 .daily-detail-head, .daily-hint { margin-top: 14px; }
 .daily-detail-head { padding: 12px 0 6px; border-top: 1px solid var(--border); }
@@ -43,7 +44,8 @@
   .daily-controls { gap: 10px; }
   .daily-money-controls { flex-wrap: wrap; }
   .daily-card { padding: 16px; }
-  .daily-month button { width: 40px; height: 40px; }
+  .daily-month button { width: 44px; height: 44px; }
+  .daily-month input { font-size: 16px; }
   .daily-axis { font-size: 10px; }
 }
 .daily-period { width: 110px; }

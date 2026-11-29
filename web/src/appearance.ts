@@ -19,7 +19,7 @@ export const PALETTES: Palette[] = [
     light: { bg: "#f5f9fa", surface: "#ffffff", primary: "#0e7490", ink: "#0b1f26" },
     dark: { bg: "#071216", surface: "#0e1b21", primary: "#22d3ee", ink: "#e8f4f6" } },
   { id: "cobalt", label: "Cobalt", note: "Crisp financial blue",
-    light: { bg: "#f8f9fb", surface: "#ffffff", primary: "#2563eb", ink: "#0f172a" },
+    light: { bg: "#ffffff", surface: "#fcfcfc", primary: "#2563eb", ink: "#333333" },
     dark: { bg: "#0b0e14", surface: "#131822", primary: "#3b82f6", ink: "#f1f5f9" } },
   { id: "plum", label: "Plum", note: "Friendly violet",
     light: { bg: "#f8f7fc", surface: "#ffffff", primary: "#6d28d9", ink: "#1a1530" },
@@ -28,7 +28,7 @@ export const PALETTES: Palette[] = [
     light: { bg: "#faf7f2", surface: "#fffdfa", primary: "#c2410c", ink: "#1c1917" },
     dark: { bg: "#12100e", surface: "#1b1815", primary: "#fb923c", ink: "#f6f1eb" } },
 ];
-export const DEFAULT_PALETTE = "evergreen";
+export const DEFAULT_PALETTE = "cobalt";
 export interface Appearance { mode: Mode; light: string; dark: string }
 
 const known = (id: string | null) => (id && PALETTES.some((p) => p.id === id) ? id : null);

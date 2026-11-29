@@ -48,6 +48,19 @@ node scripts/check-migrations.mjs --all
 The last command is the database guard. It fails on destructive SQL in
 `worker/migrations` (see the README's deployment section).
 
+To exercise the web Group **View as** picker in headless WebKit and Google
+Chrome, install Google Chrome and run:
+
+```bash
+npm ci --prefix web
+node web/node_modules/playwright-core/cli.js install webkit
+npm run test:group-perspective --prefix web
+```
+
+The test starts its own local Vite server and isolated browser profiles. It
+uses the public sample and a ten-member fictional roster, with no sign-in.
+The `install webkit` command prints any system dependencies required by your OS.
+
 App changes: build and test the `Split` scheme in Xcode, or
 
 ```bash

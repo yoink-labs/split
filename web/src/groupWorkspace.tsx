@@ -740,7 +740,9 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
             onKeyDown={e => { if (e.key === "Escape") { e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary className="btn btn-sm">Group actions</summary>
-            <div onClick={() => { if (groupActions.current) groupActions.current.open = false; }}>
+            {/* Safari moves focus outside the menu before clicking links or buttons. Keep
+                focus on the trigger during pointer activation so blur cannot close it early. */}
+            <div onMouseDown={e => e.preventDefault()} onClick={() => { if (groupActions.current) groupActions.current.open = false; }}>
               <button type="button" onClick={() => setCrediting(true)}>Add credit</button>
               <button type="button" onClick={() => setTab("settle")}>Settle up</button>
               <button type="button" onClick={exportCSV}>Export CSV</button>

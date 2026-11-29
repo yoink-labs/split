@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Finance expense rows include group member IDs and display names for payer and split attribution in Ledgerly.
+
 - Fix Safari closing the group actions menu before Export PDF opens the report.
 
 - Active group members can mark another member’s expense as handled outside Split or reopen it for settlement.

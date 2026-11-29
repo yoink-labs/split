@@ -1,11 +1,11 @@
 {
-  "exportedAt": "2026-11-29T16:41:30.449Z",
+  "exportedAt": "2026-11-29T18:50:48.831Z",
   "group": {
     "id": "lisbon-weekend",
     "name": "Lisbon Weekend",
     "kind": "trip",
     "currency": "USD",
-    "createdAt": "2026-11-29T16:41:30.306Z",
+    "createdAt": "2026-11-29T18:50:48.651Z",
     "canDelete": true,
     "simplify": true,
     "archived": false,
@@ -574,7 +574,7 @@
       "likeCount": 0,
       "likedByMe": false,
       "paymentStatus": "pending",
-      "reportedAt": "2026-11-29T16:41:30.327Z",
+      "reportedAt": "2026-11-29T18:50:48.687Z",
       "reporterMemberID": "seat-alex-lisbon",
       "items": [
         {
@@ -611,7 +611,7 @@
       "exchange": null,
       "conversion": null,
       "status": "pending",
-      "reportedAt": "2026-11-29T16:41:30.327Z",
+      "reportedAt": "2026-11-29T18:50:48.687Z",
       "reporterMemberID": "seat-alex-lisbon",
       "effective": true,
       "allocationType": "group_balance",

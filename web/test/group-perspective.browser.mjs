@@ -31,6 +31,16 @@ before(async () => {
               const group = state.snapshot.groups.find(group => group.id === "grp-ba-trip");
               group.members.push(...${JSON.stringify(extraMembers)});
             }
+            if (new URLSearchParams(location.search).has("qaAmounts")) {
+              const entry = { groupID: "grp-ba-trip", kind: "expense", paidBy: "m-alex",
+                splitMode: "exact", createdAt: "2026-11-25T12:00:00Z" };
+              state.snapshot.entries.push(
+                { ...entry, id: "qa-no-rate", title: "Native-only expense", currency: "CAD", amount: 1001,
+                  category: "Native-only", splits: [{ memberID: "m-alex", amount: 501 }, { memberID: "m-harris", amount: 500 }] },
+                { ...entry, id: "qa-zero-share", title: "Paid without a share", currency: "USD", amount: 501,
+                  category: "Zero share", splits: [{ memberID: "m-harris", amount: 501 }] },
+              );
+            }
             return state;
           }
         `;
@@ -45,7 +55,7 @@ before(async () => {
 
 after(async () => server?.close());
 
-async function groupPage(browser, touch, large = false, tab = "overview") {
+async function groupPage(browser, touch, large = false, tab = "overview", qaAmounts = false) {
   const context = await browser.newContext({
     locale: "en-US",
     viewport: touch ? { width: 393, height: 852 } : { width: 1280, height: 900 },
@@ -56,7 +66,7 @@ async function groupPage(browser, touch, large = false, tab = "overview") {
   await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(7_000);
-  await page.goto(`${origin}${groupPath}?demo=1&tab=${tab}${large ? "&qaRoster=large" : ""}`);
+  await page.goto(`${origin}${groupPath}?demo=1&tab=${tab}${large ? "&qaRoster=large" : ""}${qaAmounts ? "&qaAmounts=1" : ""}`);
   return page;
 }
 
@@ -71,6 +81,7 @@ async function checkPerspective(page, name, id, lodging) {
   assert.equal(await viewOptions(page).count(), 0);
   if (lodging) {
     assert.equal(await page.locator('.overview-ledger tr[data-entry-id="e-ba-airbnb"] .ledger-value').innerText(), lodging);
+    assert.equal(await page.locator('[aria-labelledby="overview-spending-title"] [data-entry-id="e-ba-airbnb"] .personal-spend-line .num').innerText(), lodging);
   }
 }
 
@@ -188,6 +199,58 @@ for (const [name, launch] of [
           assert.ok(await focused(option(panel, "Maya Lin")));
           await page.keyboard.press("Enter");
           await checkPerspective(page, "Maya Lin", "m-maya");
+        } finally {
+          await page.context().close();
+        }
+      });
+
+      await suite.test("Overview shares, unpriced currency and payment routes on touch", async () => {
+        const page = await groupPage(browser, true, false, "overview", true);
+        const spending = page.getByRole("region", { name: "All spending", exact: true });
+        const chartTotal = page.locator(".overview-stack .personal-spend-center strong");
+        try {
+          await viewAs(page).tap();
+          await option(viewOptions(page), "Alex Rivera").tap();
+          await checkPerspective(page, "Alex Rivera", "m-alex", "$252.60");
+          const total = page.locator(".personal-spend-list-total strong");
+          assert.equal(await total.innerText(), await chartTotal.innerText());
+          assert.match(await spending.innerText(), /1 without a rate/);
+          assert.match(await spending.locator('[data-entry-id="qa-no-rate"]').innerText(), /CAD 5\.01[\s\S]*Rate unavailable/);
+          assert.match(await spending.locator('[data-entry-id="qa-zero-share"]').innerText(), /\$0\.00/);
+          assert.equal(await spending.getByText("Payment to Harris").count(), 0);
+
+          await page.getByRole("button", { name: "Native-only Rate unavailable", exact: true }).tap();
+          await page.getByRole("heading", { name: "Native-only", exact: true }).waitFor();
+          assert.equal(await total.innerText(), "Rate unavailable");
+          assert.equal(await chartTotal.innerText(), "Rate unavailable");
+          const ledger = page.getByRole("region", { name: "Group transactions", exact: true }).first();
+          const payment = ledger.locator('tr[data-entry-id="e-ba-settle-1"]');
+          assert.equal(await payment.locator(".ledger-value").innerText(), "$100.00");
+
+          await page.getByRole("link", { name: "View full transactions" }).tap();
+          await page.waitForURL(url => url.searchParams.get("tab") === "transactions");
+          assert.equal(new URL(page.url()).searchParams.get("viewAs"), "m-alex");
+          assert.equal(new URL(page.url()).searchParams.get("cat"), null);
+          await page.getByRole("button", { name: "Payment to Harris" }).tap();
+          assert.match(await page.getByRole("dialog").innerText(), /100\.00/);
+          await page.getByRole("button", { name: "Close", exact: true }).tap();
+
+          const section = page.getByRole("button", { name: /^Group section:/ });
+          await section.tap();
+          await page.getByRole("group", { name: "Group section", exact: true }).getByRole("button", { name: "Overview" }).tap();
+          assert.equal(new URL(page.url()).searchParams.get("viewAs"), "m-alex");
+          await page.getByRole("link", { name: "Analytics ›" }).tap();
+          await page.waitForURL(url => url.searchParams.get("tab") === "analytics");
+          await checkPerspective(page, "Alex Rivera", "m-alex");
+          await section.tap();
+          await page.getByRole("group", { name: "Group section", exact: true }).getByRole("button", { name: "Overview" }).tap();
+          await page.getByRole("link", { name: /Unclaimed receipt items/ }).tap();
+          await page.waitForURL(url => url.searchParams.get("tab") === "receipts");
+          await page.getByRole("heading", { name: "Receipts", exact: true }).waitFor();
+          await page.goBack();
+          await page.getByRole("link", { name: "Open money flow" }).tap();
+          await page.waitForURL(url => url.searchParams.get("tab") === "settle");
+          await page.getByRole("heading", { name: "Money flow · USD" }).waitFor();
         } finally {
           await page.context().close();
         }

@@ -4,6 +4,7 @@ import { historyDatabase } from '../history';
 import {settlementEntry} from '../exchange';
 import {convert, FxCache, impliedRate, rateE8 as parseRate, type Exchange} from '../fx';
 import { breakdown, consumptionReport, entryItems, grossItems, itemRefund, itemSplit, type Bill } from '../items';
+import { exportSettlements } from '../financeExport';
 import { exportGroup } from './export';
 import { refundRoom, refundsOf } from '../refundMath';
 import { deleteGroup } from '../social';
@@ -590,7 +591,9 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (name === 'groups_export') {
     const comments = a.format === 'json' ? Object.fromEntries(await Promise.all(entries.filter(e => (e as {commentCount?:number}).commentCount)
       .map(async e => [e.id, (await ledger<{comments:unknown[]}>('/v1/entries/'+e.id+'/comments')).comments]))) : {};
-    return exportGroup(group, entries, a.format ?? 'ledger', comments);
+    const settlements = a.format === 'json' ? await exportSettlements(env.DB, user, entries, group.id) : [];
+    const viewer = group.members.find(member => member.userID === user)!.id;
+    return exportGroup(viewer, group, entries, a.format ?? 'ledger', comments, settlements);
   }
   if (['expenses_show','expenses_like','comments_list','comments_add','comments_delete','receipts_add'].includes(name)) {
     let e = entries.find(e => e.id === a.expense);

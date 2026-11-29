@@ -13,6 +13,7 @@ const eligible = `${live} AND json_extract(e.payload,'$.kind')='expense'
   AND json_extract(e.payload,'$.combinedCount') IS NULL
   AND NOT COALESCE(json_extract(e.payload,'$.pending'),0)
   AND NOT COALESCE(json_extract(e.payload,'$.handled'),0)
+  AND NOT EXISTS (SELECT 1 FROM expense_handled_amounts WHERE entry_id=e.id AND decision IS NOT 'decline')
   AND json_extract(e.payload,'$.exchange') IS NULL
   AND json_extract(e.payload,'$.spread') IS NULL
   AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(e.payload,'$.splits')) WHERE json_extract(value,'$.nights') IS NOT NULL)

@@ -143,10 +143,13 @@ function describeCombine(raw) {
   ].join('\n');
 }
 function describeExpenseEdit(raw) {
-  const { before, after, revision } = clean(raw);
+  const { before, after, revision, balanceChanges } = clean(raw);
   // Older Workers omit the unchanged receipt photos and recurrence from the after state.
   const updated = { receiptIDs: before.receiptIDs, recurrence: before.recurrence, ...after };
+  const changes = (balanceChanges ?? []).map(({name,amount}) =>
+    `  ${name}: ${amount > 0 ? '+' : '−'}${amountText(Math.abs(amount), after.exchange?.target ?? after.currency)}`);
   return ['Expense edit preview', 'Before', ...describeExpense(before), 'After', ...describeExpense(updated),
+    ...(changes.length ? ['Balance changes', ...changes] : []),
     'To apply, rerun this command with --yes --revision ' + revision].join('\n');
 }
 function describeAppliedExpenseEdit(raw, expenseID) {

@@ -18,10 +18,10 @@ import { combinationRoute } from './combinations';
 import { cliRoute } from './cli/routes';
 import { financeRoute } from './finance';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { currencies, entryPayers, InputError, validID, validateEntry, type Entry } from './ledger';
+import { currencies, entryPayers, InputError, validID, expenseObligations, expenseBalanceChanges, reviseNightSplit, validateEntry, type Entry } from './ledger';
 import { importSplitwise } from './splitwiseImport';
 import { groupAliases, hasRefunds, pendingRoute, refundedExpenseGuard, refundGuard } from './refunds';
-import { handledReportRoute, notifyHandled } from './handled';
+import { handledAmountRoute, handledReportRoute, noHandledAmounts, notifyHandled } from './handled';
 import { recordSettlement, respondToSettlement } from './settlements';
 import { deliverDigests, emailGroupInvite, emailLinkRoute, notifyActivity, preferencesRoute, type ActivityEvent } from './notifications';
 import { renderSignInReminder } from './emailTemplate';
@@ -171,10 +171,12 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
             ...(avatarURL?{avatarURL}:{})};
         })};
     });
-    type SnapshotEntryRow={payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number;paymentStatus:string|null;reportedAt:string|null;reporterMemberID:string|null};
+    type SnapshotEntryRow={handledAmounts:string;payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number;paymentStatus:string|null;reportedAt:string|null;reporterMemberID:string|null};
+    const handledAmounts = `(SELECT json_group_array(json_object('debtor',debtor,'creditor',creditor,'amount',amount,'currency',currency))
+      FROM expense_handled_amounts WHERE entry_id=e.id AND decision IS NOT 'decline') AS handledAmounts`;
     let entries: SnapshotEntryRow[];
     try {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,CASE WHEN s.status='approved' AND NOT EXISTS (
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
           SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
             AND h.type='settlement' AND h.action='approve'
         ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
@@ -188,7 +190,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         WHERE m.user_id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries) ORDER BY e.created_at DESC LIMIT 5001`)
         .bind(userID,userID).all<SnapshotEntryRow>()).results;
     } catch {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,CASE WHEN s.status='approved' AND NOT EXISTS (
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
           SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
             AND h.type='settlement' AND h.action='approve'
         ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
@@ -202,7 +204,10 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     }
     if(entries.length>5000)throw new HTTPError(409,'This beta supports up to 5,000 entries. Export support is coming.');
     const resolvedEntries=entries.map(e=>{
-      const entry=resolveEntry(JSON.parse(e.payload),aliases);
+      const raw: Entry=JSON.parse(e.payload);
+      const amounts=JSON.parse(e.handledAmounts);
+      if (amounts.length) raw.handledAmounts=amounts;
+      const entry=resolveEntry(raw,aliases);
       return {...entry,recurrence:e.recurrence,receiptIDs:JSON.parse(e.photos),
         editable:e.author===userID && !entry.combinedCount && !e.paymentStatus,
         commentCount:Number(e.commentCount),likeCount:Number(e.likeCount),likedByMe:Boolean(e.likedByMe),
@@ -291,6 +296,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     }
     return json({ok:true});
   }
+  const amountReport=await handledAmountRoute(request,env,userID);
+  if(amountReport) return amountReport;
   const handledReport=await handledReportRoute(request,env,userID);
   if(handledReport) return handledReport;
   const handled=path.match(/^\/v1\/entries\/([\w-]+)\/handled$/);
@@ -310,7 +317,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     const updated=validateEntry({...entry,handled:b.handled},(await members(env,row.groupID)).map(m=>m.id),entry.bill);
     const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=?
       AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}
-      AND ${activeGroupMember}`).bind(JSON.stringify(updated),handled[1],row.payload,row.groupID,userID).run();
+      AND ${activeGroupMember} AND ${noHandledAmounts}`).bind(JSON.stringify(updated),handled[1],row.payload,row.groupID,userID).run();
     if(!saved.meta.changes) throw new HTTPError(409,'This expense changed. Refresh and try again.');
     if (updated.handled) await notifyHandled(env,updated,userID);
     return json({ok:true});
@@ -343,25 +350,30 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       throw new HTTPError(409,'This expense cannot be restored. Refresh and review the group.');
     return json({ok:true});
   }
-  const revise=path.match(/^\/v1\/entries\/([\w-]+)\/(edit|delete)$/);
+  const revise=path.match(/^\/v1\/entries\/([\w-]+)\/(edit|edit-preview|delete)$/);
   if (revise && request.method==='POST') {
     const b=await body(request,1_350_000);
     const saved=await env.DB.prepare('SELECT group_id,author,payload FROM entries WHERE id=?').bind(revise[1]).first<{group_id:string;author:string;payload:string}>();
-    const dispute = saved ? await disputeAccess(env.DB,revise[1],userID) : null;
-    if (!saved || (saved.author!==userID && !(revise[2]==='edit' && dispute?.disputeID && dispute.canResolve)))
+    const deleting=revise[2]==='delete';
+    const previewing=revise[2]==='edit-preview';
+    const old=saved ? JSON.parse(saved.payload) as Entry : undefined;
+    if (!saved || !old || ((deleting || old.kind!=='expense') && saved.author!==userID))
       throw new HTTPError(403,'Only the person who recorded this entry can change it.');
-    await member(env,saved.group_id,userID);
-    const old=JSON.parse(saved.payload);
+    if (deleting) await member(env,saved.group_id,userID);
+    else await requireActiveMember(env,saved.group_id,userID);
+    const dispute = await disputeAccess(env.DB,revise[1],userID);
     if(old.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
     const deleted=await env.DB.prepare('SELECT entry_id FROM deleted_entries WHERE entry_id=?').bind(revise[1]).first();
-    const deleting=revise[2]==='delete';
     if(deleting && old.kind==='settlement' && await env.DB.prepare('SELECT 1 FROM settlement_requests WHERE id=?').bind(revise[1]).first())
       throw new HTTPError(403,'Only the recipient can deny a reported payment.');
     const disputeID=dispute?.disputeID;
     if(disputeID && deleting) throw new HTTPError(409,'Resolve this dispute before deleting the expense.');
-    if(disputeID && saved.author!==userID && b.photos!==undefined)
+    if(saved.author!==userID && b.photos!==undefined)
       throw new HTTPError(403,'Only the recorder can attach photos while editing this expense.');
-    const reply=disputeID ? disputeComment(b.disputeReply) : '';
+    const resolving=Boolean(disputeID && dispute?.canResolve);
+    if(disputeID && !resolving && b.disputeReply!==undefined)
+      throw new HTTPError(403,'Only a payer or the recorder can resolve this dispute.');
+    const reply=resolving ? disputeComment(b.disputeReply) : '';
     // The dispute controls pending status. Normalize both copies before comparing
     // them because SQLite can append the pending key after existing fields.
     const withoutDisputePending = (value: unknown) => disputeID && value && typeof value==='object'
@@ -388,10 +400,19 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       const requestedPhase=submittedEntry && typeof submittedEntry==='object' && 'phase' in submittedEntry
         ? submittedEntry.phase : undefined;
       // Released clients omit the phase field. A current client sends null to restore the automatic phase.
-      const updated=validateEntry(requestedPhase===undefined && canonical.phase && submittedEntry && typeof submittedEntry==='object'
+      let updated=validateEntry(requestedPhase===undefined && canonical.phase && submittedEntry && typeof submittedEntry==='object'
         ? {...submittedEntry,phase:canonical.phase} : submittedEntry,ids,canonical.bill,{reconcileBill:true});
+      if (updated.splits.some(s=>s.nights!==undefined) && canonical.splits.some(s=>s.nights!==undefined))
+        updated=validateEntry(reviseNightSplit(canonical,updated,(previewing ? b.nightPrices as Entry['nightPrices'] : undefined) ?? updated.nightPrices),ids,canonical.bill,{reconcileBill:true});
       if (updated.bill || old.bill) await requireActiveMember(env,saved.group_id,userID);
-      if(disputeID) {
+      if(disputeID && updated.handled) throw new InputError('Resolve this dispute before marking the expense handled.');
+      if(disputeID && !resolving)
+        updated=validateEntry({...updated,pending:canonical.pending,pendingNote:canonical.pendingNote},ids,canonical.bill,{reconcileBill:true});
+      if (!disputeID && b.disputeReply!==undefined)
+        throw new HTTPError(409,'This dispute has already closed.');
+      if (!disputeID && !dispute?.canResolve && (updated.pending!==canonical.pending || updated.pendingNote!==canonical.pendingNote))
+        throw new HTTPError(403,'Only a payer or the recorder can change whether this expense is pending.');
+      if(resolving) {
         const ordered = (splits: Entry['splits']) => [...splits].sort((a,b) => a.memberID.localeCompare(b.memberID));
         if(updated.amount===canonical.amount && updated.splitMode===canonical.splitMode &&
           JSON.stringify(ordered(updated.splits))===JSON.stringify(ordered(canonical.splits)))
@@ -402,37 +423,50 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         throw new InputError('Invalid edit.');
       if(updated.phase!==canonical.phase) await requireTripPhaseGroup(env,updated,userID);
       guard=updated.kind==='refund' ? await refundGuard(env.DB,updated,aliases) : await refundedExpenseGuard(env.DB,updated,aliases);
-      if(Boolean(updated.handled)!==Boolean(canonical.handled))
-        await requireActiveMember(env,saved.group_id,userID);
+      if (updated.handled && canonical.handled) {
+        const baseline=canonical.handledBaseline ?? expenseObligations(canonical,true);
+        if (canonical.handledBaseline || JSON.stringify(baseline)!==JSON.stringify(expenseObligations(updated,true)))
+          updated.handledBaseline=baseline;
+        if ((updated.exchange?.target ?? updated.currency)!==(canonical.exchange?.target ?? canonical.currency))
+          throw new InputError('Keep the settlement currency of this handled expense.');
+      }
       if(updated.exchange && updated.exchange.target!==canonical.exchange?.target &&
         updated.exchange.target!==await env.DB.prepare('SELECT currency FROM groups WHERE id=?').bind(saved.group_id).first('currency')) throw new InputError('Use the group settlement currency.');
       if((updated.exchange || updated.bill || updated.spread) && await env.DB.prepare('SELECT 1 FROM recurring WHERE entry_id=?').bind(updated.id).first()) throw new InputError('Stop the recurring schedule before itemizing, converting, or spreading this expense over days.');
       payload=JSON.stringify(updated);
       if (old.bill && !updated.bill) throw new InputError('Keep the receipt items when editing this expense.');
-      if (saved.payload===payload && !b.photos) return json({ok:true});
+      if (!previewing && saved.payload===payload && !b.photos) return json({ok:true});
     }
     const conditional=!deleting || b.original!==undefined;
     if (conditional) {
       const submitted=withoutDisputePending(preserveStatementAmount(b.original,canonical));
+      if (canonical.nightPrices && submitted && typeof submitted==='object' && !('nightPrices' in submitted))
+        Object.assign(submitted,{nightPrices:canonical.nightPrices});
       const original=validateEntry(canonical.phase && submitted && typeof submitted==='object' && !('phase' in submitted)
         ? {...submitted,phase:canonical.phase} : submitted,ids,canonical.bill);
-      const expected=disputeID ? validateEntry(withoutDisputePending(canonical),ids,canonical.bill) : canonical;
+      const {handledBaseline: _baseline,...canonicalPayload}=canonical;
+      const expected=disputeID ? validateEntry(withoutDisputePending(canonicalPayload),ids,canonical.bill) : canonicalPayload;
       if (JSON.stringify(original)!==JSON.stringify(expected)) throw new HTTPError(409,'This entry changed. Refresh and try again.');
     }
+    if (previewing && replacement) return json({
+      entry:replacement,balanceChanges:expenseBalanceChanges(canonical,replacement),
+    });
     const disputeGuard=disputeID
       ? ' AND EXISTS (SELECT 1 FROM expense_disputes WHERE id=? AND entry_id=entries.id AND closed_at IS NULL)' +
-        ' AND ' + activeDisputeResolver
+        (resolving ? ' AND ' + activeDisputeResolver : '')
       : ' AND NOT EXISTS (SELECT 1 FROM expense_disputes WHERE entry_id=entries.id AND closed_at IS NULL)';
     const handledChanged = replacement && Boolean(replacement.handled)!==Boolean(canonical.handled);
-    const disputeBinds=disputeID ? [disputeID,userID] : [];
+    const protectHandledAmounts = handledChanged || (replacement &&
+      (replacement.exchange?.target ?? replacement.currency)!==(canonical.exchange?.target ?? canonical.currency));
+    const disputeBinds=disputeID ? (resolving ? [disputeID,userID] : [disputeID]) : [];
     const statement=deleting
       ? await env.DB.prepare(`INSERT OR IGNORE INTO deleted_entries SELECT id FROM entries WHERE id=? AND (?=0 OR payload=?)
         AND NOT EXISTS (SELECT 1 FROM entries r WHERE r.group_id=entries.group_id AND json_extract(r.payload,'$.refundOf')=entries.id
           AND r.id NOT IN (SELECT entry_id FROM deleted_entries))${disputeGuard}`)
         .bind(revise[1],Number(conditional),saved.payload,...disputeBinds)
-      : await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=? AND id NOT IN (SELECT entry_id FROM deleted_entries)${guard?' AND '+guard.sql:''}${disputeGuard}${handledChanged?' AND '+activeGroupMember:''}`)
-        .bind(payload!,revise[1],saved.payload,...(guard?.binds??[]),...disputeBinds,...(handledChanged?[saved.group_id,userID]:[]));
-    const [result]=await env.DB.batch([statement,...(disputeID ? [disputeEvent(env.DB,disputeID,'edited',userID,dispute!.name,reply)] : []),...(deleting?[]:attachments(env.DB,JSON.parse(payload!),userID,payload!,b.photos))]);
+      : await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=? AND id NOT IN (SELECT entry_id FROM deleted_entries)${guard?' AND '+guard.sql:''}${disputeGuard} AND ${activeGroupMember}${protectHandledAmounts ? ' AND '+noHandledAmounts : ''}`)
+        .bind(payload!,revise[1],saved.payload,...(guard?.binds??[]),...disputeBinds,saved.group_id,userID);
+    const [result]=await env.DB.batch([statement,...(disputeID && resolving ? [disputeEvent(env.DB,disputeID,'edited',userID,dispute!.name,reply)] : []),...(deleting?[]:attachments(env.DB,JSON.parse(payload!),userID,payload!,b.photos))]);
     if (!result.meta.changes && !(deleting && await env.DB.prepare('SELECT entry_id FROM deleted_entries WHERE entry_id=? AND entry_id NOT IN (SELECT source_id FROM active_expense_combination_sources)').bind(revise[1]).first()))
       throw new HTTPError(409,'This entry changed. Refresh and try again.');
     if (handledChanged && replacement?.handled) await notifyHandled(env,replacement,userID);

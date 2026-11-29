@@ -1,4 +1,5 @@
-import { balances, entryPayers, groupTransfers, settlementEntry, sign, type Expense, type Group, type Person } from "./data";
+import { balanceLine } from "../../worker/src/ledger";
+import { balances, entryPayers, groupTransfers, settlementEntry, type Expense, type Group, type Person } from "./data";
 
 type BalanceLine = { group: Group; person: Person; currency: string; amount: number };
 type PersonBalance = { name: string; avatarURL?: string | null; lines: BalanceLine[]; net: Map<string, number> };
@@ -55,11 +56,7 @@ export function personalLedger(groups: Group[], entries: Expense[], viewer: stri
     const paid = entryPayers(entry).reduce((sum, part) => sum + (part.memberID === seat ? part.amount : 0), 0);
     const share = entry.splits.reduce((sum, part) => sum + (part.memberID === seat ? part.amount : 0), 0);
     if (!paid && !share) return [];
-    const settling = settlementEntry(entry);
-    const direction = entry.handled ? 0 : sign(entry) * (
-      entryPayers(settling).reduce((sum, part) => sum + (part.memberID === seat ? part.amount : 0), 0)
-      - settling.splits.reduce((sum, part) => sum + (part.memberID === seat ? part.amount : 0), 0)
-    );
+    const direction = balanceLine(entry,seat).amount;
     return [{ entry, paid, share, direction }];
   }).sort((a, b) => b.entry.createdAt.localeCompare(a.entry.createdAt) || b.entry.id.localeCompare(a.entry.id));
   return { summaries, seats, people, totals, transactions };

@@ -293,7 +293,8 @@ describe('CLI and MCP', () => {
     const target = {group,expense:first.id};
     const preview = await run('expenses_delete',target);
     await expect(run('expenses_delete',{...target,yes:true})).rejects.toThrow('fresh preview');
-    await expect(run('expenses_edit',{...target,title:'Other'},outsider)).rejects.toThrow('not found');
+    expect(await run('expenses_edit',{...target,title:'Other'},outsider)).toMatchObject({preview:true,after:{title:'Other'}});
+    await expect(run('expenses_delete',target,outsider)).rejects.toThrow('not found');
     const edit = {...target,category:'Shopping'};
     const review = await run('expenses_edit',edit);
     expect(review.before.category).toBe('Gifts');

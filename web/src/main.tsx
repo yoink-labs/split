@@ -1,3 +1,4 @@
+import { expenseObligations, type HandledAmount } from "../../worker/src/ledger";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
 import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -113,6 +114,7 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
   const latestImportData = useRef(data);
   useEffect(() => { latestImportData.current = data; }, [data]);
   const combinationsRef = useRef(new Map<string, { originals: Expense[]; groupID: string; events: CombinationEvent[] }>());
+  const handledAmountsRef = useRef(new Map<string, (HandledAmount & {id:string;decision:string|null})[]>());
   const commentsRef = useRef<Record<string, ExpenseComment[]>>(initial.comments);
   const claimEmails = useRef<Record<string, Record<string, string>>>({});
   const invitesRef = useRef<Record<string, ActiveInvite[]>>(initial.invites);
@@ -727,6 +729,30 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         return { ok: true } as T;
       }
 
+      const handledAmounts = path.match(/^\/v1\/entries\/([\w-]+)\/handled-amounts$/);
+      if (handledAmounts) {
+        const entry=data.entries.find(e=>e.id===handledAmounts[1]);
+        const member=data.groups.find(g=>g.id===entry?.groupID)?.members.find(m=>m.userID===DEMO_USER && !m.removed);
+        if (!entry || !member) throw new Error("Expense unavailable.");
+        const options=expenseObligations(entry).filter(line=>line.debtor===member.id);
+        const reports=handledAmountsRef.current.get(entry.id) ?? [];
+        if (!body) return {options,reports:reports.map(r=>({...r,canRespond:r.creditor===member.id && !r.decision}))} as T;
+        const input=body as {action:string;report:string;creditor:string;currency:string;amount:number};
+        const prior=reports.find(r=>r.id===input.report);
+        if (input.action==="report") {
+          if (prior) return {ok:true} as T;
+          const line=options.find(o=>o.creditor===input.creditor && o.currency===input.currency);
+          if (!line || input.amount<1 || input.amount>line.amount) throw new Error("Review the amount you owe.");
+          reports.push({...line,id:input.report,amount:input.amount,decision:null});
+        } else {
+          if (!prior || prior.creditor!==member.id) throw new Error("Only the member owed this amount can respond.");
+          prior.decision ??= input.action;
+        }
+        handledAmountsRef.current.set(entry.id,reports);
+        setData(prev=>({...prev,entries:prev.entries.map(e=>e.id===entry.id ?
+          {...e,handledAmounts:reports.filter(r=>r.decision!=="decline")} : e)}));
+        return {ok:true} as T;
+      }
       const handled = path.match(/^\/v1\/entries\/([\w-]+)\/handled$/);
       if (handled && body) {
         const setting = (body as { handled: boolean }).handled;
@@ -771,6 +797,8 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
             ...prev,
             entries: prev.entries.map((e) => e.id === eid ? {
               ...entry,
+              handledAmounts:e.handledAmounts,
+              handledBaseline:entry.handled && e.handled ? e.handledBaseline ?? expenseObligations(e,true) : undefined,
               phase: entry.phase === null ? undefined : entry.phase ?? e.phase,
               ...(entry.bill ? { bill: { ...entry.bill, closed: entry.bill.items.every((item) => item.memberIDs.length > 0) } } : {}),
               editable: e.editable,

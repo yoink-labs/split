@@ -22,10 +22,11 @@ export interface Payer { memberID: string; amount: number }
 /** kind 'refund': paidBy received the money back (from a vendor, or holds it for a credit) and splits are the credits
  * owed to each person. Its balance effect is the mirror image of an expense. refundOf links the original expense. */
 export type EntryKind = 'expense' | 'settlement' | 'refund';
-export interface Entry { phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
+export interface HandledAmount { debtor: string; creditor: string; currency: string; amount: number }
+export interface Entry { handledAmounts?: HandledAmount[]; handledBaseline?: HandledAmount[]; nightPrices?: Record<string,number>; phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
 export class InputError extends Error {}
-export function allocate(total: number, weights: number[], maximumTotal = 100_000_000_000): number[] {
-  if (!Number.isSafeInteger(total) || total <= 0 || total > maximumTotal || !weights.length || weights.length > 50 || weights.some(w => !Number.isSafeInteger(w) || w < 0 || w > 100_000_000_000) || weights.every(w => w === 0)) throw new InputError('Enter valid amounts and at least one participant.');
+export function allocate(total: number, weights: number[], maximumTotal = 100_000_000_000, maximumWeights = 50): number[] {
+  if (!Number.isSafeInteger(total) || total <= 0 || total > maximumTotal || !weights.length || weights.length > maximumWeights || weights.some(w => !Number.isSafeInteger(w) || w < 0 || w > 100_000_000_000) || weights.every(w => w === 0)) throw new InputError('Enter valid amounts and at least one participant.');
   const sum = weights.reduce((a,b) => a + BigInt(b), 0n);
   const amounts = weights.map(w => Number(BigInt(total) * BigInt(w) / sum));
   const order = weights.map((w,i) => ({i,r:BigInt(total)*BigInt(w)%sum})).sort((a,b) => a.r === b.r ? a.i-b.i : a.r>b.r ? -1:1);
@@ -73,10 +74,16 @@ export function validateEntry(value: unknown, memberIDs: string[], previous?:Bil
     const limit = extras.spread ? spreadLength(extras.spread) : 366;
     if (e.kind !== 'expense' || nights.some(n => !Number.isSafeInteger(n) || n! < 1 || n! > limit))
       throw new InputError('Enter a whole number of nights per person within the stay.');
-    const amounts = allocate(e.amount, nights as number[]);
+    const amounts = e.nightPrices === undefined ? allocate(e.amount, nights as number[]) : (() => {
+      const roster = bookedNightRoster(extras.spread, e.splits.map((s,i)=>({...s,stay:stays[i],nights:nights[i]})));
+      if (!roster) throw new InputError('Enter dates covering each booked night.');
+      const prices = readNightPrices(e.nightPrices, roster, e.amount);
+      extras.nightPrices = prices;
+      return pricedNightShares(roster,prices,e.splits.length);
+    })();
     if (e.splits.some((s, i) => s.amount !== amounts[i]))
       throw new InputError('Refresh the split by nights.');
-  } else if (nights.some(n => n !== undefined)) {
+  } else if (e.nightPrices !== undefined || nights.some(n => n !== undefined)) {
     throw new InputError('Night counts require a nights split.');
   }
   if(e.handled!==undefined) {
@@ -147,21 +154,36 @@ export function entrySign(e: Pick<Entry,'kind'>): 1 | -1 { return e.kind==='refu
  */
 export function balances(entries: Entry[], currency: string, { includeHandled = false, includePending = true } = {}): Record<string,number> {
   const result: Record<string,number> = {};
-  for (const e of entries.filter(e=>(includeHandled || !e.handled) && (includePending || !e.pending)).map(settlementEntry).filter(e=>e.currency===currency)) {
+  for (const entry of entries) {
+    if (!includePending && entry.pending) continue;
+    const e = settlementEntry(entry);
+    if (e.currency !== currency || (!includeHandled && e.handled && !e.handledBaseline)) continue;
     const sign=entrySign(e);
     for (const p of entryPayers(e)) result[p.memberID]=(result[p.memberID]??0)+sign*p.amount;
     for (const s of e.splits) result[s.memberID]=(result[s.memberID]??0)-sign*s.amount;
+    if (!includeHandled) for (const line of [...(e.handledAmounts ?? []), ...(e.handled ? e.handledBaseline ?? [] : [])]) {
+      if (line.currency !== currency) continue;
+      result[line.debtor]=(result[line.debtor]??0)+line.amount;
+      result[line.creditor]=(result[line.creditor]??0)-line.amount;
+    }
   }
   return result;
 }
 /** The signed contribution of one entry to a member’s outstanding balance. */
 export function balanceLine(entry: Entry, memberID: string) {
-  const settled = settlementEntry(entry);
-  const paid = entryPayers(settled).filter(p => p.memberID === memberID).reduce((sum, p) => sum + p.amount, 0);
-  const share = settled.splits.filter(s => s.memberID === memberID).reduce((sum, s) => sum + s.amount, 0);
-  return { currency: settled.currency, amount: entry.handled ? 0 : entrySign(entry) * (paid - share) };
+  const currency = entry.exchange?.target ?? entry.currency;
+  return { currency, amount: balances([entry], currency)[memberID] ?? 0 };
 }
-export { transferPlan as simplify } from './settle';
+import { transferPlan } from './settle';
+export { transferPlan as simplify };
+
+export function expenseObligations(entry: Entry, includeHandled = false): HandledAmount[] {
+  const currency = entry.exchange?.target ?? entry.currency;
+  return transferPlan(balances([entry],currency,{includeHandled})).map(({from,to,amount}) =>
+    ({debtor:from,creditor:to,amount,currency}));
+}
+
+
 
 const millisecondsPerDay = 86_400_000;
 function dayNumber(day: string): number {
@@ -179,6 +201,86 @@ export function readStay(stay: StayDates, spread?: StayDates): StayDates {
   if (!spread || stay.start < spread.start || stay.end > spread.end)
     throw new InputError('Each person’s stay dates must be inside the expense’s spread.');
   return { start: stay.start, end: stay.end };
+}
+
+function bookedNightRoster(spread: StayDates | undefined, splits: Portion[]) {
+  if (!spread || !splits.length) return undefined;
+  const count=spreadLength(spread);
+  if (count < 1 || count > 366) return undefined;
+  const stays=splits.map(s=>s.stay ?? (s.nights===count ? spread : undefined));
+  if (stays.some(s=>!s)) return undefined;
+  const days=Array.from({length:count},(_,i)=>new Date((dayNumber(spread.start)+i)*millisecondsPerDay).toISOString().slice(0,10));
+  const roster=days.map(day=>({day, occupants:stays.flatMap((stay,i)=>stay!.start<=day && day<stay!.end ? [i] : [])}));
+  return roster.every(n=>n.occupants.length) ? roster : undefined;
+}
+type NightRoster = NonNullable<ReturnType<typeof bookedNightRoster>>;
+
+function readNightPrices(value: unknown, roster: NightRoster, total: number) {
+  if (!value || typeof value!=='object' || Array.isArray(value) || Object.keys(value).length!==roster.length)
+    throw new InputError('Enter a price for each booked night.');
+  const raw=value as Record<string,number>;
+  const prices=Object.fromEntries(roster.map(({day})=>[day,raw[day]]));
+  if (Object.values(prices).some(p=>!Number.isSafeInteger(p) || p<0 || p>total) ||
+    Object.values(prices).reduce((sum,p)=>sum+p,0)!==total)
+    throw new InputError('Night prices must match the total exactly.');
+  return prices;
+}
+
+function pricedNightShares(roster: NightRoster, prices: Record<string,number>, people: number) {
+  const result=Array<number>(people).fill(0);
+  for (const {day,occupants} of roster) {
+    const price=prices[day], base=Math.floor(price/occupants.length), remainder=price%occupants.length;
+    occupants.forEach((seat,i)=>{ result[seat]+=base+Number(i<remainder); });
+  }
+  return result;
+}
+
+/** Preserve priced nights across occupancy edits, and retain counts-only allocation when dates are unknown. */
+export function reviseNightSplit<T extends Pick<Entry,'amount'|'splits'|'spread'|'nightPrices'>>(
+  before: Pick<Entry,'amount'|'splits'|'spread'|'nightPrices'> | undefined, after: T,
+  explicitPrices?: Record<string,number>,
+): T {
+  const sameStay = before && before.amount===after.amount &&
+    before.spread?.start===after.spread?.start && before.spread?.end===after.spread?.end &&
+    JSON.stringify(before.splits.map(s=>[s.memberID,s.nights,s.stay?.start,s.stay?.end]))===
+      JSON.stringify(after.splits.map(s=>[s.memberID,s.nights,s.stay?.start,s.stay?.end]));
+  if (sameStay && !explicitPrices) return {...after,splits:before.splits,nightPrices:before.nightPrices};
+  const previous=before && bookedNightRoster(before.spread,before.splits);
+  const next=bookedNightRoster(after.spread,after.splits);
+  if (!next || (!previous && !explicitPrices)) {
+    if (explicitPrices || (before?.nightPrices && after.splits.some(s=>s.nights!==undefined)))
+      throw new InputError('Save dates that cover each priced night.');
+    return after;
+  }
+  let prices=explicitPrices;
+  if (!prices && before && previous) {
+    const cents=allocate(before.amount,previous.map(()=>1),100_000_000_000,366);
+    const old=before.nightPrices ?? Object.fromEntries(previous.map(({day},i)=>[day,cents[i]]));
+    prices=Object.fromEntries(next.map(({day})=>[day,old[day] ?? 0]));
+    const added=next.filter(({day})=>!(day in old));
+    const difference=after.amount-Object.values(prices).reduce((sum,p)=>sum+p,0);
+    if (difference>0 && added.length===1 && after.amount>before.amount && difference===after.amount-before.amount)
+      prices[added[0].day]=difference;
+  }
+  const canonical=readNightPrices(prices,next,after.amount);
+  const shares=pricedNightShares(next,canonical,after.splits.length);
+  return {...after,nightPrices:canonical,splits:after.splits.map((s,i)=>({...s,amount:shares[i]}))};
+}
+
+/** A preview shows the signed balance change independently of unallocated group payments. */
+export function expenseBalanceChanges(before: Entry, after: Entry) {
+  const currency=after.exchange?.target ?? after.currency;
+  const start=balances([before],currency);
+  const baseline=before.handled && after.handled && !before.handledBaseline
+    ? balances([before],currency,{includeHandled:true}) : {};
+  const end=balances([{...after,handledAmounts:before.handledAmounts,handledBaseline:after.handled ? before.handledBaseline : undefined}],
+    currency,{includeHandled:Boolean(before.handled && after.handled && !before.handledBaseline)});
+  if (before.handled && after.handled && !before.handledBaseline)
+    for (const [id,amount] of Object.entries(baseline)) end[id]=(end[id] ?? 0)-amount;
+  return Object.fromEntries([...new Set([...Object.keys(start),...Object.keys(end)])].flatMap(id=>{
+    const difference=(end[id] ?? 0)-(start[id] ?? 0);
+    return difference ? [[id,difference]] : [];
+  }));
 }
 
 /** Display rate in minor units rounded to the nearest cent. Portions keep their exact allocation. */
@@ -203,13 +305,26 @@ export function dailyCosts(entries: Entry[], memberID: string): DailyCost[] {
     if (!portion) continue;
     const range = entry.spread && spreadLength(entry.spread);
     const count = range ? Math.min(portion.nights ?? range, range) : 1;
-    const remainder = portion.amount % count;
-    const unit = (portion.amount - remainder) / count;
-    for (let index = 0; index < count; index++) {
-      const day = range
-        ? new Date((dayNumber(portion.stay?.start ?? entry.spread!.start) + index) * millisecondsPerDay).toISOString().slice(0, 10)
-        : entry.createdAt.slice(0, 10);
-      const amount = entrySign(entry) * (unit + Number(index < remainder));
+    const roster = entry.nightPrices && bookedNightRoster(entry.spread,entry.splits);
+    let allocations: {day:string;amount:number}[];
+    if (roster && entry.nightPrices) {
+      const seat = entry.splits.indexOf(portion), priced=entry.nightPrices;
+      const nights = roster.filter(n=>n.occupants.includes(seat));
+      const weights=nights.map(({day,occupants})=>Math.floor(priced[day]/occupants.length)+
+        Number(occupants.indexOf(seat)<priced[day]%occupants.length));
+      const amounts=portion.amount ? allocate(portion.amount,weights,100_000_000_000,366) : weights.map(()=>0);
+      allocations=nights.map(({day},i)=>({day,amount:amounts[i]}));
+    } else {
+      const remainder = portion.amount % count;
+      const unit = (portion.amount - remainder) / count;
+      allocations=Array.from({length:count},(_,index)=>({
+        day: range ? new Date((dayNumber(portion.stay?.start ?? entry.spread!.start) + index) * millisecondsPerDay).toISOString().slice(0, 10)
+          : entry.createdAt.slice(0,10),
+        amount: unit + Number(index<remainder),
+      }));
+    }
+    for (const {day,amount:share} of allocations) {
+      const amount = entrySign(entry) * share;
       const key = day + ':' + entry.currency;
       let daily = days.get(key);
       if (!daily) {

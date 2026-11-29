@@ -1,6 +1,6 @@
 import { defaultTripPhase, tripPhaseLabels, type TripPhase } from "../../worker/src/tripPhases";
 import { phaseOptions } from "./tripFields";
-import { readStay, spreadLength, type Portion, type StayDates } from "../../worker/src/ledger";
+import { expenseBalanceChanges, readStay, reviseNightSplit, spreadLength, type Entry, type Portion, type StayDates } from "../../worker/src/ledger";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Form, useLedger, value } from "./context";
@@ -9,6 +9,7 @@ import { Picker } from "./picker";
 import { Avatar, CategoryIcon } from "./ui";
 import {
   allocate,
+  balances,
   entryPayers,
   itemSplit,
   minor,
@@ -25,17 +26,17 @@ import { minorInput } from "./receiptText";
 
 export function ExpenseForm() {
   const { gid, eid } = useParams(),
-    { data } = useLedger(),
+    { data, user } = useLedger(),
     g = data.groups.find((g) => g.id === gid),
     existing = eid ? data.entries.find((e) => e.id === eid && e.groupID === gid) : undefined;
   if (!g) return <p>Group unavailable.</p>;
-  if (eid && !existing) return <p>Expense unavailable.</p>;
+  if (eid && (!existing || existing.kind !== "expense" || existing.combinedCount || !g.members.some(m => m.userID === user && !m.removed))) return <p>Expense unavailable.</p>;
   return <Composer key={g.id + (existing?.id ?? "new")} g={g} existing={existing} />;
 }
 
 function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   const [query] = useSearchParams();
-  const { save, user, data } = useLedger(),
+  const { save, request, user, data, demo } = useLedger(),
     nav = useNavigate(),
     [id] = useState(() => existing?.id ?? crypto.randomUUID()),
     [date, setDate] = useState(() => existing?.createdAt.slice(0, 10) ?? today());
@@ -45,7 +46,11 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   const [spreadEnabled, setSpreadEnabled] = useState(Boolean(existing?.spread));
   const [spreadStart, setSpreadStart] = useState(existing?.spread?.start ?? "");
   const [spreadEnd, setSpreadEnd] = useState(existing?.spread?.end ?? "");
-  const resolving = Boolean(existing && data.disputes?.some(d => d.entryID === existing.id && d.canResolve));
+  const [nightPrices, setNightPrices] = useState("");
+  const [review, setReview] = useState<{entry: Entry; changes: Record<string,number>; apply: () => Promise<void>}>();
+
+  const dispute = data.disputes?.find(d => d.entryID === existing?.id);
+  const resolving = Boolean(dispute?.canResolve);
   const existingPayers = existing ? entryPayers(existing) : [];
   const activeMembers = g.members.filter((m) =>
     !m.removed || existing?.splits.some((s) => s.memberID === m.id) || existingPayers.some((p) => p.memberID === m.id),
@@ -53,6 +58,8 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   const pickerMembers = [...activeMembers].sort((a, b) =>
     Number(b.userID === user) - Number(a.userID === user) || a.name.localeCompare(b.name),
   );
+  const canSetPending = !existing || existing.editable || existingPayers.some(p =>
+    g.members.some(m=>m.id===p.memberID && m.userID===user && !m.removed));
   const canSetHandled = !existing || g.members.some((member) => member.userID === user && !member.removed);
   const [handled, setHandled] = useState(existing?.handled ?? false);
   const [pending, setPending] = useState(existing?.pending ?? false);
@@ -198,6 +205,8 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
     return mode === "shares" ? String(weights[mid] ?? 1) : "";
   };
 
+  const reviewCurrency = review?.entry.exchange?.target ?? review?.entry.currency ?? currency;
+  const groupBalances = review ? balances(data.entries.filter(entry=>entry.groupID===g.id),reviewCurrency) : {};
   return (
     <div className="expense-form">
       <div className="page-head">
@@ -212,9 +221,31 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
         </Link>
       </div>
 
-      <div className="expense-composer">
+      {review && existing ? (
+        <section className="card card-pad">
+          <h2>Review lodging changes</h2>
+          <p>{moneyCompact(existing.amount, existing.currency)} → {moneyCompact(review.entry.amount, review.entry.currency)}</p>
+          <ul>
+            {g.members.flatMap(member => {
+              const before=existing.splits.find(s=>s.memberID===member.id)?.amount ?? 0;
+              const after=review.entry.splits.find(s=>s.memberID===member.id)?.amount ?? 0;
+              const delta=review.changes[member.id] ?? 0;
+              const resulting=(groupBalances[member.id] ?? 0)+delta;
+              return before || after || delta ? [<li key={member.id}>
+                <strong>{member.name}</strong> · {moneyCompact(before, existing.currency)} → {moneyCompact(after, review.entry.currency)}
+                {delta !== 0 && <> · Change {delta > 0 ? "+" : "−"}{moneyCompact(Math.abs(delta), reviewCurrency)}</>}
+                {delta !== 0 && <> · {resulting > 0 ? "Group credit " + moneyCompact(resulting, reviewCurrency)
+                  : resulting < 0 ? "Owes the group " + moneyCompact(-resulting, reviewCurrency) : "Settled in the group"}</>}
+              </li>] : [];
+            })}
+          </ul>
+          <p className="muted">Group repayments stay on the group ledger. These changes apply to this expense.</p>
+          <Form label="Save changes" cancel={() => setReview(undefined)} submit={review.apply} />
+        </section>
+      ) : null}
+      <div className="expense-composer" hidden={!!review}>
         <Form
-          label={existing ? "Save changes" : "Save expense"}
+          label={existing ? existing.splits.some(s=>s.nights!==undefined) && mode==="nights" ? "Review changes" : "Save changes" : "Save expense"}
           footer={<div><span>{mode === "items" ? "Receipt total" : "Expense total"}</span>
             <strong className="num">{moneyCompact(chargeAmount ?? 0, currency)}</strong></div>}
           submit={async (f) => {
@@ -336,7 +367,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               throw new Error("Wait for the rate, or enter your own rate.");
 
             const createdAt = existing?.createdAt.slice(0, 10) === date ? existing.createdAt : date + "T12:00:00Z";
-            const entry = {
+            const entry: Entry = {
               id,
               groupID: g.id,
               title: value(f, "title"),
@@ -345,7 +376,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               paidBy,
               ...(payers ? { payers } : {}),
               splits,
-              splitMode: bill ? "exact" : mode === "nights" ? "shares" : mode,
+              splitMode: (bill ? "exact" : mode === "nights" ? "shares" : mode) as Entry["splitMode"],
               kind: "expense" as const,
               ...(handled ? { handled: true } : {}),
               ...(pending && !handled ? { pending: true, ...(pendingNote.trim() ? { pendingNote: pendingNote.trim() } : {}) } : {}),
@@ -357,23 +388,43 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               ...(bill ? { bill } : {}),
             };
 
+            const prices = nightPrices.trim() && mode==="nights" ? new Map<string,number>() : undefined;
+            if (prices) for (const row of nightPrices.trim().split("\n")) {
+              if (!row.trim()) continue;
+              const [day,price,...extra]=row.trim().split(/\s+/);
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !price || extra.length || prices.has(day))
+                throw new Error("Use one date and price per line, with each date listed once.");
+              prices.set(day,minor(price));
+            }
+            const revised = mode==="nights" ? reviseNightSplit(existing,entry,prices && Object.fromEntries(prices)) : entry;
             if (existing) {
               const { editable: _ed, recurrence: _rec, commentCount: _cc, likeCount: _lc, likedByMe: _lm, receiptIDs: _ri, ...orig } = existing;
-              await save(`/v1/entries/${existing.id}/edit`, {
+              const payload = {
                 original: { ...orig, phase: orig.phase ?? null },
-                entry: { ...entry, phase: g.kind === "trip" ? phase || null : existing.phase },
+                entry: { ...revised, phase: g.kind === "trip" ? phase || null : existing.phase },
                 ...(resolving ? { disputeReply: value(f, "disputeReply") } : {}),
                 reason: value(f, "reason"),
                 ...(photos.length ? { photos } : {}),
-              });
+              };
+              const path = `/v1/entries/${existing.id}/edit`;
+              const apply = async () => {
+                await save(path, payload);
+                if (resolving) nav(`/g/${g.id}/e/${existing.id}`, { replace: true });
+                else nav(`/g/${g.id}?tab=${bill ? "receipts" : "ledger"}`, { replace: true });
+              };
+              if (mode==="nights" && existing.splits.some(s=>s.nights!==undefined)) {
+                const preview = demo ? {entry:revised,balanceChanges:expenseBalanceChanges(existing,revised)}
+                  : await request<{entry:Entry;balanceChanges:Record<string,number>}>(path+"-preview",payload);
+                setReview({entry:preview.entry,changes:preview.balanceChanges,apply});
+              } else await apply();
+              return;
             } else {
               await save("/v1/entries", {
                 ...(g.kind === "trip" && phase ? { phase } : {}),
-                ...entry,
+                ...revised,
                 ...(photos.length ? { photos } : {}),
               });
             }
-            if (resolving && existing) return nav(`/g/${g.id}/e/${existing.id}`, { replace: true });
             nav(`/g/${g.id}?tab=${bill ? "receipts" : "ledger"}`, { replace: true });
           }}
         >
@@ -496,6 +547,13 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
                 {spreadEnabled && <>
                   <label className="field">First day<input type="date" value={spreadStart} required onChange={(event) => setSpreadStart(event.target.value)} /></label>
                   <label className="field">End date (excluded)<input type="date" value={spreadEnd} required onChange={(event) => setSpreadEnd(event.target.value)} /></label>
+                  {mode === "nights" && existing && <details>
+                    <summary>Enter actual nightly prices</summary>
+                    <label className="field">One date and price per line
+                      <textarea rows={3} value={nightPrices} onChange={event=>setNightPrices(event.target.value)} placeholder="2026-11-12 125.00" />
+                    </label>
+                    <small>Supply every booked night if the merchant repriced the stay.</small>
+                  </details>}
                   {mode === "nights" && <small className="muted">Plain night counts start on the first day. Use stay dates for a different check-in or check-out.</small>}
                 </>}
               </div>
@@ -658,7 +716,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
             <summary>Receipt photos, notes, pending & more{pending && <span className="tag tag-pending" style={{ marginLeft: 8 }}>Pending</span>}</summary>
             <div className="expense-extras-body">
               <label className="expense-handled">
-                <input type="checkbox" checked={handled} disabled={!canSetHandled || pending} onChange={(e) => setHandled(e.target.checked)} />
+                <input type="checkbox" checked={handled} disabled={!canSetHandled || pending || !!dispute || !!existing?.handledAmounts?.length} onChange={(e) => setHandled(e.target.checked)} />
                 <span>
                   <strong>Already handled</strong>
                   <small>{canSetHandled ? "Keep this expense in spending history without adding it to balances." : "An active group member can change this status from the expense details."}</small>
@@ -666,7 +724,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               </label>
 
               <label className="expense-handled">
-                <input type="checkbox" checked={pending} disabled={handled || resolving} onChange={(e) => setPending(e.target.checked)} />
+                <input type="checkbox" checked={pending} disabled={handled || !!dispute || !canSetPending} onChange={(e) => setPending(e.target.checked)} />
                 <span>
                   <strong>Pending</strong>
                   <small>The cost may still change, for example while a refund is requested. It counts toward balances, and Settle up warns before anyone pays.</small>
@@ -675,7 +733,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               {pending && (
                 <label className="field">
                   Why is it pending? (optional)
-                  <input type="text" maxLength={500} value={pendingNote} onChange={(e) => setPendingNote(e.target.value)}
+                  <input type="text" maxLength={500} disabled={!!dispute || !canSetPending} value={pendingNote} onChange={(e) => setPendingNote(e.target.value)}
                     placeholder="e.g., Sam couldn’t go; asking the operator to refund the ticket" />
                 </label>
               )}
@@ -695,6 +753,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
                     ref={photoInput}
                     type="file"
                     name="photos"
+                    disabled={!!existing && !existing.editable}
                     accept="image/*"
                     multiple
                     onChange={(event) => void suggestPhotos(Array.from(event.currentTarget.files ?? []))}

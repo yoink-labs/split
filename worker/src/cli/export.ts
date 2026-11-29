@@ -53,7 +53,7 @@ export function exportGroup(viewer: string, group: Group, entries: Entry[], form
       payers.map(p => nameOf(p.memberID) + ' ' + decimal(p.amount)).join('; '),
       se.splits.map(p => nameOf(p.memberID) + ' ' + decimal(p.amount)).join('; '),
       entryItems(e).map(i => i.title + ' ' + decimal(i.gross) + ' [' + (i.open ? 'open' : i.portions.map(p => nameOf(p.memberID)).join('+')) + ']').join('; '),
-      e.handled ? 'Handled' : e.pending ? 'Pending' + (e.pendingNote ? ': ' + e.pendingNote : '') : '',
+      e.handled ? 'Handled' : e.handledAmounts?.length ? 'Handled amount recorded' : e.pending ? 'Pending' + (e.pendingNote ? ': ' + e.pendingNote : '') : '',
       e.refundOf ? sorted.find(o => o.id === e.refundOf)?.title ?? e.refundOf : '',
       ...group.members.map(m => entrySign(e) * (payers.filter(p => p.memberID === m.id).reduce((s, p) => s + p.amount, 0) - (se.splits.find(p => p.memberID === m.id)?.amount ?? 0)))];
   });

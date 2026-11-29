@@ -129,7 +129,7 @@ struct GroupReceiptsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        if canManage && (entry.bill != nil || (entry.combinedCount == nil && (store.isDemo || entry.editable == true))) {
+                        if canManage && (entry.bill != nil || entry.combinedCount == nil) {
                             FlowLayout(spacing: 8) {
                                 if entry.bill?.closed == true {
                                     Button("Reopen", systemImage: "lock.open") {

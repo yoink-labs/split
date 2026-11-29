@@ -27,6 +27,11 @@ struct EntryDetails: View {
     @State private var deleteReason = ""
     @State private var deleting = false
     @State private var handledReport: ExpenseStore.HandledReport?
+    @State private var handledDetails: ExpenseStore.HandledAmountDetails?
+    @State private var handledLine: HandledAmount?
+    @State private var handledAmountText = ""
+    @State private var handledAmountID = UUID().uuidString
+    @State private var enteringHandledAmount = false
     @State private var working = false
     @State private var repeatWorking = false
     @State private var error: String?
@@ -68,18 +73,22 @@ struct EntryDetails: View {
     private var canRefund: Bool {
         entry.kind == "expense" && entry.combinedCount == nil && me != nil && me?.removed != true && Refunds.remaining(of: entry, refunds: refunds) > 0
     }
-    private var canSetHandled: Bool {
+    private var canManageHandled: Bool {
         guard let userID = session.userID else { return false }
-        return entry.kind == "expense" && entry.combinedCount == nil && !entry.isPending &&
+        return entry.kind == "expense" && entry.combinedCount == nil &&
             liveGroup.members.contains { $0.userID == userID && $0.removed != true }
     }
+    private var canSetHandled: Bool { canManageHandled && !entry.isPending }
     private var dispute: OpenDispute? { store.state.snapshot.disputes?.first { $0.entryID == entry.id } }
     private var canDispute: Bool {
         guard !store.isDemo, dispute == nil, entry.kind == "expense", entry.combinedCount == nil,
               let me, me.removed != true else { return false }
         return entry.splits.contains { $0.memberID == me.id }
     }
-    private var canEdit: Bool { entry.kind == "expense" && (dispute?.canResolve ?? editable) }
+    private var canEdit: Bool {
+        entry.kind == "expense" && entry.combinedCount == nil &&
+            (store.isDemo || (me != nil && me?.removed != true))
+    }
     private var repeatAllowed: Bool {
         guard editable, !store.isDemo else { return false }
         return entry.kind == "expense" && entry.bill == nil && entry.exchange == nil && entry.spread == nil
@@ -182,7 +191,7 @@ struct EntryDetails: View {
                         }
                     }
                     .id("comments")
-                    if editable || canSetHandled || canResolve || canDispute || dispute != nil { actionsCard }
+                    if editable || canEdit || canManageHandled || canResolve || canDispute || dispute != nil { actionsCard }
                     if let error { InlineError(text: error) }
                 }
                 .padding(16)
@@ -204,8 +213,18 @@ struct EntryDetails: View {
             }
         }
         .background(AppBackground())
-        .task(id: entry.isHandled) {
+        .task(id: entry) {
             await loadHandledReport()
+            await loadHandledAmounts()
+        }
+        .alert("Record handled amount", isPresented: $enteringHandledAmount) {
+            TextField("Amount", text: $handledAmountText).keyboardType(.decimalPad)
+            Button("Record amount") { Task { await submitHandledAmount() } }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            if let line = handledLine {
+                Text("You owe \(personName(line.creditor)) \(Money.text(line.amount, line.currency)) on this expense. A repayment already recorded in Split counts on the group ledger.")
+            }
         }
         .navigationTitle(entry.kind == "settlement" ? "Payment" : entry.isRefund ? (entry.refundOf == nil ? "Credit" : "Refund") : "Expense")
         .navigationBarTitleDisplayMode(.inline)
@@ -748,7 +767,7 @@ struct EntryDetails: View {
                 }
                 if canEdit {
                     Button { editing = true } label: {
-                        Label(dispute == nil ? "Edit expense" : "Edit and resolve", systemImage: "pencil")
+                        Label(dispute?.canResolve == true ? "Edit and resolve" : "Edit expense", systemImage: "pencil")
                     }
                     .buttonStyle(GhostButton())
                     .accessibilityIdentifier("entry-edit")
@@ -768,7 +787,22 @@ struct EntryDetails: View {
                     .buttonStyle(GhostButton())
                     .accessibilityIdentifier("entry-refund")
                 }
-                if canSetHandled {
+                if canSetHandled, dispute == nil, let handledDetails {
+                    if !handledDetails.options.isEmpty {
+                        Menu("Handle my share", systemImage: "checkmark.circle") {
+                            ForEach(handledDetails.options, id: \.creditor) { line in
+                                Button("\(personName(line.creditor)) · \(Money.text(line.amount, line.currency))") {
+                                    if handledLine != line { handledAmountID = UUID().uuidString }
+                                    handledLine = line
+                                    handledAmountText = Money.input(line.amount)
+                                    enteringHandledAmount = true
+                                }
+                            }
+                        }
+                        .disabled(working)
+                    }
+                }
+                if canSetHandled && dispute == nil && entry.handledAmounts?.isEmpty != false {
                     Button {
                         Task { await toggleHandled() }
                     } label: {
@@ -776,6 +810,21 @@ struct EntryDetails: View {
                     }
                     .buttonStyle(GhostButton())
                     .disabled(working)
+                }
+                if let me, let handledDetails {
+                    ForEach(handledDetails.reports.filter { $0.debtor == me.id || $0.creditor == me.id }) { report in
+                        let status = report.decision == "approve" ? "Confirmed" : report.decision == "decline" ? "Denied" : "Awaiting confirmation"
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(personName(report.debtor)) → \(personName(report.creditor)) · \(Money.text(report.amount, report.currency))")
+                            Text(status).font(.caption).foregroundStyle(.secondary)
+                            if report.canRespond {
+                                Button("Confirm amount") { Task { await decideHandledAmount(report, action: "approve") } }
+                                    .buttonStyle(GhostButton()).disabled(working)
+                                Button("Deny amount", role: .destructive) { Task { await decideHandledAmount(report, action: "decline") } }
+                                    .buttonStyle(GhostButton()).disabled(working)
+                            }
+                        }
+                    }
                 }
                 if let handledReport, entry.isHandled {
                     if handledReport.canRespond {
@@ -880,6 +929,43 @@ struct EntryDetails: View {
         defer { repeatWorking = false }
         do {
             _ = try await store.groupAction(liveGroup.id, "repeat", ["entryID": entry.id, "cadence": cadence])
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func loadHandledAmounts() async {
+        guard !store.isDemo, canManageHandled else { return }
+        let details = try? await store.handledAmounts(entry.id)
+        if !Task.isCancelled { handledDetails = details }
+    }
+
+    private func submitHandledAmount() async {
+        guard let line = handledLine, let amount = Money.parse(handledAmountText), amount > 0, amount <= line.amount else {
+            error = "Enter an amount up to what you owe."
+            return
+        }
+        guard !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await store.changeHandledAmount(entry.id, action: "report", report: handledAmountID, amount: amount, line: line)
+            handledAmountID = UUID().uuidString
+            await loadHandledAmounts()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func decideHandledAmount(_ report: ExpenseStore.HandledAmountReport, action: String) async {
+        guard !working else { return }
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            try await store.changeHandledAmount(entry.id, action: action, report: report.id)
+            await loadHandledAmounts()
         } catch {
             self.error = error.localizedDescription
         }

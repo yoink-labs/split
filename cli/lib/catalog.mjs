@@ -68,6 +68,13 @@ const allocation = {
       member, start: day('Inclusive check-in.'), end: day('Exclusive check-out.')
     } }
   },
+  nightPrices: {
+    type: 'array', description: 'Actual prices for all booked nights, for example [{ "day": "2026-11-12", "amount": "125.00" }].',
+    minItems: 1, maxItems: 366,
+    items: { type: 'object', additionalProperties: false, required: ['day','amount'], properties: {
+      day: day('Date of the booked night.'), amount: money,
+    } }
+  },
   participants: list('Member IDs, in rounding order. Equal split defaults to all members.', member),
   values: listValues()
 };
@@ -94,6 +101,11 @@ export const tools = [
     currency:enumeration('Foreign currency to convert from.',['USD','ARS','EUR','GBP','BRL','CAD','AUD','MXN']),
     rate:{...text('Trip currency units per one foreign unit, e.g. "1050.5", or "none".',17),pattern:'^(none|(0|[1-9][0-9]{0,6})([.][0-9]{1,8})?)$'}},['group','currency','rate']),
   op('expenses_handled','Mark a group expense as already handled outside Split, or unhandled again.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled'])},['group','expense']),
+  op('expenses_handled-amounts','See what you owe on an expense, report an amount handled, or confirm or deny receipt.',{
+    group,expense,report:text('Unique report ID. Reuse it when retrying the same report.',80),
+    action:enumeration('Omit to list report options and responses.',['report','approve','decline']),
+    amount:money,receiver:member,currency
+  },['group','expense']),
   op('expenses_handled-response','Read a handled report or respond to it as a member owed money.',{group,expense,report:{ ...text('Report ID from the read response.', 15), pattern:'^[1-9][0-9]*$' },action:enumeration('Omit to read the report.',['approve','decline'])},['group','expense']),
   op('expenses_dispute','Dispute an expense you share and post the reason for the payer.',{group,expense,comment:text('Why you are disputing it.',2000)},['group','expense','comment']),
   op('disputes_list','List open disputes in your groups, including those you can resolve.',{group},[],true),

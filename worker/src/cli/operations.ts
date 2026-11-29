@@ -13,7 +13,7 @@ import { tools } from '../../../cli/lib/catalog.mjs';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { fingerprint, HTTPError, optionalDay } from '../http';
-import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, InputError, nightRate, readStay, spreadLength, simplify, type StayDates, validateEntry } from '../ledger';
+import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, InputError, nightRate, readStay, reviseNightSplit, spreadLength, simplify, type StayDates, validateEntry } from '../ledger';
 
 
 interface Args {
@@ -21,6 +21,7 @@ interface Args {
   query: string; user?: string; email?: string; phone?: string; invitation?: string; discoverable?: 'on'|'off';
   invite: string; kind?: string; title?: string; amount?: string; payer?: string; currency?: string;
   notes?: string; date?: string; spreadStart?: string; spreadEnd?: string;
+  nightPrices?: {day:string;amount:string}[];
   stays?: {member: string; start?: string; end?: string}[]; phase?: TripPhase | 'auto'; reason?: string; before?: string;
   bill?: { items: { title: string; amount: string; memberIDs?: string[]; shares?: number[] }[]; tax?: string; tip?: string };
   share?: string; shares?: number[];
@@ -94,7 +95,7 @@ function makeExpense(a: Args, group: Group, old?: Entry): Entry {
   const defaults=!old && !bill && !a.mode && !a.values && !a.participants && !a.stays ? group.defaultWeights : undefined;
   const weighted=defaults && Object.keys(defaults).length>0;
   const mode = bill ? 'exact' : ((a.mode as 'equal'|'exact'|'percent'|'shares'|'nights'|undefined) ?? (old?.splits.some(s => s.nights !== undefined) ? 'nights' : old?.splitMode) ?? (a.stays ? 'nights' : weighted ? 'shares' : 'equal'));
-  if (a.stays && mode !== 'nights') throw new InputError('Use stay dates with a nights split.');
+  if ((a.stays || a.nightPrices) && mode !== 'nights') throw new InputError('Use stay dates with a nights split.');
   if (bill && a.bill) {
     if (!payer) throw new InputError('Choose a payer.');
     if ((a.amount !== undefined && minor(a.amount) !== amount) || (old && a.amount === undefined && old.amount !== amount)) throw new InputError('The amount must match the items, tax and tip.');
@@ -174,9 +175,13 @@ function makeExpense(a: Args, group: Group, old?: Entry): Entry {
     if (payers.length === 1) payers = undefined;
   }
   if (a.phase && groupKind(group)!=='trip') throw new InputError('Trip phases are available only in trip groups.');
+  if (a.nightPrices && new Set(a.nightPrices.map(n=>n.day)).size!==a.nightPrices.length)
+    throw new InputError('Supply each booked night only once.');
+  const priced = mode==='nights' && splits ? reviseNightSplit(old,{amount,spread,splits},
+    a.nightPrices && Object.fromEntries(a.nightPrices.map(n=>[n.day,minor(n.amount)]))) : {splits};
   return validateEntry({ id: old?.id ?? crypto.randomUUID(), groupID: group.id, title: a.title ?? old?.title,
     amount, currency, paidBy: a.payers && !a.payer ? a.payers[0].member : payer,
-    exchange, bill, spread, category:a.category??old?.category, splits, kind: 'expense', splitMode: mode, createdAt,
+    exchange, bill, spread, category:a.category??old?.category, ...priced, kind: 'expense', splitMode: mode, createdAt,
     payers, notes: a.notes ?? old?.notes, handled: old?.handled, phase: a.phase === 'auto' ? null : a.phase ?? old?.phase,
     ...pendingFields(a, old) }, ids,old?.bill,{reconcileBill:true});
 }
@@ -428,6 +433,13 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     await ledger('/v1/entries/'+e.id+'/handled',{handled});
     return { id: e.id, handled };
   }
+  if (name==='expenses_handled-amounts') {
+    const e=snapshot.entries.find(e=>e.id===a.expense && e.groupID===group.id && e.kind==='expense');
+    if (!e) throw new HTTPError(404,'Expense not found.');
+    return ledger('/v1/entries/'+e.id+'/handled-amounts',a.action ? {
+      action:a.action,report:a.report,amount:a.amount===undefined ? undefined : minor(a.amount),creditor:a.receiver,currency:a.currency,
+    } : undefined);
+  }
   if (name==='expenses_handled-response') {
     const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
     if (!e) throw new HTTPError(404,'Expense not found.');
@@ -564,12 +576,18 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   }
   if (name === 'expenses_edit' || name === 'expenses_delete') {
     const before = snapshot.entries.find(e => e.groupID === group.id && e.id === a.expense);
-    if (before && !before.editable && !(name === 'expenses_edit' && (await ledger<{canResolve:boolean}>(`/v1/entries/${before.id}/dispute`)).canResolve))
-      throw new HTTPError(404,'Your expense was not found.');
-    if (!before) throw new HTTPError(404,'Your expense was not found.');
+    if (!before || (name === 'expenses_delete' && !before.editable))
+      throw new HTTPError(404,'Expense not found.');
+    if (name === 'expenses_edit' && !group.members.some(member => member.userID === user && !member.removed))
+      throw new HTTPError(403,'You are not an active member of this group.');
+    if (before.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
     if (before.kind === 'settlement' || (before.kind === 'refund' && name === 'expenses_edit')) throw new InputError(before.kind === 'refund' ? 'Delete the refund and record it again to change it.' : 'Select an expense.');
-    const resolving = snapshot.disputes?.some(d => d.entryID === before.id);
-    const after = name === 'expenses_edit' ? makeExpense(resolving ? {...a,pending:false} : a, group, before) : null;
+    const resolving = snapshot.disputes?.some(d => d.entryID === before.id && d.canResolve);
+    const original = { ...before, phase: before.phase ?? null };
+    const draft = name === 'expenses_edit' ? makeExpense(resolving ? {...a,pending:false} : a, group, before) : null;
+    const editPayload = draft && { original, entry: { ...draft, phase: a.phase === 'auto' ? null : draft.phase }, reason:a.reason, disputeReply:a.disputeReply };
+    const checked = editPayload && await ledger<{entry:Entry;balanceChanges:Record<string,number>}>(`/v1/entries/${before.id}/edit-preview`,editPayload);
+    const after = checked ? checked.entry : null;
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([name,before,after,a.reason ?? null,...(a.disputeReply !== undefined ? [a.disputeReply] : [])])));
     const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
     // Keep the stored representation in the revision, and present nights and member names as in expenses_show.
@@ -577,8 +595,10 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       ...entry, ...expenseDetails(entry), phaseOverride: entry.phase,
       splitNames: entry.splits.map(p => ({...p, name: nameOf(p.memberID)})),
     });
+    const balanceChanges=after ? Object.entries(expenseBalanceChanges(before,after)).map(([memberID,amount])=>({memberID,name:nameOf(memberID),amount})) : [];
     const edit = after && {
       before: editDetails(before),
+      ...(balanceChanges.length ? {balanceChanges} : {}),
       after: editDetails({ ...after, receiptIDs: before.receiptIDs }),
     };
     if (!a.yes) {
@@ -586,11 +606,11 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       // These fields are stored outside the editable entry payload.
       const { recurrence, editable, commentCount, likeCount, likedByMe } = before;
       return { preview: true, before: edit.before,
-        after: { ...edit.after, recurrence, editable, commentCount, likeCount, likedByMe }, revision };
+        after: { ...edit.after, recurrence, editable, commentCount, likeCount, likedByMe }, balanceChanges:edit.balanceChanges, revision };
     }
     if (a.revision !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
     const action = after ? 'edit' : 'delete';
-    await ledger(`/v1/entries/${before.id}/${action}`, { original: { ...before, phase: before.phase ?? null }, entry: after && { ...after, phase: a.phase === 'auto' ? null : after.phase }, reason: a.reason, disputeReply: a.disputeReply });
+    await ledger(`/v1/entries/${before.id}/${action}`, editPayload ?? {original,reason:a.reason});
     return { applied: true, id: a.expense, category: after?.category, phase: after && expenseTripPhase(group,after), ...edit };
   }
   const entries = snapshot.entries.filter(e => e.groupID === group.id);

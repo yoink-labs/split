@@ -8,6 +8,9 @@ struct AddExpenseView: View {
     var original: LedgerEntry? = nil
     var resolvingDispute = false
     @State private var disputeReply = ""
+    @State private var nightPrices = ""
+    @State private var lodgingReview: ExpenseStore.ExpenseEditPreview?
+    @State private var showsLodgingReview = false
     var draft: ReceiptDraft? = nil
     var onSaved: (() -> Void)? = nil
 
@@ -72,8 +75,18 @@ struct AddExpenseView: View {
             return leftIsMe == rightIsMe ? left.name.localizedStandardCompare(right.name) == .orderedAscending : leftIsMe
         }
     }
+    private var hasDispute: Bool { store.state.snapshot.disputes?.contains { $0.entryID == original?.id } == true }
+    private var canSetPending: Bool {
+        guard let original else { return true }
+        guard !hasDispute else { return false }
+        return original.editable == true || original.allPayers.contains { payer in
+            current.members.contains { $0.id == payer.memberID && $0.userID == session.userID && $0.removed != true }
+        }
+    }
+    private var reviewsLodging: Bool { original?.usesNights == true && mode == .nights && !store.isDemo }
     private var canSetHandled: Bool {
-        guard original != nil else { return true }
+        guard let original else { return true }
+        guard !hasDispute, original.handledAmounts?.isEmpty != false else { return false }
         guard let userID = session.userID else { return false }
         return current.members.contains { $0.userID == userID && $0.removed != true }
     }
@@ -203,7 +216,7 @@ struct AddExpenseView: View {
                                     receiptCard
                                     categoryCard
                                     notesCard
-                                if resolvingDispute { disputeReplyCard }
+                                    if resolvingDispute { disputeReplyCard }
                                     if repeatAllowed { repeatCard }
                                 }
                                 .frame(maxWidth: .infinity)
@@ -219,6 +232,7 @@ struct AddExpenseView: View {
                                 spreadCard
                                 categoryCard
                                 notesCard
+                                if resolvingDispute { disputeReplyCard }
                                 if repeatAllowed { repeatCard }
                             }
                         }
@@ -235,6 +249,12 @@ struct AddExpenseView: View {
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .background(AppBackground())
+            .alert("Review lodging changes", isPresented: $showsLodgingReview, presenting: lodgingReview) { review in
+                Button("Save changes") { Task { await save(another: false, reviewed: review.entry) } }
+                Button("Cancel", role: .cancel) { lodgingReview = nil }
+            } message: { review in
+                Text(lodgingReviewText(review))
+            }
             .navigationTitle(original == nil ? "New expense" : "Edit expense")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -441,12 +461,13 @@ struct AddExpenseView: View {
                     }
                 }
                 .tint(Palette.amber)
-                .disabled(handled)
+                .disabled(handled || !canSetPending)
                 .accessibilityIdentifier("composer-pending")
                 if pending {
                     TextField("Why is it pending? (optional)", text: $pendingNote, axis: .vertical)
                         .lineLimit(1...3)
                         .font(.subheadline)
+                        .disabled(!canSetPending)
                         .accessibilityIdentifier("composer-pending-note")
                     if pendingNote.count > 450 {
                         Text("\(pendingNote.count)/500").font(.caption2.monospacedDigit())
@@ -772,6 +793,15 @@ struct AddExpenseView: View {
                 if spreading {
                     DatePicker("First day", selection: $spreadStart, displayedComponents: .date)
                     DatePicker("End date (excluded)", selection: $spreadEnd, displayedComponents: .date)
+                    if reviewsLodging {
+                        DisclosureGroup("Enter actual nightly prices") {
+                            TextField("One date and price per line", text: $nightPrices, axis: .vertical)
+                                .textInputAutocapitalization(.never)
+                                .lineLimit(3...7)
+                            Text("Supply every booked night if the merchant repriced the stay.")
+                                .font(.caption)
+                        }
+                    }
                     if mode == .nights && !itemized {
                         Text("Plain night counts start on the first day.")
                             .font(.caption)
@@ -1187,7 +1217,7 @@ struct AddExpenseView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if saving { ProgressView().tint(Palette.hero) }
-                        Text(saving ? "Saving…" : "Save expense")
+                        Text(saving ? "Working…" : reviewsLodging ? "Review changes" : "Save expense")
                         if !saving, let total = totalAmount {
                             Text(Money.text(total, currency))
                                 .font(.splitAmount(14, weight: .semibold))
@@ -1222,13 +1252,49 @@ struct AddExpenseView: View {
         }
     }
 
-    private func save(another: Bool) async {
+    private func lodgingReviewText(_ review: ExpenseStore.ExpenseEditPreview) -> String {
+        guard let original else { return "" }
+        let settlement = review.entry.exchange?.target ?? review.entry.currency
+        let balances = Ledger.balances(store.entries.filter { $0.groupID == group.id }, currency: settlement)
+        return current.members.compactMap { member in
+            let before = original.splits.first { $0.memberID == member.id }?.amount ?? 0
+            let after = review.entry.splits.first { $0.memberID == member.id }?.amount ?? 0
+            let delta = review.balanceChanges[member.id] ?? 0
+            guard before != 0 || after != 0 || delta != 0 else { return nil }
+            let net = balances[member.id, default: 0] + delta
+            let result = net > 0 ? "group credit \(Money.text(net, settlement))" :
+                net < 0 ? "owes the group \(Money.text(-net, settlement))" : "settled in the group"
+            let change = delta == 0 ? "" : " · \(result)"
+            return "\(member.name): \(Money.text(before, original.currency)) → \(Money.text(after, review.entry.currency))\(change)"
+        }.joined(separator: "\n")
+    }
+
+    private func actualNightPrices() throws -> [String: Int64]? {
+        var prices: [String: Int64] = [:]
+        for line in nightPrices.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            if fields.isEmpty { continue }
+            guard fields.count == 2, prices[fields[0]] == nil, let cost = Money.parse(fields[1]) else {
+                throw LedgerError.invalid("Use one date and price per line, with each date listed once.")
+            }
+            prices[fields[0]] = cost
+        }
+        return prices.isEmpty ? nil : prices
+    }
+
+    private func save(another: Bool, reviewed: LedgerEntry? = nil) async {
         guard !saving, !reading, !repeatWorking else { return }
         saving = true
         error = nil
         defer { saving = false }
         do {
-            let entry = try buildEntry()
+            let entry = try reviewed ?? buildEntry()
+            if reviewed == nil, reviewsLodging, let original {
+                lodgingReview = try await store.previewExpenseEdit(original, to: entry,
+                    disputeReply: resolvingDispute ? disputeReply : nil, nightPrices: actualNightPrices())
+                showsLodgingReview = true
+                return
+            }
             try await store.saveReceipted(entry, original: original, photos: photos,
                                           reason: resolvingDispute ? nil : String(reason.prefix(500)),
                                           disputeReply: resolvingDispute ? disputeReply : nil)

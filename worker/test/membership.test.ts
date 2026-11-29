@@ -67,13 +67,15 @@ it('claims a verified address and merges both sides of historical expenses and s
   expect(balances(snap.entries,'USD')).toEqual({[ownerSeat]:1000,[existing]:-1000});
   await call(owner,'/v1/entries',expense); // receipt survives the merge
 });
-it('allows the author to correct or delete an entry and prevents resurrection',async()=>{
+it('lets active members edit and reserves deletion for the recorder',async()=>{
   await group(); await call(owner,`/v1/groups/${groupID}/members`,{id:placeholder,name:'Guest'});
   await call(owner,'/v1/entries',expense);
   const edit='/v1/entries/'+expense.id+'/edit', remove='/v1/entries/'+expense.id+'/delete';
   const update={original:expense,entry:{...expense,title:'Lunch'}};
-  await expect(call(guest,edit,update)).rejects.toThrow('Only the person');
-  await call(owner,edit,update); await call(owner,edit,update);
+  await expect(call(guest,edit,update)).rejects.toMatchObject({status:403});
+  await call(guest,'/v1/join',{token:(await invitation()).code});
+  await call(guest,edit,update); await call(guest,edit,update);
+  await expect(call(guest,remove,{original:update.entry})).rejects.toMatchObject({status:403});
   await expect(call(owner,edit,{original:expense,entry:{...expense,title:'Taxi'}})).rejects.toThrow('changed');
   await expect(call(owner,remove,{original:expense})).rejects.toThrow('changed');
   expect((await snapshot(owner)).entries[0].title).toBe('Lunch');

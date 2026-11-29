@@ -735,6 +735,37 @@ private struct ActiveInviteResponse: Decodable {
         let canRespond: Bool
     }
 
+    struct HandledAmountReport: Decodable, Identifiable {
+        let id: String
+        let debtor: String
+        let creditor: String
+        let currency: String
+        let amount: Int64
+        let decision: String?
+        let canRespond: Bool
+    }
+
+    struct HandledAmountDetails: Decodable {
+        let options: [HandledAmount]
+        let reports: [HandledAmountReport]
+    }
+
+    func handledAmounts(_ entryID: String) async throws -> HandledAmountDetails {
+        let data = try await request(path: "/v1/entries/\(entryID)/handled-amounts")
+        return try JSONDecoder().decode(HandledAmountDetails.self, from: data)
+    }
+
+    func changeHandledAmount(_ entryID: String, action: String, report: String, amount: Int64? = nil, line: HandledAmount? = nil) async throws {
+        var fields: [String: Any] = ["action": action, "report": report]
+        if let amount, let line {
+            fields["amount"] = amount
+            fields["creditor"] = line.creditor
+            fields["currency"] = line.currency
+        }
+        _ = try await post("/v1/entries/\(entryID)/handled-amounts", JSONSerialization.data(withJSONObject: fields))
+        await sync()
+    }
+
     func handledReport(_ entryID: String) async throws -> HandledReport? {
         struct Response: Decodable { let report: HandledReport? }
         let data = try await request(path: "/v1/entries/\(entryID)/handled-response")
@@ -819,7 +850,9 @@ private struct ActiveInviteResponse: Decodable {
     }
 
     func change(_ original: LedgerEntry, to replacement: LedgerEntry?, reason: String? = nil) async throws {
-        guard demo || original.editable == true else { throw LedgerError.invalid("Only the person who recorded this entry can change it.") }
+        if replacement == nil && !demo && original.editable != true {
+            throw LedgerError.invalid("Only the person who recorded this entry can delete it.")
+        }
         if demo {
             var next = state
             next.snapshot.entries.removeAll { $0.id == original.id }
@@ -873,6 +906,19 @@ private struct ActiveInviteResponse: Decodable {
         var next = state
         next.receiptDrafts?.removeAll { $0.id == id }
         try persist(next)
+    }
+
+    struct ExpenseEditPreview: Decodable {
+        let entry: LedgerEntry
+        let balanceChanges: [String: Int64]
+    }
+
+    func previewExpenseEdit(_ original: LedgerEntry, to replacement: LedgerEntry, disputeReply: String?, nightPrices: [String: Int64]?) async throws -> ExpenseEditPreview {
+        var payload = try entryRevision(original, replacement, reason: nil)
+        payload["disputeReply"] = disputeReply
+        payload["nightPrices"] = nightPrices
+        let data = try await post("/v1/entries/\(original.id)/edit-preview", JSONSerialization.data(withJSONObject: payload))
+        return try JSONDecoder().decode(ExpenseEditPreview.self, from: data)
     }
 
     func saveReceipted(_ entry: LedgerEntry, original: LedgerEntry?, photos: [ReceiptPhoto], reason: String? = nil, disputeReply: String? = nil) async throws {

@@ -114,7 +114,7 @@ describe('Group tools',()=>{
     const snapshot=async()=> (await call('/v1/snapshot')).entries.find((e:Entry)=>e.id===charge.id) as Entry;
     const original=await snapshot();
     const updated={...original,exchange:{...original.exchange!,statementAmount:1901}};
-    await expect(call(editPath,{original,entry:updated},'stranger')).rejects.toThrow('recorded');
+    await expect(call(editPath,{original,entry:updated},'stranger')).rejects.toMatchObject({status:403});
     await expect(call(editPath,{original,entry:{...updated,exchange:{...updated.exchange,statementAmount:19.01}}})).rejects.toThrow('statement');
     await call(editPath,{original,entry:updated});
     const saved=await snapshot();

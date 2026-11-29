@@ -29,6 +29,8 @@ const actions: Record<string, string> = {
   "receipt-people": "updated the people on", pair: "paired", move: "moved", detach: "detached", schedule: "updated the schedule for",
   dispute: "disputed", "dispute-edit": "resolved the dispute by editing",
   "dispute-dismiss": "dismissed the dispute on", "dispute-withdraw": "withdrew the dispute on",
+  "handle-amount": "reported a handled amount on", "handle-amount-approve": "confirmed a handled amount on",
+  "handle-amount-decline": "denied a handled amount on",
   recurring: "recorded", resolve: "resolved", "payment-methods": "updated group payment methods for",
 };
 const labels: Record<string, string> = {

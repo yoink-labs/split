@@ -10,7 +10,8 @@ const [origin = "http://127.0.0.1:4179", mode] = process.argv.slice(2);
 assert.ok(mode === undefined || mode === "--baseline", "Expected --baseline or no mode");
 const baseline = mode === "--baseline";
 const group = "/g/grp-ba-trip";
-const detail = '[aria-label="Expense details"]';
+const detail = ':is([aria-label="Expense details"], dialog.ledger-sheet[open])';
+const rowOpener = ":is(.ledger-entry-link, .ledger-row-open)";
 const filters = 'button[aria-controls="transaction-filters"]';
 const transactionSearch = 'input[aria-label="Search transactions"]';
 const count = '.ledger-filter-foot [role="status"]';
@@ -92,7 +93,11 @@ function browserSuite(viewport) {
 
   function rowTitles(selector) {
     const { text } = read(selector);
-    return text.split(/\n\s*\n/).map((block) => {
+    // The shared table places the date before the title at both widths.
+    // The baseline table starts with the title instead.
+    const dateColumn = /(?:^|\n\n)\t*[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?\n+(?:\d{4}\n+)?/;
+    const blocks = text.search(dateColumn) === 0 ? text.split(dateColumn).filter(Boolean) : text.split(/\n\s*\n/);
+    return blocks.map((block) => {
       const title = block.split("\n")[0].trim();
       if (title !== "Uber to Obelisco") return title;
       const amount = block.match(/\$\d+\.\d{2}/)?.[0];
@@ -109,7 +114,7 @@ function browserSuite(viewport) {
       assert.doesNotMatch(read(activeFilters).text, /Clear filters/);
     }
     if (!expected.length) {
-      assert.equal(read(".group-ledger .txn-empty").text, "No transactions match these filters.");
+      assert.equal(read(".group-ledger :is(.txn-empty, .ledger-rows-empty)").text, "No transactions match these filters.");
       return;
     }
     const actual = grouped
@@ -247,7 +252,9 @@ function browserSuite(viewport) {
         expectRows([rows.airbnb]);
         click(filters);
         expectRows([rows.airbnb]);
-        click('[data-entry-id="e-ba-airbnb"] .ledger-entry-link');
+        const airbnbRow = `[data-entry-id="e-ba-airbnb"] ${rowOpener}`;
+        assert.equal(read(airbnbRow).text, rows.airbnb);
+        click(airbnbRow);
         assert.equal(read(`${detail} h3`).text, rows.airbnb);
         click(`${detail} button[aria-label="Close"]`);
         expectRows([rows.airbnb]);

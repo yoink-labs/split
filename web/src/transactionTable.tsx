@@ -1,9 +1,11 @@
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { categoryMeta } from "./categories";
+import { avatarStyleFor, categoryMeta } from "./categories";
 import { moneyCompact, shortDate, type Expense, type Group } from "./data";
-import { useHomeMoney } from "./homeMoney";
+import { entryIsEstimated, useHomeMoney } from "./homeMoney";
+import { LedgerRows, type LedgerRowData } from "./ledgerRows";
+import { ledgerAmountText } from "./ledgerPresentation";
 import { CategoryIcon } from "./ui";
 import { openItems, transactionPayerNames, transactionTitle } from "./transactionFilters";
 import "./analytics.css";
@@ -13,13 +15,7 @@ export interface ExtraColumn {
   cell: (entry: Expense) => ReactNode;
 }
 
-/**
- * Every transaction list in the web app: a bounded scroll frame with a sticky header, pages of
- * `pageSize` rows, and an optional link to the full ledger. It never grows past its frame.
- */
-export function TransactionTable({
-  g, entries, all = entries, label, selectRow, pageSize = 50, inspectedID, onInspect, extra, viewAll, header, empty = "No transactions yet.", size = "full",
-}: {
+interface TransactionTableProps {
   g: Group;
   entries: Expense[];
   /** Every entry in the group, so a refund can name its original even when filters hide it. */
@@ -35,7 +31,66 @@ export function TransactionTable({
   empty?: string;
   /** `compact` uses a shorter frame for panels on the Overview and Analytics tabs. */
   size?: "full" | "compact";
-}) {
+}
+
+export function TransactionTable(props: TransactionTableProps) {
+  return props.size === "compact" ? <CompactTransactions {...props} /> : <GroupTransactionRows {...props} />;
+}
+
+function GroupTransactionRows({
+  g, entries, all = entries, label, selectRow, pageSize = 50, inspectedID, onInspect, extra, viewAll, header, empty = "No transactions yet.",
+}: TransactionTableProps) {
+  const { home, project } = useHomeMoney();
+  const originals = new Map(all.map((entry) => [entry.id, entry]));
+  const rows: LedgerRowData[] = entries.map((entry) => {
+    const payment = entry.kind === "settlement";
+    const refund = entry.kind === "refund";
+    const original = refund && entry.refundOf ? originals.get(entry.refundOf) : undefined;
+    const phase = expenseTripPhase(g, entry);
+    const open = openItems(entry);
+    const source = transactionPayerNames(g, entry);
+    const projected = project(entry);
+    const multiplier = refund ? 1 : -1;
+    const foreign = entry.currency !== home || entryIsEstimated(entry, home);
+    const annotations = [
+      phase && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
+      original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
+      entry.pendingNote && entry.pending && <span key="pending" className="ledger-pending-note">{entry.pendingNote}</span>,
+      !!entry.combinedCount && <span key="combined" className="tag">Combined</span>,
+      entry.handled && <span key="handled" className="tag tag-pos">Handled</span>,
+      open > 0 && <span key="open" className="tag tag-warn">{open} open</span>,
+      !open && (entry.bill || !!entry.receiptIDs?.length) && <span key="receipt" className="tag">Receipt</span>,
+      !!entry.commentCount && <span key="comments">{entry.commentCount} {entry.commentCount === 1 ? "comment" : "comments"}</span>,
+      entry.recurrence && entry.recurrence !== "off" && <span key="recurrence" className="tag tag-primary">{entry.recurrence}</span>,
+    ].filter(Boolean);
+    return {
+      entry,
+      description: transactionTitle(g, entry),
+      source,
+      sourceColor: source ? avatarStyleFor(source).bg : undefined,
+      type: payment ? "Payment" : refund ? (entry.refundOf ? "Refund" : "Credit") : "Expense",
+      amount: {
+        cents: multiplier * (projected?.amount ?? entry.amount),
+        currency: projected?.currency ?? entry.currency,
+        approximate: !!projected && foreign,
+        unavailable: !projected,
+      },
+      original: !projected ? "Rate unavailable"
+        : foreign ? ledgerAmountText({ cents: multiplier * entry.amount, currency: entry.currency }) : undefined,
+      amountNote: entry.pending ? "Pending" : undefined,
+      metadata: annotations.length ? annotations : undefined,
+    };
+  });
+  return <div className="card txn-card">
+    <LedgerRows rows={rows} label={label} sourceLabel="Paid by" pageSize={pageSize} empty={empty}
+      selectedID={inspectedID} onInspect={onInspect} selectRow={selectRow} extra={extra} viewAll={viewAll} header={header} />
+  </div>;
+}
+
+/** Overview and drill-down panels keep their existing short, bounded frame. */
+function CompactTransactions({
+  g, entries, all = entries, label, selectRow, pageSize = 50, inspectedID, onInspect, extra, viewAll, header, empty = "No transactions yet.",
+}: TransactionTableProps) {
   const homeMoney = useHomeMoney();
   const frame = useRef<HTMLDivElement>(null);
   const [requested, setPage] = useState(0);
@@ -60,7 +115,7 @@ export function TransactionTable({
   }
 
   return (
-    <div className={"card txn-card txn-" + size}>
+    <div className="card txn-card txn-compact">
       {header && <div className="card-head txn-head">{header}</div>}
       <div ref={frame} className="txn-frame" tabIndex={0} role="region" aria-label={label}>
         <table className="ledger-table transaction-table txn-table">

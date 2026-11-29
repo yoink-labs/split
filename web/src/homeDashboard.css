@@ -32,20 +32,16 @@
 .personal-stack { display: grid; gap: 14px; min-width: 0; }
 .personal-panel { min-width: 0; padding: 12px 14px; }
 .personal-spend-totals { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-.personal-breakdowns { display: grid; gap: 16px; }
-.personal-group-filter, .personal-group-row, .personal-transaction {
+.personal-group-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 0; color: var(--ink); width: 100%;
 }
-.personal-group-filter { border: 0; background: none; border-bottom: 1px solid var(--border); text-align: start; cursor: pointer; }
-.personal-group-filter[aria-pressed="true"] { background: var(--surface-2); font-weight: 600; }
-.personal-group-filter:last-child { border-bottom: 0; }
-:is(.personal-group-filter, .personal-group-row, .personal-transaction, .personal-person summary):hover { background: var(--surface-hover); }
-.personal-group-row + .personal-group-row, .personal-transaction + .personal-transaction, .personal-person + .personal-person { border-top: 1px solid var(--border); }
+:is(.personal-group-row, .personal-person summary):hover { background: var(--surface-hover); }
+.personal-group-row + .personal-group-row, .personal-person + .personal-person { border-top: 1px solid var(--border); }
 .personal-group-row > strong { min-width: 0; overflow-wrap: anywhere; }
-.personal-group-row > span, .personal-transaction > span:last-child { text-align: end; }
-.personal-group-row > span > span, .personal-transaction > span:last-child > span { display: block; }
-.personal-group-row small, .personal-transaction small { display: block; color: var(--muted); font-size: 12px; }
+.personal-group-row > span { text-align: end; }
+.personal-group-row > span > span { display: block; }
+.personal-group-row small { display: block; color: var(--muted); font-size: 12px; }
 .personal-person summary { display: flex; cursor: pointer; align-items: center; gap: 10px; padding: 12px 0; }
 .personal-person summary::-webkit-details-marker { display: none; }
 .personal-person summary strong, .personal-person summary .num { display: block; }
@@ -55,9 +51,8 @@
 .personal-transfer { border-inline-start: 2px solid var(--border); margin: 0 0 10px 15px; padding: 4px 0 4px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .personal-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0; }
 .personal-filters > .picker { flex: 1 1 140px; max-width: 240px; }
-.personal-transaction > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #personal-transactions { scroll-margin-top: 18px; }
-.personal-empty, .personal-more { margin-top: 10px; }
+.personal-empty { margin-top: 10px; }
 .personal-home a:focus-visible, .personal-home summary:focus-visible, .personal-home button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 850px) { .personal-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
@@ -66,6 +61,95 @@
   .personal-balance-row dl > div:first-child { padding-inline-start: 0; }
   .personal-balance-row dl > div, .personal-spend-totals > div { padding-inline: 7px; }
   .personal-filters > .picker { flex-basis: 120px; max-width: none; }
-  .personal-home :is(.personal-group-filter, .personal-group-row, .personal-transaction, summary, .btn) { min-height: 44px; }
-  .personal-transaction > span:last-child { max-width: 47%; }
+  .personal-home :is(.personal-group-row, summary, .btn) { min-height: 44px; }
+}
+
+.personal-spend-section { display: grid; gap: 16px; }
+.personal-spend-card { min-width: 0; padding: 20px; }
+.personal-spend-card p.muted { font-size: 13px; }
+.personal-spend-card button { touch-action: manipulation; }
+.personal-spend-header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; }
+.personal-spend-header h2 { overflow-wrap: anywhere; }
+.personal-spend-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.personal-spend-controls > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.personal-spend-segments { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-2); }
+.personal-spend-segments button {
+  padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.personal-spend-segments button:is(:hover, [aria-pressed="true"]) { color: var(--ink); }
+.personal-spend-segments button[aria-pressed="true"] { border-color: var(--border); background: var(--surface); }
+.personal-spend-groups, .personal-spend-legend, .personal-spend-list { list-style: none; margin: 0; padding: 0; }
+.personal-spend-groups { margin-top: 12px; }
+.personal-spend-groups li + li, .personal-spend-list li + li { border-top: 1px solid var(--border); }
+.personal-spend-groups button, .personal-spend-legend button {
+  display: block; width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left;
+}
+.personal-spend-groups button { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+.personal-spend-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; line-height: 1.375; overflow-wrap: anywhere; }
+.personal-spend-name i, .personal-spend-meta i { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
+.personal-spend-group-amount { flex: 0 1 auto; text-align: right; font-size: 12px; }
+.personal-spend-group-amount small { display: block; font-size: 11px; color: var(--muted); }
+
+.personal-spend-chart { display: grid; align-items: center; gap: 20px; margin-top: 20px; }
+.personal-spend-ring { position: relative; width: 100%; max-width: 340px; aspect-ratio: 1; margin-inline: auto; }
+.personal-spend-ring svg { display: block; width: 100%; height: 100%; }
+.personal-spend-arc { cursor: pointer; }
+.personal-spend-arc:hover { opacity: .82; }
+.personal-spend-center {
+  position: absolute; inset: 50% auto auto 50%; width: 53%; transform: translate(-50%, -50%);
+  display: grid; gap: 2px; text-align: center; pointer-events: none; overflow-wrap: anywhere;
+}
+.personal-spend-center strong { font-size: 22px; line-height: 28px; font-weight: 600; }
+.personal-spend-center > span { font-size: 11px; line-height: 1.25; color: var(--muted); }
+.personal-spend-legend { display: grid; gap: 4px; min-width: 0; }
+.personal-spend-legend button { padding: 8px 10px; border-radius: 12px; }
+.personal-spend-legend button:enabled { cursor: pointer; }
+.personal-spend-legend button:disabled { opacity: 1; }
+.personal-spend-legend-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.personal-spend-legend-amounts { flex: 0 0 auto; display: flex; align-items: baseline; gap: 12px; font-size: 12px; text-align: right; }
+.personal-spend-legend-amounts > span { min-width: 40px; color: var(--muted); }
+.personal-spend-legend-amounts > strong { min-width: 80px; font-weight: 600; }
+.personal-spend-rail, .personal-spend-rail > i { display: block; height: 6px; border-radius: 999px; }
+.personal-spend-rail { margin-top: 6px; background: var(--surface-2); overflow: hidden; }
+.personal-spend-rail > i { max-width: 100%; }
+.personal-spend-groups button:is(:hover, [aria-pressed="true"]),
+.personal-spend-legend button:is(:enabled:hover, [aria-pressed="true"]) { background: var(--surface-2); }
+
+.personal-spend-transactions { display: flex; flex-direction: column; }
+.personal-spend-table-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 8px; }
+.personal-spend-list-total { grid-column: 1 / -1; }
+.personal-spend-table-head > div { min-width: 0; }
+.personal-spend-truncate, .personal-spend-table-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personal-spend-table-head select {
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600;
+}
+.personal-spend-list-frame { position: relative; flex: 1; margin-top: 12px; }
+.personal-spend-scroll { margin-inline: -12px; max-height: 420px; overflow: auto; border-top: 1px solid var(--border); }
+.personal-spend-list a { display: block; padding: 8px 12px; color: var(--ink); }
+.personal-spend-list a:hover { background: var(--surface-hover); }
+.personal-spend-list a:focus-visible { outline-offset: -2px; }
+.personal-spend-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 500; }
+.personal-spend-line > .num { flex: 0 0 auto; }
+.personal-spend-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.personal-spend-meta i { width: 6px; height: 6px; }
+.personal-spend-meta > :not(.personal-spend-truncate) { flex-shrink: 0; }
+.personal-spend-pending { color: var(--warn); font-weight: 600; }
+.personal-spend-money-meta { flex-wrap: wrap; column-gap: 8px; }
+.personal-spend-list-empty { padding: 12px; }
+.personal-spend-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+.personal-spend-pages > div { display: flex; gap: 4px; }
+
+@media (min-width: 1280px) {
+  .personal-spend-section { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); }
+  .personal-spend-list-frame { min-height: 420px; }
+  .personal-spend-scroll { position: absolute; inset: 0; max-height: none; }
+}
+@media (min-width: 1536px) {
+  .personal-spend-chart { grid-template-columns: minmax(260px, .9fr) minmax(0, 1.1fr); gap: 24px; }
+}
+@media (pointer: coarse) {
+  .personal-spend-controls button, .personal-spend-groups button, .personal-spend-legend button,
+  .personal-spend-pages button, .personal-spend-table-head select { min-height: 44px; }
 }

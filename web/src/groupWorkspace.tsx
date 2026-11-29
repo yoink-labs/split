@@ -591,6 +591,11 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
   );
   const perspectivePeople = useMemo(() => groupPerspectiveMembers(g, entries), [g, entries]);
   const perspective = perspectivePeople.find((member) => member.id === query.get(groupPerspectiveParam));
+  const perspectiveID = perspective?.id ?? "";
+  const [overviewDailyScope, setOverviewDailyScope] = useState({ perspectiveID, memberID: perspectiveID });
+  if (overviewDailyScope.perspectiveID !== perspectiveID) {
+    setOverviewDailyScope({ perspectiveID, memberID: perspectiveID });
+  }
 
   function selectPerspective(id: string) {
     const params = new URLSearchParams(query);
@@ -916,7 +921,8 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               </button>
             </div>
           </section>
-          <DailyCostView g={g} entries={entries} memberID={perspective?.id ?? ""} onMemberChange={selectPerspective} onInspect={setInspectID} />
+          <DailyCostView g={g} entries={entries} memberID={overviewDailyScope.memberID}
+            onMemberChange={(memberID) => setOverviewDailyScope({ perspectiveID, memberID })} onInspect={setInspectID} />
         </div>
       )}
 

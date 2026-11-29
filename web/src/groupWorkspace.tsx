@@ -758,6 +758,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               <div className="metric-sub">
                 {groupSpending.rows.length} {groupSpending.rows.length === 1 ? "entry" : "entries"}
                 {groupSpending.estimated && ` · ≈ converted to ${homeMoney.home}`}
+                {groupSpending.excluded > 0 && ` · ${groupSpending.excluded} without a rate`}
               </div>
             </div>
             <div className="metric-cell">
@@ -841,7 +842,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                 size="compact"
                 share={perspective ? { memberID: perspective.id, label: overviewShareLabel } : undefined}
                 pageSize={25}
-                label="Recent transactions"
+                label={perspective ? `${overviewShareLabel} transactions` : "Recent transactions"}
                 inspectedID={inspected?.id}
                 onInspect={setInspectID}
                 empty={perspective ? "No spending for this member yet." : "No transactions yet. Add an expense to get started."}

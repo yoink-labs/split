@@ -57,6 +57,7 @@ export function TransactionTable({
     const originalCents = cents(entry);
     const annotations = [
       phase && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
+      compact && refund && <span key="refund-kind" className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>,
       original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
       entry.pendingNote && entry.pending && <span key="pending" className="ledger-pending-note">{entry.pendingNote}</span>,
       !!entry.combinedCount && <span key="combined" className="tag">Combined</span>,

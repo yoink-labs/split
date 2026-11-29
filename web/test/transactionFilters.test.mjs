@@ -13,6 +13,7 @@ after(() => vite.close());
 
 const { filterTransactions, transactionTitle } = await vite.ssrLoadModule("/src/transactionFilters.ts");
 const { shortDate } = await vite.ssrLoadModule("/src/data.ts");
+const { groupPerspectiveMembers } = await vite.ssrLoadModule("/src/groupPerspective.ts");
 
 const group = {
   kind: "trip",
@@ -85,6 +86,25 @@ test("payer and participant filters represent different roles, including multi-p
   assert.deepEqual(ids({ person: "m" }), []);
   assert.deepEqual(ids({ person: "h" }), ["payment"]);
   assert.deepEqual(ids({ payer: "m", person: "a" }), ["hotel", "refund"]);
+});
+
+test("a group perspective matches payer or split by seat ID and leaves account filters independent", () => {
+  const members = [
+    { id: "h", userID: "user-harris", name: "Harris Khan" },
+    { id: "m", userID: "user-maya", name: "Maya Lin" },
+    { id: "a", userID: null, name: "Arul", removed: true },
+    { id: "idle", userID: null, name: "Idle member" },
+    { id: "old", userID: null, name: "Unused archive", removed: true },
+  ];
+  const zero = entry("zero", { paidBy: "m", splits: [{ memberID: "h", amount: 0 }] });
+  assert.deepEqual(groupPerspectiveMembers({ ...group, members }, entries).map(({ id }) => id), ["h", "m", "a", "idle"]);
+  assert.deepEqual(ids({ perspectiveID: "h" }, [...entries, zero]),
+    ["hotel", "hotel-fixed", "credit", "payment", "open", "repeat"]);
+  assert.deepEqual(ids({ perspectiveID: "h", category: "Lodging" }), ["hotel", "hotel-fixed"]);
+  assert.deepEqual(ids({ perspectiveID: "h", memberID: "m", involved: true }), ["hotel"]);
+  assert.deepEqual(ids({ perspectiveID: "h", memberID: "a", owes: true }), ["hotel", "open", "repeat"]);
+  assert.deepEqual(ids({ perspectiveID: "idle" }), []);
+  assert.deepEqual(ids({ perspectiveID: "user-harris" }), []);
 });
 
 test("type, status, phase, search, date and quick filters intersect without changing row identity", () => {

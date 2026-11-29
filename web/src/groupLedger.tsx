@@ -3,7 +3,7 @@ import { phaseOptions } from "./tripFields";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CATEGORIES, categoryMeta } from "./categories";
-import { breakdown, isSpend, memberPath, moneyCompact, type Expense, type Group } from "./data";
+import { breakdown, isSpend, memberPath, moneyCompact, type Expense, type Group, type Person } from "./data";
 import { TransactionTable } from "./transactionTable";
 import { filterTransactions, transactionCategory, transactionPosition, type TransactionStatus, type TransactionType } from "./transactionFilters";
 import { useHomeMoney } from "./homeMoney";
@@ -18,14 +18,17 @@ const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFrac
 const shareOf = (amount: number, total: number) => total ? amount / total : 0;
 
 export function GroupLedger({
-  g, entries, memberID, view, category, onSelectCategory, inspectedID, onInspect,
+  g, entries, memberID, perspective, view, category, onSelectCategory, onClearPerspective, onClearFilters, inspectedID, onInspect,
 }: {
   g: Group;
   entries: Expense[];
   memberID?: string;
+  perspective?: Person;
   view: LedgerView;
   category: string;
   onSelectCategory: (category?: string) => void;
+  onClearPerspective: () => void;
+  onClearFilters: () => void;
   inspectedID?: string;
   onInspect: (id: string) => void;
 }) {
@@ -56,10 +59,12 @@ export function GroupLedger({
   const [owes, setOwes] = useState(false);
 
   const rows = view === "transactions"
-    ? filterTransactions(g, entries, { search, phase, category, payer, person, status, type, from, to, memberID, involved, owes })
+    ? filterTransactions(g, entries, {
+      search, phase, category, payer, person, status, type, from, to, memberID, involved, owes, perspectiveID: perspective?.id,
+    })
     : [];
   const hasAdvancedFilters = !!(category || payer || person || phase || status !== "all" || type || from || to || groupByPhase);
-  const hasFilters = !!(hasAdvancedFilters || search || involved || owes);
+  const hasFilters = !!(hasAdvancedFilters || search || involved || owes || perspective);
   const rangeInvalid = !!(from && to && from > to);
 
   function clearFilters() {
@@ -74,7 +79,7 @@ export function GroupLedger({
     setTo("");
     setInvolved(false);
     setOwes(false);
-    if (category) onSelectCategory();
+    if (category || perspective) onClearFilters();
     filtersToggle.current?.focus({ preventScroll: true });
   }
 
@@ -104,7 +109,8 @@ export function GroupLedger({
                 onClick={() => setShowFilters(!showFilters)}>Filters{hasAdvancedFilters ? " · Active" : ""}</button>
               {memberID && (
                 <div className="ledger-scopes" role="group" aria-label="Filter by your involvement">
-                  <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes} onClick={() => { setInvolved(false); setOwes(false); }}>Everyone</button>
+                  <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes && !perspective}
+                    onClick={() => { setInvolved(false); setOwes(false); if (perspective) onClearPerspective(); }}>Everyone</button>
                   <button type="button" className="btn btn-sm" aria-pressed={involved} onClick={() => setInvolved(!involved)}>I’m involved</button>
                   <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => setOwes(!owes)}>I owe</button>
                 </div>
@@ -152,7 +158,9 @@ export function GroupLedger({
                 onChange={(event) => setGroupByPhase(event.target.checked)} /> Group by trip phase</label>}
             </div>
             {hasFilters && <div className="ledger-filter-foot">
-              <p className="muted" role="status">{rows.length} of {entries.length} transactions</p>
+              <p className="muted" role="status">
+                {rows.length} of {entries.length} transactions{perspective && ` · Involving ${perspective.name}`}
+              </p>
               <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>
             </div>}
             {owes && <p className="muted ledger-note">Shows expenses where your share exceeds what you paid, excluding expenses marked handled. Settle Up shows what you owe after payments.</p>}
@@ -161,7 +169,7 @@ export function GroupLedger({
 
           {canCombine && chosen.length > 0 && <ExpenseCombinations group={g} chosen={chosen} select={select} onInspect={onInspect} />}
           {sections.map(({ label, rows }) => <TransactionTable
-            key={JSON.stringify([label, search, category, payer, person, status, involved, owes, phase, type, from, to])}
+            key={JSON.stringify([label, search, category, payer, person, status, involved, owes, phase, type, from, to, perspective?.id])}
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
             selectRow={canCombine ? entry => {

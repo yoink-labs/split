@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { categoryMeta } from "./categories";
 import { categoryChartColor } from "./chartColors";
 import { dailyCostPortions, dailySeries, filterDailyCategories, type CostDay, type DailyCostBasis } from "./dailySeries";
-import { entryPayers, moneyCompact, type Expense, type Group } from "./data";
+import { moneyCompact, type Expense, type Group } from "./data";
+import { groupPerspectiveMembers } from "./groupPerspective";
 import { useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
 import "./dailyCostView.css";
@@ -159,8 +160,7 @@ export function DailyCostView({ g, entries, memberID: scope, onMemberChange, fro
   const availableCodes = codesInPeriod.length ? codesInPeriod : codes;
   const currency = availableCodes.includes(preferredCurrency) ? preferredCurrency
     : availableCodes.includes(g.currency) ? g.currency : availableCodes[0] || (converted ? home : g.currency);
-  const people = g.members.filter(m => !m.removed || entries.some(e =>
-    e.splits.some(s => s.memberID === m.id) || entryPayers(e).some(payer => payer.memberID === m.id)));
+  const people = groupPerspectiveMembers(g, entries);
   return <section className="card daily-card" aria-label="Daily costs">
     <header className="daily-head"><h3>Daily costs</h3>
       <Picker label="Daily costs for" value={scope} onChange={onMemberChange} search={people.length > 8}

@@ -1,4 +1,5 @@
 // Group exports for the CLI and MCP. Amounts stay in integer minor units until formatted as decimals.
+import { exportSettlements, spendingDetails } from '../financeExport';
 import { settlementEntry } from '../exchange';
 import { breakdown, entryItems, grossItems } from '../items';
 import { Entry, entryPayers, entrySign } from '../ledger';
@@ -15,14 +16,20 @@ function cell(value: string | number) {
 }
 const table = (rows: (string|number)[][]) => rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
 
-export function exportGroup(group: Group, entries: Entry[], format: 'ledger'|'summary'|'json', comments: Record<string, unknown> = {}) {
+export function exportGroup(viewer: string, group: Group, entries: Entry[], format: 'ledger'|'summary'|'json', comments: Record<string, unknown>, settlements: Awaited<ReturnType<typeof exportSettlements>>) {
   const sorted = entries.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const nameOf = (id: string) => group.members.find(m => m.id === id)?.name ?? id;
   const slug = group.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'split';
   if (format === 'json') {
+    const originals = new Map(sorted.filter(e => e.kind === 'expense').map(e => [e.id, e]));
     return { filename: slug + '.json', mimeType: 'application/json', content: JSON.stringify({
       exportedAt: new Date().toISOString(), group,
-      entries: sorted.map(e => ({ ...e, items: e.bill ? grossItems(e.bill) : entryItems(e), comments: comments[e.id] })),
+      viewerMemberID: viewer,
+      entries: sorted.map(e => ({
+        ...e, items: e.bill ? grossItems(e.bill) : entryItems(e), comments: comments[e.id],
+        spending: e.kind !== 'settlement' ? spendingDetails(e, viewer, e.refundOf ? originals.get(e.refundOf) : undefined) : undefined,
+      })),
+      settlements,
       summary: currencies(sorted, group).map(c => breakdown(sorted.map(settlementEntry), group.members, c))
     }, null, 2) + '\n' };
   }

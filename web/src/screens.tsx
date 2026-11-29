@@ -38,7 +38,7 @@ export function NewGroup() {
   const [placeholders, setPlaceholders] = useState("");
 
   return (
-    <div style={{ maxWidth: 620, margin: "0 auto" }}>
+    <div className="group-form-page">
       <div className="page-head">
         <div>
           <h1 className="page-title">Create a trip or group</h1>
@@ -119,7 +119,7 @@ export function Join() {
   const nav = useNavigate();
   const { code } = useParams();
   return (
-    <div style={{ maxWidth: 520, margin: "0 auto" }}>
+    <div className="group-form-page join-page">
       <div className="page-head">
         <div>
           <h1 className="page-title">Join a group</h1>
@@ -210,7 +210,7 @@ export function MemberScreen() {
   };
 
   return (
-    <div className="form-stack" style={{ gap: 18 }}>
+    <div className="form-stack member-page">
       <div className="page-head">
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
           <Avatar name={p.name} avatarURL={p.avatarURL} size={48} />
@@ -242,7 +242,7 @@ export function MemberScreen() {
         </div>
       )}
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+      <div className="kpi-grid member-totals">
         <div className="kpi">
           <div className="kpi-label">Total paid</div>
           <div className="kpi-val">{fmtMap(paid)}</div>
@@ -314,7 +314,7 @@ export function MemberScreen() {
                       ? `${entry.refundOf ? "Refund" : "Credit"} from ${payer}${original ? ` · Refund of ${original}` : ""}`
                       : `Expense paid by ${payer}`;
                   return (
-                    <Link key={entry.id} to={entryPath(entry)} className="ledger-item" style={{ gridTemplateColumns: "34px minmax(0,1fr) auto" }}>
+                    <Link key={entry.id} to={entryPath(entry)} className="ledger-item member-balance-row">
                       <CategoryIcon category={entry.category} settlement={entry.kind === "settlement"} />
                       <div>
                         <div className="ledger-title">{entry.title}</div>
@@ -350,8 +350,7 @@ export function MemberScreen() {
                   <Link
                     key={e.id}
                     to={`/g/${s.group.id}?tab=ledger`}
-                    className="ledger-item"
-                    style={{ gridTemplateColumns: "34px minmax(0,1fr) 130px 120px" }}
+                    className="ledger-item member-expense-row"
                   >
                     <CategoryIcon category={e.category} settlement={e.kind === "settlement"} />
                     <div>
@@ -491,7 +490,7 @@ export function Account() {
   }
 
   return (
-    <div style={{ maxWidth: 680, margin: "0 auto" }} className="form-stack">
+    <div className="account-page form-stack">
       <div className="page-head">
         <div>
           <h1 className="page-title">Account & Preferences</h1>
@@ -553,7 +552,7 @@ export function Account() {
             />
           </label>
         </div>
-        {savedMsg && <p className="ok-banner" style={{ marginTop: 12 }}>{savedMsg}</p>}
+        {savedMsg && <p className="ok-banner" role="status" style={{ marginTop: 12 }}>{savedMsg}</p>}
       </div>
 
       <div className="card card-pad form-stack">

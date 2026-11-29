@@ -103,7 +103,7 @@ export function FriendsScreen() {
       <section id="add-friend" className="card card-pad friends-invite" hidden={!showInvite}>
         {showInvite && <>
           <Form label="Send by email" submit={(form) => send({ email: value(form, "email") })}>
-            <label className="field">Friend’s email<input type="email" name="email" required maxLength={254} autoComplete="off" /></label>
+            <label className="field">Friend’s email<input type="email" name="email" required maxLength={254} autoComplete="off" spellCheck={false} /></label>
           </Form>
           {candidates.length > 0 && <Form label="Send to group member" submit={(form) => send({ userID: value(form, "user") })}>
             <div className="field">From shared groups
@@ -123,7 +123,7 @@ export function FriendsScreen() {
               const amounts = [...(totals.get(friend.userID) ?? [])].filter(([, amount]) => amount).sort();
               return <article className="friend-card" key={friend.userID}>
                 <div className="friend-row">
-                  <Avatar name={friend.name} avatarURL={friend.avatarURL} size={44} />
+                  <Avatar name={friend.name} avatarURL={friend.avatarURL} size={32} />
                   <h3>{friend.name}</h3>
                   <div className="friend-balance">{amounts.length ? amounts.map(([currency, amount]) => (
                     <div key={currency} className={amount > 0 ? "friend-owed" : "friend-owes"}>

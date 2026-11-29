@@ -458,17 +458,15 @@ export function ReceiptsHub({
 
   if (!receiptEntries.length) {
     return (
-      <div className="form-stack" style={{ gap: 16 }}>
-      {inboxPanel}
-      <div className="card card-pad" style={{ textAlign: "center", padding: "48px 24px" }}>
-        <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>No paired receipts yet</h3>
-        <p className="muted" style={{ maxWidth: 440, margin: "0 auto 16px" }}>
-          Pair a photo with an expense or add an itemized receipt to assign individual items.
-        </p>
-        <Link className="btn btn-primary" to={`/g/${g.id}/new?receipt=1`}>
-          + Add itemized receipt
-        </Link>
-      </div>
+      <div className="receipts-page">
+        {inboxPanel}
+        <section className="card card-pad receipt-empty">
+          <h3>No paired receipts yet</h3>
+          <p className="muted">Pair a photo with an expense or add an itemized receipt to assign individual items.</p>
+          <Link className="btn btn-primary" to={`/g/${g.id}/new?receipt=1`}>
+            + Add itemized receipt
+          </Link>
+        </section>
       </div>
     );
   }

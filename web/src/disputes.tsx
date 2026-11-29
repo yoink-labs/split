@@ -62,7 +62,7 @@ export function DisputeControls({ id, eligible, dispute, onChange }: {
 
 export function DisputesScreen() {
   const { data, request, demo } = useLedger();
-  const [events, setEvents] = useState<DisputeEvent[]>([]);
+  const [events, setEvents] = useState<DisputeEvent[]>();
   const [error, setError] = useState("");
   useEffect(() => {
     if (demo) return;
@@ -74,22 +74,23 @@ export function DisputesScreen() {
   }, [data, demo, request]);
   const disputes = (data.disputes ?? []).filter(d => d.canResolve);
   return (
-    <>
-      <h1>Disputes to resolve</h1>
-      <div className="card card-pad">
-        {!disputes.length && <p className="muted">No disputes need your attention.</p>}
+    <div className="form-stack disputes-page">
+      <header className="page-head"><h1 className="page-title">Disputes to resolve</h1></header>
+      <section className="card" aria-label="Disputes to resolve">
+        {!disputes.length && <p className="card-pad muted">No disputes need your attention.</p>}
         {disputes.map(d => (
           <Link className="row" key={d.id} to={`/g/${d.groupID}/e/${d.entryID}`}>
             <div><strong>{d.title}</strong><p>{d.actorName}: {d.comment}</p></div>
             <span className="tag tag-pending">Pending</span>
           </Link>
         ))}
-      </div>
-      <h2>Dispute activity</h2>
-      <div className="card card-pad">
-        {error && <p role="alert">{error}</p>}
-        {!error && !events.length && <p className="muted">No dispute activity yet.</p>}
-        {events.map(event => (
+      </section>
+      <section className="card" aria-labelledby="dispute-activity">
+        <header className="card-head"><h2 id="dispute-activity">Dispute activity</h2></header>
+        {error && <p className="card-pad" role="alert">{error}</p>}
+        {!demo && !error && !events && <p className="card-pad muted" role="status">Loading dispute activity…</p>}
+        {!error && (demo || events?.length === 0) && <p className="card-pad muted">No dispute activity yet.</p>}
+        {events?.map(event => (
           <div className="row" key={event.id}>
             <div>
               <strong>{event.actorName} {activityLabels[event.action]}{" "}
@@ -101,7 +102,7 @@ export function DisputesScreen() {
             <span className="muted">{dateText(event.at)}</span>
           </div>
         ))}
-      </div>
-    </>
+      </section>
+    </div>
   );
 }

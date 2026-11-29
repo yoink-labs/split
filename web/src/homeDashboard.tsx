@@ -64,14 +64,14 @@ export function HomeOverview() {
       {!ledger.summaries.length ? <EmptyState title="No groups yet"
         message="Create a group or import one from Splitwise to see your balances and spending."
         action={{ label: "Create a group", to: "/new" }} /> : <>
-        <section className="personal-balance" aria-label="Net position">
+        <section className="card personal-balance" aria-label="Net position">
           <h2>Net position</h2>
           {currencies.map((currency) => {
             const { owe, owed } = ledger.totals.get(currency) ?? { owe: 0, owed: 0 };
             return <div className="personal-balance-row" key={currency}>
               <span className="personal-currency">{currency}</span>
               <dl>
-                <div><dt>Net balance</dt><dd className={`personal-net num${owed < owe ? " personal-net-negative" : ""}`}>{money(owed - owe, currency)}</dd></div>
+                <div><dt>Net balance</dt><dd className={owed < owe ? "num neg" : owed > owe ? "num pos" : "num"}>{money(owed - owe, currency)}</dd></div>
                 <div><dt>You owe</dt><dd className="num">{money(owe, currency)}</dd></div>
                 <div><dt>You’re owed</dt><dd className="num">{money(owed, currency)}</dd></div>
               </dl>
@@ -114,7 +114,7 @@ export function HomeOverview() {
             <section className="card personal-panel">
               <h2>Balances by person</h2>
               <p className="muted">Suggested payments across groups</p>
-              {!ledger.people.size && <p className="personal-empty">Everyone is settled up.</p>}
+              {!ledger.people.size && <p className="personal-empty muted">Everyone is settled up.</p>}
               {[...ledger.people].sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, balance]) =>
                 <details className="personal-person" key={key}>
                   <summary>
@@ -176,7 +176,7 @@ export function HomeOverview() {
               {!!share && <span>{entry.kind === "settlement" ? "Received" : "Your share"} {money(entry.kind === "settlement" ? share : sign(entry) * share, entry.currency)}</span>}
             </span>
           </Link>)}
-          {!filtered.length && <p className="personal-empty muted">No transactions match your filters.</p>}
+          {!filtered.length && <p className="personal-empty muted">{ledger.transactions.length ? "No transactions match your filters." : "No transactions yet."}</p>}
           {filtered.length > limit && <button className="btn btn-sm personal-more" type="button" onClick={() => setLimit(limit + PAGE_SIZE)}>Show more transactions</button>}
         </section>
       </>}

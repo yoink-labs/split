@@ -227,21 +227,44 @@ describe('CLI and MCP', () => {
     const {id:group, members} = await (await send('groups_create', {name:'Home', self:'Alex'})).json();
     const add = {group, payer:members[0].id, title:'Rent', amount:'25.00', category:'Rent',
       photos:[btoa('\xff\xd8\xff' + '\x00'.repeat(12) + '\xff\xd9')]};
-    const invalid = await send('expenses_add', {...add, category:'food'});
+    const invalid = await send('expenses_add', {...add, category:'   '});
     expect(invalid.status).toBe(422);
-    expect((await invalid.json()).error).toMatch(/category.*Dining.*Other/);
+    expect((await invalid.json()).error).toMatch(/category/i);
 
     const {id:expense, receiptIDs} = await (await send('expenses_add', add)).json();
     expect(receiptIDs).toHaveLength(1);
     expect((await send('expenses_repeat', {group, expense, cadence:'monthly'})).status).toBe(200);
     const edit = {group, expense, title:'Apartment rent'};
-    expect((await send('expenses_edit', {...edit, category:'housing'})).status).toBe(422);
+    expect((await send('expenses_edit', {...edit, category:'x'.repeat(121)})).status).toBe(422);
     const review = await (await send('expenses_edit', edit)).json();
     const retained = {receiptIDs, recurrence:'monthly', category:'Rent'};
     expect(review.before).toMatchObject({...retained, title:'Rent'});
     expect(review.after).toMatchObject({...retained, title:'Apartment rent'});
     expect((await send('expenses_edit', {...edit, yes:true, revision:review.revision})).status).toBe(200);
     expect(await (await send('expenses_show', {group, expense})).json()).toMatchObject(review.after);
+  });
+  it('recategorizes Rent as Lodging with a revision and preserves the charge and linked refund', async () => {
+    const token = await authorize('alex');
+    async function run(name: string, args: object) {
+      const result = await fetch('/v1/cli', {name, arguments:args}, token);
+      expect(result.status).toBe(200);
+      return result.json();
+    }
+    const {id:group, members} = await run('groups_create', {name:'Weekend', self:'Alex', placeholders:['Pat']});
+    const [alex, pat] = members.map((member: {id:string}) => member.id);
+    const charge = await run('expenses_add', {group, payer:alex, participants:[alex, pat],
+      title:'Cabin stay', amount:'10.01', category:'Rent'});
+    const refund = await run('refunds_add', {group, expense:charge.id, receiver:alex,
+      amount:'1.01', participants:[alex, pat]});
+    for (const target of [charge, refund]) {
+      const args = {group, expense:target.id, category:'Lodging'};
+      const before = await run('expenses_show', {group, expense:target.id});
+      const preview = await run('expenses_edit', args);
+      expect(preview.before.category).toBe('Rent');
+      expect(preview.after).toEqual({...preview.before, category:'Lodging'});
+      await run('expenses_edit', {...args, yes:true, revision:preview.revision});
+      expect(await run('expenses_show', {group, expense:target.id})).toEqual({...before, category:'Lodging'});
+    }
   });
   it('records and clears a foreign card override through the CLI and MCP expense arguments', async () => {
     const token = await authorize('alex');

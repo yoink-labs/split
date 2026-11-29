@@ -7,7 +7,7 @@ import {
 } from "./ledgerPresentation";
 import "./ledgerRows.css";
 
-const monthDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+import { civilDateText, recordedDay } from "./dates";
 
 export interface LedgerRowData {
   entry: Expense;
@@ -157,7 +157,8 @@ export function LedgerRows({
           const selection = selectRow?.(entry);
           const supplemental = extra?.cell(entry);
           const selected = selectedID === entry.id;
-          const stamp = new Date(entry.createdAt);
+          const day = recordedDay(entry.createdAt);
+          const year = Number(day.slice(0, 4));
           return <tr key={entry.id} data-entry-id={entry.id} className={selected ? "ledger-row-selected" : undefined}
             onClick={(event) => {
               if (!(event.target instanceof Element) || event.target.closest("button, a, input, label")) return;
@@ -168,8 +169,8 @@ export function LedgerRows({
             {selectRow && <td className="ledger-row-select">{selection}</td>}
             <td className="ledger-row-date">
               <time dateTime={entry.createdAt} className="ledger-desktop">{dateText(entry.createdAt)}</time>
-              <time dateTime={entry.createdAt} className="ledger-mobile">{monthDay.format(stamp)}
-                {stamp.getFullYear() !== thisYear && <small>{stamp.getFullYear()}</small>}
+              <time dateTime={entry.createdAt} className="ledger-mobile">{civilDateText(day, { month: "short", day: "numeric" })}
+                {year !== thisYear && <small>{year}</small>}
               </time>
             </td>
             <td>

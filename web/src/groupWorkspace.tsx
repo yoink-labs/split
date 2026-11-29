@@ -1,4 +1,5 @@
 import type { HandledAmount } from "../../worker/src/ledger";
+import { instantText } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { Picker } from "./picker";
 import { nightRate } from "../../worker/src/ledger";
@@ -425,7 +426,7 @@ function ExpenseDrawer({
                 <div className="comment-item" key={c.id}>
                   <div className="comment-head">
                     <strong style={{ color: "var(--ink)" }}>{c.authorName}</strong>
-                    <span>{shortDate(c.createdAt)}</span>
+                    <span>{instantText(c.createdAt)}</span>
                   </div>
                   <p>{c.body}</p>
                 </div>

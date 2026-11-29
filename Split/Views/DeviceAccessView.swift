@@ -91,6 +91,7 @@ private struct ComputerReview: Decodable {
 }
 
 struct DeviceAccessView: View {
+    @Environment(\.timeZone) private var timeZone
     @EnvironmentObject private var store: ExpenseStore
     @State private var computers: [ConnectedComputer] = []
     @State private var code = ""
@@ -204,7 +205,7 @@ struct DeviceAccessView: View {
                         Text(computer.name)
                         Text(computer.access).font(.caption).foregroundStyle(.secondary)
                         if let used = computer.last_used {
-                            Text("Last used \(Date(timeIntervalSince1970: used/1000).formatted())").font(.caption)
+                            Text("Last used \(ViewerDate.timestamp(Date(timeIntervalSince1970: used / 1000), in: timeZone))").font(.caption)
                         }
                         Button("Revoke access", role: .destructive) { revoke = computer }
                     }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GroupReceiptsView: View {
+    @Environment(\.timeZone) private var timeZone
     let group: ExpenseGroup
     let entries: [LedgerEntry]
     var addExpense: () -> Void
@@ -62,7 +63,7 @@ struct GroupReceiptsView: View {
                     Card(padding: 0) {
                         ForEach(matchingDrafts) { draft in
                             Button { editingDraft = draft } label: {
-                                LedgerRow(title: draft.title, detail: draft.capturedAt.formatted(date: .abbreviated, time: .omitted),
+                                LedgerRow(title: draft.title, detail: ViewerDate.timestamp(draft.capturedAt, in: timeZone),
                                           value: draft.photos.count == 1 ? "1 photo" : "\(draft.photos.count) photos") {
                                     Image(systemName: "photo.on.rectangle")
                                         .foregroundStyle(Palette.evergreen)

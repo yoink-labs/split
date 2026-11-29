@@ -1,3 +1,4 @@
+import {saveGroupCategories,visibleCategories} from './categories';
 import { groupKind } from './tripPhases';
 import { activeDisputeResolver, disputeAccess, disputeComment, disputeEvent, disputeRoute, noOpenDispute, openDisputes } from './disputes';
 import { normalizeName } from './names';
@@ -89,6 +90,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
   env = historyEnv(request, env, userID);
   const combination=await combinationRoute(request,env,userID);
   if(combination) return combination;
+  const categoryRoute=path.match(/^\/v1\/groups\/([\w-]+)\/categories$/);
+  if(categoryRoute && request.method==='POST') return saveGroupCategories(request,env.DB,categoryRoute[1],userID);
   const extra=await groupTools(request,env,userID);
   if(extra) return extra;
   const inbox=await receiptInboxRoute(request,env,userID);
@@ -150,6 +153,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         if(!String(err).includes('no such table: trip_exchange_rates')) throw err;
       }
     }
+    const categories=groups.length ? await visibleCategories(env.DB,userID) : new Map();
     const all=groups.map(({creator,weights,simplify,archivedAt,description,startDate,endDate,...g})=>{
       const roster=visible.filter(m=>m.groupID===g.id && !aliases.has(m.id));
       const active=new Set(roster.filter(m=>!m.removedAt).map(m=>m.id));
@@ -161,6 +165,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       return {...g,kind:groupKind({...g,startDate,endDate}),canDelete:creator===userID && roster.some(m=>m.userID===userID && !m.removedAt),simplify:Boolean(simplify),archived:Boolean(archivedAt),
         ...(description?{description}:{}),...(startDate?{startDate}:{}),...(endDate?{endDate}:{}),
         defaultWeights:defaults,
+        ...(categories.has(g.id)?{categories:categories.get(g.id)}:{}),
         ...(tripRates.has(g.id)?{tripRates:tripRates.get(g.id)}:{}),
         members:roster.map(({payment,accountPayment,viewerRemoved,removedAt,avatarURL,...m})=>{
           const override=!removedAt && !viewerRemoved ? paymentMethods(payment) : undefined;

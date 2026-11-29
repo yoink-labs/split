@@ -576,15 +576,20 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   }
   if (name === 'expenses_edit' || name === 'expenses_delete') {
     const before = snapshot.entries.find(e => e.groupID === group.id && e.id === a.expense);
-    if (!before || (name === 'expenses_delete' && !before.editable))
+    if (!before || ((name === 'expenses_delete' || before.kind !== 'expense') && !before.editable))
       throw new HTTPError(404,'Expense not found.');
     if (name === 'expenses_edit' && !group.members.some(member => member.userID === user && !member.removed))
       throw new HTTPError(403,'You are not an active member of this group.');
     if (before.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
-    if (before.kind === 'settlement' || (before.kind === 'refund' && name === 'expenses_edit')) throw new InputError(before.kind === 'refund' ? 'Delete the refund and record it again to change it.' : 'Select an expense.');
     const resolving = snapshot.disputes?.some(d => d.entryID === before.id && d.canResolve);
+    const categoryOnly = name === 'expenses_edit' && a.category !== undefined && !resolving &&
+      Object.keys(a).every(key => ['group','expense','category','reason','yes','revision'].includes(key));
+    if (before.kind === 'settlement' || (before.kind === 'refund' && name === 'expenses_edit' && !categoryOnly))
+      throw new InputError(before.kind === 'refund' ? 'Only the category can be edited on a refund.' : 'Select an expense.');
     const original = { ...before, phase: before.phase ?? null };
-    const draft = name === 'expenses_edit' ? makeExpense(resolving ? {...a,pending:false} : a, group, before) : null;
+    const draft = name !== 'expenses_edit' ? null : categoryOnly
+      ? {...before,category:a.category!.trim()}
+      : makeExpense(resolving ? {...a,pending:false} : a, group, before);
     const editPayload = draft && { original, entry: { ...draft, phase: a.phase === 'auto' ? null : draft.phase }, reason:a.reason, disputeReply:a.disputeReply };
     const checked = editPayload && await ledger<{entry:Entry;balanceChanges:Record<string,number>}>(`/v1/entries/${before.id}/edit-preview`,editPayload);
     const after = checked ? checked.entry : null;

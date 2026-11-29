@@ -1,4 +1,5 @@
 import { balanceLine } from "../../worker/src/ledger";
+import { recordedDay } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { categoryMeta } from "./categories";
 import { entryPayers, memberName, settlementEntry, sign, type Expense, type Group } from "./data";
@@ -31,12 +32,6 @@ export function transactionCategory(entry: Expense) {
   return entry.kind === "settlement" ? "" : categoryMeta(entry.category).id;
 }
 
-// Use the same local calendar day as shortDate in the transaction table.
-function transactionDay(stamp: string) {
-  const date = new Date(stamp);
-  return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
 export function filterTransactions(g: Group, entries: Expense[], filters: {
   search?: string;
   category?: string;
@@ -67,7 +62,7 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
       (part) => part.memberID === perspectiveID && part.amount > 0,
     )) return false;
     if (from || to) {
-      const day = transactionDay(entry.createdAt);
+      const day = recordedDay(entry.createdAt);
       if ((from && day < from) || (to && day > to)) return false;
     }
     const hasReceipt = !!entry.bill || !!entry.receiptIDs?.length;

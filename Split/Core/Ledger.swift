@@ -32,6 +32,7 @@ struct ExpenseGroup: Codable, Identifiable, Equatable {
     var startDate: String?
     var endDate: String?
     var tripRates: [String: Int64]?
+    var categories: [GroupCategory]?
     var canDelete: Bool?
     var symbol: String { kind == "trip" ? "airplane" : kind == "home" ? "house.fill" : "person.2.fill" }
     var isFriend: Bool { kind == "friend" }
@@ -64,6 +65,7 @@ extension ExpenseGroup {
         startDate = try values.decodeIfPresent(String.self, forKey: .startDate)
         endDate = try values.decodeIfPresent(String.self, forKey: .endDate)
         tripRates = try values.decodeIfPresent([String: Int64].self, forKey: .tripRates)
+        categories = try values.decodeIfPresent([GroupCategory].self, forKey: .categories)
         canDelete = try values.decodeIfPresent(Bool.self, forKey: .canDelete)
         let storedKind = try values.decodeIfPresent(String.self, forKey: .kind)
         kind = if let storedKind, !storedKind.isEmpty { storedKind }

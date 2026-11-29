@@ -1,3 +1,4 @@
+import { instantText } from "./dates";
 import { useHomeMoney } from "./homeMoney";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -55,7 +56,7 @@ export function PendingPayments({ group }: { group?: Group }) {
               {entry.currency !== homeMoney.home && <div className="muted">Payment sent as {money(entry.amount, entry.currency)}</div>}
               <div className="muted" style={{ fontSize: 12 }}>
                 {!group && <><Link to={`/g/${g.id}?tab=settle`}>{g.name}</Link> · </>}
-                {dateText(entry.reportedAt ?? entry.createdAt)}
+                {entry.reportedAt ? instantText(entry.reportedAt) : dateText(entry.createdAt)}
                 {entry.reporterMemberID && ` · Reported by ${memberName(g, entry.reporterMemberID)}`}
                 {!incoming && !recipient?.userID && " · Waiting for recipient to join"}
               </div>

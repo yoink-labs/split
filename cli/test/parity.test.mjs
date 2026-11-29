@@ -135,15 +135,22 @@ test('group deletion needs a typed name or an explicit revision, never an auto-f
   assert.match(preview.out, /--yes --revision f{64}/);
 });
 
-test('expense add and edit list and validate category choices', async t => {
+test('expense add and edit accept Lodging and custom category labels', async t => {
   const run = await session(t, () => ({ id: 'expense-0001' }));
   for (const command of ['add', 'edit']) {
     const help = await run(['expenses', command, '--help']);
-    assert.match(help.out, /--category .*General, Dining, Groceries.*Fees, Other/);
-    const invalid = await run(['expenses', command, '--category', 'food']);
+    assert.match(help.out, /--category .*General, Dining, Groceries.*Lodging.*Fees, Other/);
+    const invalid = await run(['expenses', command, '--category', '   ']);
     assert.equal(invalid.code, 1);
-    assert.match(invalid.err, /--category must be one of: General, Dining, Groceries.*Fees, Other/);
+    assert.match(invalid.err, /--category must contain 1 to 120 characters/);
     assert.deepEqual(invalid.calls, []);
+    for (const category of ['Lodging', 'Trail supplies']) {
+      const args = ['--group', 'group-0001', '--category', category];
+      if (command === 'edit') args.push('--expense', 'expense-0001');
+      else args.push('--title', 'A stay', '--payer', 'member-0001', '--amount', '10.01');
+      const result = await run(['expenses', command, ...args], { interactive: false });
+      assert.equal(result.calls[0].arguments.category, category);
+    }
   }
 });
 

@@ -2,7 +2,8 @@ import { tripPhaseLabels, type TripPhase } from "../../worker/src/tripPhases";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Form, useLedger } from "./context";
-import { memberName, memberPath, money, type Group } from "./data";
+import { memberName, memberPath, money, shortDate, type Group } from "./data";
+import { activityDayLabel, historyBounds, instantDate, instantText, localDay, shiftDay } from "./dates";
 import { Picker } from "./picker";
 import { Avatar } from "./ui";
 import "./changeHistory.css";
@@ -42,9 +43,6 @@ const labels: Record<string, string> = {
 const preferredFields = ["amount", "chargedAmount", "payers", "paidBy", "category", "name", "title", "status", "handled",
   "splitMode", "splits", "participants", "createdAt", "bill", "phase"];
 const filterKeys = ["expense", "member", "type", "from", "to"];
-const dayFormat = new Intl.DateTimeFormat(undefined, {weekday:"long", month:"short", day:"numeric", year:"numeric", timeZone:"UTC"});
-const shortDate = new Intl.DateTimeFormat(undefined, {month:"short", day:"numeric", year:"numeric", timeZone:"UTC"});
-const timeFormat = new Intl.DateTimeFormat(undefined, {hour:"numeric", minute:"2-digit", timeZone:"UTC", timeZoneName:"short"});
 const rangeOptions = [
   {value:"",label:"Any time"}, {value:"today",label:"Today"}, {value:"week",label:"Last 7 days"},
   {value:"month",label:"Last 30 days"}, {value:"custom",label:"Custom dates"},
@@ -85,7 +83,10 @@ function format(field: string, side: "before" | "after", event: Event, group: Gr
     return paymentStatuses[String(value)] ?? String(value);
   }
   if (field === "handled") return value ? "Handled" : "Open";
-  if (field === "createdAt" && typeof value === "string" && Number.isFinite(Date.parse(value))) return shortDate.format(new Date(value));
+  if (typeof value === "string") {
+    if (["createdAt", "startDate", "endDate"].includes(field)) return shortDate(value);
+    if (["archivedAt", "removedAt", "reportedAt", "resolvedAt"].includes(field)) return instantText(value);
+  }
   if (field === "participants" && Array.isArray(value)) return value.map(name).join(", ") || "None";
   if ((field === "splits" || field === "payers") && Array.isArray(value)) {
     return value.map((p: { memberID: string; amount: number; nights?: number; stay?: {start: string; end: string} }) => {
@@ -155,15 +156,11 @@ function values(event: Event, group: Group, field: string) {
   return compare ? <><span>{before}</span><span className="history-arrow" aria-label="changed to">→</span><span>{after}</span></> : <span>{after}</span>;
 }
 
-function dayKey(timestamp: string) {
-  const date = new Date(timestamp);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0,10);
-}
-
 function groupedDays(events: Event[]) {
   const days = new Map<string, Event[]>();
   for (const event of events) {
-    const key = dayKey(event.timestamp);
+    const instant = instantDate(event.timestamp);
+    const key = instant ? localDay(instant) : "";
     const list = days.get(key) ?? [];
     if (!days.has(key)) days.set(key,list);
     list.push(event);
@@ -171,12 +168,9 @@ function groupedDays(events: Event[]) {
   return [...days];
 }
 
-function dateRange(value: string) {
-  const today = new Date();
-  const to = dayKey(today.toISOString());
-  const days = value === "week" ? 6 : value === "month" ? 29 : 0;
-  today.setUTCDate(today.getUTCDate()-days);
-  return {from:dayKey(today.toISOString()),to};
+function dateRange(value: string, now: Date) {
+  const to = localDay(now);
+  return { from: shiftDay(to, value === "week" ? -6 : value === "month" ? -29 : 0), to };
 }
 
 function DateFields({ from, to, onApply, onClose }: {
@@ -207,6 +201,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
 }) {
   const {request,save,user,demo} = useLedger();
   const [params,setParams] = useSearchParams();
+  const now = new Date();
   const [result,setResult] = useState<{key:string;page?:Page;error?:string}>();
   const [retry,setRetry] = useState(0);
   const [loadingMore,setLoadingMore] = useState(false);
@@ -216,18 +211,22 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
   const detailID = useId();
   const activity = "/g/" + group.id + "?tab=activity";
   const filter = new URLSearchParams(expense ? {expense} : filterKeys.flatMap(key => {
+    if (key === "from" || key === "to") return [];
     const value = params.get(key);
     return value ? [[key,value]] : [];
   }));
+  const preset = expense ? "" : params.get("range") ?? "";
+  const selectedDates = ["today", "week", "month"].includes(preset) ? dateRange(preset, now) : undefined;
+  const safeDay = (value: string | null) => value && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && Number.isFinite(Date.parse(value)) && shiftDay(value, 0) === value ? value : "";
+  const from = expense ? "" : selectedDates?.from ?? safeDay(params.get("from"));
+  const to = expense ? "" : selectedDates?.to ?? safeDay(params.get("to"));
+  for (const [key, value] of Object.entries(historyBounds(from, to))) filter.set(key, value);
   const endpoint = "/v1/groups/" + group.id + "/history?" + filter;
   const current = result?.key === endpoint ? result : undefined;
   const page = current?.page;
   const expenseFilter = expense ? null : filter.get("expense");
-  const from = filter.get("from") ?? "", to = filter.get("to") ?? "";
-  const range = !from && !to ? "" : ["today","week","month"].find(key=>{
-    const dates = dateRange(key);
-    return dates.from===from && dates.to===to;
-  }) ?? "custom";
+  const range = selectedDates ? preset : from || to ? "custom" : "";
   const currentRange = editingDates ? "custom" : range;
 
   useEffect(() => {
@@ -258,7 +257,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
 
   function updateRange(value: string) {
     setEditingDates(value==="custom");
-    if (value!=="custom") update(value ? dateRange(value) : {from:"",to:""});
+    if (value!=="custom") update({range:value,from:"",to:""});
   }
 
   async function more() {
@@ -304,10 +303,10 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
         <div className="history-pick"><span>Date range</span><Picker label="Date range" value={currentRange} onChange={updateRange}
           options={rangeOptions} /></div>
         {expenseFilter && <button type="button" className="history-text-button history-filter-reset" onClick={()=>update({expense:""})}>Show all expenses</button>}
-        {editingDates && <DateFields key={from+"|"+to} from={from} to={to} onApply={(start,end)=>update({from:start,to:end})}
+        {editingDates && <DateFields key={from+"|"+to} from={from} to={to} onApply={(start,end)=>update({range:"",from:start,to:end})}
           onClose={()=>setEditingDates(false)} />}
         {!editingDates && range==="custom" && <p className="history-date-caption">
-          {from && to ? <>{from} through {to}</> : from ? <>From {from}</> : <>Through {to}</>}
+          {from && to ? <>{shortDate(from)} through {shortDate(to)}</> : from ? <>From {shortDate(from)}</> : <>Through {shortDate(to)}</>}
         </p>}
       </div>}
       <div className="history-feed" aria-busy={!page && !current?.error}>
@@ -322,11 +321,11 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
               : expense ? "Changes to this expense will appear here." : "Changes to this group will appear here."}</p>
             {filtered && <button type="button" className="btn btn-sm" onClick={()=>{
               setEditingDates(false);
-              update(Object.fromEntries(filterKeys.map(key=>[key,""])));
+              update(Object.fromEntries([...filterKeys,"range"].map(key=>[key,""])));
             }}>Clear filters</button>}
           </div> : groupedDays(page.events).map(([day,events])=><section key={day} className="history-day" aria-labelledby={detailID+"-"+day}>
             <h5 id={detailID+"-"+day} className="history-date">
-              {day ? <time dateTime={day}>{dayFormat.format(new Date(day+"T12:00:00Z"))}</time> : "Date unavailable"}
+              {day ? <time dateTime={day}>{activityDayLabel(day, now)}</time> : "Date unavailable"}
             </h5>
             <ol className="history-day-items">{events.map(event=>{
               const person = group.members.find(member=>member.id===event.member || (event.actor && member.userID===event.actor));
@@ -379,7 +378,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
                     setResult({key:endpoint,page:await request<Page>(endpoint)});
                   }} /></div>}
                 </div>
-                {day && <time className="history-time" dateTime={event.timestamp}>{timeFormat.format(new Date(event.timestamp))}</time>}
+                {day && <time className="history-time" dateTime={event.timestamp}>{instantText(event.timestamp, {hour:"numeric", minute:"2-digit", timeZoneName:"short"})}</time>}
               </li>;
             })}</ol>
           </section>)}

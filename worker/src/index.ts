@@ -404,7 +404,6 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         ? {...submittedEntry,phase:canonical.phase} : submittedEntry,ids,canonical.bill,{reconcileBill:true});
       if (updated.splits.some(s=>s.nights!==undefined) && canonical.splits.some(s=>s.nights!==undefined))
         updated=validateEntry(reviseNightSplit(canonical,updated,(previewing ? b.nightPrices as Entry['nightPrices'] : undefined) ?? updated.nightPrices),ids,canonical.bill,{reconcileBill:true});
-      if (updated.bill || old.bill) await requireActiveMember(env,saved.group_id,userID);
       if(disputeID && updated.handled) throw new InputError('Resolve this dispute before marking the expense handled.');
       if(disputeID && !resolving)
         updated=validateEntry({...updated,pending:canonical.pending,pendingNote:canonical.pendingNote},ids,canonical.bill,{reconcileBill:true});

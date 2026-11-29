@@ -392,8 +392,13 @@ enum Ledger {
         entries.filter { $0.isPending && !$0.isHandled && $0.settling.currency == currency }
     }
     static func net(_ entry: LedgerEntry, for memberID: String) -> Int64 {
-        let settled = entry.settling
-        return balances([settled], currency: settled.currency)[memberID] ?? 0
+        guard !entry.isHandled || entry.handledBaseline != nil else { return 0 }
+        var amount = paid(entry, by: memberID) - share(entry, of: memberID)
+        for line in entry.effectiveHandledAmounts where line.currency == entry.currency {
+            if line.debtor == memberID { amount += line.amount }
+            if line.creditor == memberID { amount -= line.amount }
+        }
+        return amount
     }
     static func simplify(_ entries: [LedgerEntry], currency: String) -> [Transfer] {
         plan(balances(entries,currency:currency),currency:currency)

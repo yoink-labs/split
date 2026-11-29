@@ -734,7 +734,7 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         const entry=data.entries.find(e=>e.id===handledAmounts[1]);
         const member=data.groups.find(g=>g.id===entry?.groupID)?.members.find(m=>m.userID===DEMO_USER && !m.removed);
         if (!entry || !member) throw new Error("Expense unavailable.");
-        const options=expenseObligations(entry).filter(line=>line.debtor===member.id);
+        const options=entry.pending || entry.combinedCount ? [] : expenseObligations(entry).filter(line=>line.debtor===member.id);
         const reports=handledAmountsRef.current.get(entry.id) ?? [];
         if (!body) return {options,reports:reports.map(r=>({...r,canRespond:r.creditor===member.id && !r.decision}))} as T;
         const input=body as {action:string;report:string;creditor:string;currency:string;amount:number};

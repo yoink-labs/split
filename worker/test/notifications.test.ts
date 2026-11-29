@@ -177,8 +177,11 @@ it('emails a Split user who is added to a group unless invitations are off', asy
 it('formats money exactly from minor units', () => {
   expect(money(123456, 'USD')).toBe('$1,234.56');
   expect(money(5, 'USD')).toBe('$0.05');
-  expect(money(1500, 'JPY')).toBe('¥1,500');
-  expect(money(1234, 'KWD')).toMatch(/^KWD\s1\.234$/);
+  // Every currency is stored in hundredths, the same as the apps and ledger.
+  expect(money(150000, 'JPY')).toBe('¥1,500.00');
+  expect(money(150050, 'JPY')).toBe('¥1,500.50');
+  expect(money(123, 'KWD')).toMatch(/^KWD\s1\.23$/);
+  expect(money(-5, 'EUR')).toBe('-€0.05');
 });
 
 it('emails refunds, credits and resolved pending expenses to the people they affect', async () => {

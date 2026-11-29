@@ -45,14 +45,14 @@ export function escapeHTML(value: string) {
   return value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-/** Formats integer minor units exactly; the decimal is built as a string, never a float. */
+/** Formats integer minor units exactly; the decimal is built as a string, never a float.
+ *  Split stores every currency in hundredths (¥1,500 is 150000), as the apps
+ *  and the ledger do, so emails always read two decimals whatever ISO says. */
 export function money(minor: number, currency: string) {
-  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+  const format = new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const sign = minor < 0 ? '-' : '';
-  const raw = String(Math.abs(Math.trunc(minor))).padStart(digits + 1, '0');
-  const decimal = digits ? raw.slice(0, -digits) + '.' + raw.slice(-digits) : raw;
-  return format.format((sign + decimal) as unknown as number);
+  const raw = String(Math.abs(Math.trunc(minor))).padStart(3, '0');
+  return format.format((sign + raw.slice(0, -2) + '.' + raw.slice(-2)) as unknown as number);
 }
 
 const quote = (title?: string) => title ? `“${title}”` : 'an expense';

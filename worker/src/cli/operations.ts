@@ -31,7 +31,7 @@ interface Args {
   photos?: string[]; items?: string[]; expenses?: string[];
   from: string; to: string; category?:string; item:string; photo:string; action?:string; mode?: 'equal'|'exact'|'percent'|'shares'|'nights'|'adjustment'|'archive'|'restore'|'delete'; participants?: string[]; add?: string[]; remove?: string[]; values?: string[];
   yes?: boolean; revision?: string; preview?: boolean; settlement?: string; state?: 'handled'|'unhandled'|'pending'|'confirmed'; reset?: boolean;
-  disputeReply?: string;
+  disputeReply?: string; report?: string;
   pending?: boolean; pendingNote?: string; receiver?: string; note?: string;
   methods?: { platform: string; handle: string; preferred?: boolean }[]; paypal?: string; venmo?: string; mercado?: string; alias?: string;
 }
@@ -427,6 +427,12 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const handled = a.state !== 'unhandled';
     await ledger('/v1/entries/'+e.id+'/handled',{handled});
     return { id: e.id, handled };
+  }
+  if (name==='expenses_handled-response') {
+    const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
+    if (!e) throw new HTTPError(404,'Expense not found.');
+    if ((a.action === undefined) !== (a.report === undefined)) throw new InputError('Supply both the report ID and action to respond.');
+    return ledger('/v1/entries/'+e.id+'/handled-response',a.action ? {report:Number(a.report),action:a.action} : undefined);
   }
   if(name==='expenses_pending') {
     const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);

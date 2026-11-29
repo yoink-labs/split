@@ -83,6 +83,7 @@ function ExpenseDrawer({
   const [comments, setComments] = useState<ExpenseComment[]>([]);
   const [commentText, setCommentText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [handledReport, setHandledReport] = useState<{ id: number; decision: string | null; canRespond: boolean } | null>(null);
   const [handledBusy, setHandledBusy] = useState(false);
   const [handledError, setHandledError] = useState("");
   const [refunding, setRefunding] = useState(false);
@@ -103,16 +104,32 @@ function ExpenseDrawer({
   }, [request, entry.id]);
 
   const payers = entryPayers(entry);
-  const canSetHandled = entry.kind === "expense" && !entry.combinedCount && !entry.pending && payers.some((payer) =>
-    g.members.some((person) => person.id === payer.memberID && person.userID === user && !person.removed),
-  );
+  const canSetHandled = entry.kind === "expense" && !entry.combinedCount && !entry.pending &&
+    g.members.some((person) => person.userID === user && !person.removed);
 
-  async function toggleHandled() {
+  const handledResponsePath = `/v1/entries/${entry.id}/handled-response`;
+  useEffect(() => {
+    let alive = true;
+    setHandledReport(null);
+    if (!demo && canSetHandled && entry.handled) {
+      request<{ report: typeof handledReport }>(handledResponsePath)
+        .then(({ report }) => { if (alive) setHandledReport(report); })
+        .catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [demo, canSetHandled, entry.handled, handledResponsePath, request]);
+
+  async function changeHandled(action?: "approve" | "decline") {
     if (handledBusy) return;
     setHandledBusy(true);
     setHandledError("");
     try {
-      await save(`/v1/entries/${entry.id}/handled`, { handled: !entry.handled });
+      if (action && handledReport) {
+        await save(handledResponsePath, { report: handledReport.id, action });
+        setHandledReport(action === "approve" ? { ...handledReport, decision: action, canRespond: false } : null);
+      } else {
+        await save(`/v1/entries/${entry.id}/handled`, { handled: !entry.handled });
+      }
     } catch (error) {
       setHandledError(error instanceof Error ? error.message : "Could not update this expense.");
     } finally {
@@ -214,10 +231,18 @@ function ExpenseDrawer({
             </div>
 
             {canSetHandled && (
-              <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy} onClick={() => void toggleHandled()}>
+              <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy} onClick={() => void changeHandled()}>
                 {entry.handled ? "Include in balances" : "Mark as handled"}
               </button>
             )}
+            {handledReport?.canRespond && (
+              <div>
+                <p className="muted">Was this expense handled outside Split?</p>
+                <button className="btn btn-sm" disabled={handledBusy} onClick={() => void changeHandled("approve")}>Confirm handled</button>{" "}
+                <button className="btn btn-sm" disabled={handledBusy} onClick={() => void changeHandled("decline")}>Deny and reopen</button>
+              </div>
+            )}
+            {handledReport?.decision === "approve" && <p className="muted">You confirmed this expense was handled.</p>}
             {handledError && <p className="error-banner" role="alert">{handledError}</p>}
             {entry.kind === "expense" && !refunding && room && room.total > 0 && (
               <button className="btn btn-sm" style={{ marginTop: 10, marginLeft: canSetHandled ? 8 : 0 }} onClick={() => setRefunding(true)}>

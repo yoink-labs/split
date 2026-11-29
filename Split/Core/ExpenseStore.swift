@@ -729,6 +729,25 @@ private struct ActiveInviteResponse: Decodable {
         await sync()
     }
 
+    struct HandledReport: Decodable {
+        let id: Int
+        let decision: String?
+        let canRespond: Bool
+    }
+
+    func handledReport(_ entryID: String) async throws -> HandledReport? {
+        struct Response: Decodable { let report: HandledReport? }
+        let data = try await request(path: "/v1/entries/\(entryID)/handled-response")
+        return try JSONDecoder().decode(Response.self, from: data).report
+    }
+
+    func respondToHandledReport(_ entryID: String, report: Int, action: String) async throws {
+        struct Reply: Encodable { let report: Int; let action: String }
+        let data = try JSONEncoder().encode(Reply(report: report, action: action))
+        _ = try await post("/v1/entries/\(entryID)/handled-response", data)
+        await sync()
+    }
+
     func setHandled(_ entry: LedgerEntry, handled: Bool) async throws {
         if demo {
             var next = state

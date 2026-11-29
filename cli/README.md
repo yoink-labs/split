@@ -197,6 +197,8 @@ split-finance members payment --group GROUP_ID --methods '[{"platform":"Venmo","
 split-finance members payment --group GROUP_ID --reset
 split-finance expenses repeat --group GROUP_ID --expense EXPENSE_ID --cadence monthly
 split-finance expenses handled --group GROUP_ID --expense EXPENSE_ID --state handled
+split-finance expenses handled-response --group GROUP_ID --expense EXPENSE_ID
+split-finance expenses handled-response --group GROUP_ID --expense EXPENSE_ID --report REPORT_ID --action approve
 split-finance expenses add --group GROUP_ID --title Lunch --amount 12.00 --payer MEMBER_ID --currency USD --rate 1039.5
 ```
 

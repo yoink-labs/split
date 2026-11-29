@@ -26,6 +26,7 @@ struct EntryDetails: View {
     @State private var disputeAction: DisputeAction?
     @State private var deleteReason = ""
     @State private var deleting = false
+    @State private var handledReport: ExpenseStore.HandledReport?
     @State private var working = false
     @State private var repeatWorking = false
     @State private var error: String?
@@ -68,9 +69,9 @@ struct EntryDetails: View {
         entry.kind == "expense" && entry.combinedCount == nil && me != nil && me?.removed != true && Refunds.remaining(of: entry, refunds: refunds) > 0
     }
     private var canSetHandled: Bool {
-        entry.kind == "expense" && entry.combinedCount == nil && !entry.isPending && entry.allPayers.contains { payer in
-            liveGroup.members.contains { $0.id == payer.memberID && $0.userID == session.userID && $0.removed != true }
-        }
+        guard let userID = session.userID else { return false }
+        return entry.kind == "expense" && entry.combinedCount == nil && !entry.isPending &&
+            liveGroup.members.contains { $0.userID == userID && $0.removed != true }
     }
     private var dispute: OpenDispute? { store.state.snapshot.disputes?.first { $0.entryID == entry.id } }
     private var canDispute: Bool {
@@ -203,6 +204,9 @@ struct EntryDetails: View {
             }
         }
         .background(AppBackground())
+        .task(id: entry.isHandled) {
+            await loadHandledReport()
+        }
         .navigationTitle(entry.kind == "settlement" ? "Payment" : entry.isRefund ? (entry.refundOf == nil ? "Credit" : "Refund") : "Expense")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -773,6 +777,25 @@ struct EntryDetails: View {
                     .buttonStyle(GhostButton())
                     .disabled(working)
                 }
+                if let handledReport, entry.isHandled {
+                    if handledReport.canRespond {
+                        Text("Was this expense handled outside Split?")
+                            .font(.subheadline)
+                        Button("Confirm handled") {
+                            Task { await respondToHandledReport(handledReport, action: "approve") }
+                        }
+                        .buttonStyle(GhostButton())
+                        .disabled(working)
+                        Button("Deny and reopen") {
+                            Task { await respondToHandledReport(handledReport, action: "decline") }
+                        }
+                        .buttonStyle(GhostButton())
+                        .disabled(working)
+                    } else if handledReport.decision == "approve" {
+                        Text("You confirmed this expense was handled.")
+                            .font(.subheadline)
+                    }
+                }
                 if repeatAllowed {
                     if repeatWorking {
                         ProgressView().frame(minHeight: 44, alignment: .leading)
@@ -857,6 +880,29 @@ struct EntryDetails: View {
         defer { repeatWorking = false }
         do {
             _ = try await store.groupAction(liveGroup.id, "repeat", ["entryID": entry.id, "cadence": cadence])
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func loadHandledReport() async {
+        guard !store.isDemo, canSetHandled, entry.isHandled else {
+            handledReport = nil
+            return
+        }
+        let report = try? await store.handledReport(entry.id)
+        guard !Task.isCancelled, entry.isHandled else { return }
+        handledReport = report
+    }
+
+    private func respondToHandledReport(_ report: ExpenseStore.HandledReport, action: String) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        error = nil
+        do {
+            try await store.respondToHandledReport(entry.id, report: report.id, action: action)
+            await loadHandledReport()
         } catch {
             self.error = error.localizedDescription
         }

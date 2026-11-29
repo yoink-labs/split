@@ -21,6 +21,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { currencies, entryPayers, InputError, validID, validateEntry, type Entry } from './ledger';
 import { importSplitwise } from './splitwiseImport';
 import { groupAliases, hasRefunds, pendingRoute, refundedExpenseGuard, refundGuard } from './refunds';
+import { handledReportRoute, notifyHandled } from './handled';
 import { recordSettlement, respondToSettlement } from './settlements';
 import { deliverDigests, emailGroupInvite, emailLinkRoute, notifyActivity, preferencesRoute, type ActivityEvent } from './notifications';
 import { renderSignInReminder } from './emailTemplate';
@@ -290,29 +291,28 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     }
     return json({ok:true});
   }
+  const handledReport=await handledReportRoute(request,env,userID);
+  if(handledReport) return handledReport;
   const handled=path.match(/^\/v1\/entries\/([\w-]+)\/handled$/);
   if(handled && request.method==='POST') {
     const b=await body(request);
     if(typeof b.handled!=='boolean') throw new InputError('Choose whether the expense was already handled.');
-    const row=await env.DB.prepare(`SELECT e.payload,e.group_id AS groupID,m.id AS viewer FROM entries e
+    const row=await env.DB.prepare(`SELECT e.payload,e.group_id AS groupID FROM entries e
       JOIN members m ON m.group_id=e.group_id AND m.user_id=? AND m.removed_at IS NULL
       WHERE e.id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries)`)
-      .bind(userID,handled[1]).first<{payload:string;groupID:string;viewer:string}>();
+      .bind(userID,handled[1]).first<{payload:string;groupID:string}>();
     if(!row) throw new HTTPError(404,'Expense unavailable.');
     const entry=JSON.parse(row.payload);
     if(entry.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
     if(entry.kind!=='expense') throw new InputError('Only expenses can be marked as already handled.');
-    const aliases=new Map((await env.DB.prepare(`SELECT a.member_id,a.canonical_id FROM member_aliases a
-      JOIN members m ON m.id=a.canonical_id WHERE m.group_id=?`).bind(row.groupID)
-      .all<{member_id:string;canonical_id:string}>()).results.map(a=>[a.member_id,a.canonical_id]));
-    if(!entryPayers(resolveEntry(entry,aliases)).some(p=>p.memberID===row.viewer))
-      throw new HTTPError(403,'Only a payer can change whether this expense is handled.');
     if(Boolean(entry.handled)===b.handled) return json({ok:true});
     // Keep the stored entry in canonical key order so normal edit retries still match.
     const updated=validateEntry({...entry,handled:b.handled},(await members(env,row.groupID)).map(m=>m.id),entry.bill);
     const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=?
-      AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}`).bind(JSON.stringify(updated),handled[1],row.payload).run();
+      AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}
+      AND ${activeGroupMember}`).bind(JSON.stringify(updated),handled[1],row.payload,row.groupID,userID).run();
     if(!saved.meta.changes) throw new HTTPError(409,'This expense changed. Refresh and try again.');
+    if (updated.handled) await notifyHandled(env,updated,userID);
     return json({ok:true});
   }
   const restore = path.match(/^\/v1\/entries\/([\w-]+)\/restore$/);
@@ -402,12 +402,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         throw new InputError('Invalid edit.');
       if(updated.phase!==canonical.phase) await requireTripPhaseGroup(env,updated,userID);
       guard=updated.kind==='refund' ? await refundGuard(env.DB,updated,aliases) : await refundedExpenseGuard(env.DB,updated,aliases);
-      if(Boolean(updated.handled)!==Boolean(canonical.handled)) {
-        const viewer=(await env.DB.prepare('SELECT id FROM members WHERE group_id=? AND user_id=? AND removed_at IS NULL')
-          .bind(saved.group_id,userID).first<{id:string}>())?.id;
-        if(!entryPayers(canonical).some(p=>p.memberID===viewer))
-          throw new HTTPError(403,'Only a payer can change whether this expense is handled.');
-      }
+      if(Boolean(updated.handled)!==Boolean(canonical.handled))
+        await requireActiveMember(env,saved.group_id,userID);
       if(updated.exchange && updated.exchange.target!==canonical.exchange?.target &&
         updated.exchange.target!==await env.DB.prepare('SELECT currency FROM groups WHERE id=?').bind(saved.group_id).first('currency')) throw new InputError('Use the group settlement currency.');
       if((updated.exchange || updated.bill || updated.spread) && await env.DB.prepare('SELECT 1 FROM recurring WHERE entry_id=?').bind(updated.id).first()) throw new InputError('Stop the recurring schedule before itemizing, converting, or spreading this expense over days.');
@@ -427,17 +423,19 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       ? ' AND EXISTS (SELECT 1 FROM expense_disputes WHERE id=? AND entry_id=entries.id AND closed_at IS NULL)' +
         ' AND ' + activeDisputeResolver
       : ' AND NOT EXISTS (SELECT 1 FROM expense_disputes WHERE entry_id=entries.id AND closed_at IS NULL)';
+    const handledChanged = replacement && Boolean(replacement.handled)!==Boolean(canonical.handled);
     const disputeBinds=disputeID ? [disputeID,userID] : [];
     const statement=deleting
       ? await env.DB.prepare(`INSERT OR IGNORE INTO deleted_entries SELECT id FROM entries WHERE id=? AND (?=0 OR payload=?)
         AND NOT EXISTS (SELECT 1 FROM entries r WHERE r.group_id=entries.group_id AND json_extract(r.payload,'$.refundOf')=entries.id
           AND r.id NOT IN (SELECT entry_id FROM deleted_entries))${disputeGuard}`)
         .bind(revise[1],Number(conditional),saved.payload,...disputeBinds)
-      : await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=? AND id NOT IN (SELECT entry_id FROM deleted_entries)${guard?' AND '+guard.sql:''}${disputeGuard}`)
-        .bind(payload!,revise[1],saved.payload,...(guard?.binds??[]),...disputeBinds);
+      : await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=? AND id NOT IN (SELECT entry_id FROM deleted_entries)${guard?' AND '+guard.sql:''}${disputeGuard}${handledChanged?' AND '+activeGroupMember:''}`)
+        .bind(payload!,revise[1],saved.payload,...(guard?.binds??[]),...disputeBinds,...(handledChanged?[saved.group_id,userID]:[]));
     const [result]=await env.DB.batch([statement,...(disputeID ? [disputeEvent(env.DB,disputeID,'edited',userID,dispute!.name,reply)] : []),...(deleting?[]:attachments(env.DB,JSON.parse(payload!),userID,payload!,b.photos))]);
     if (!result.meta.changes && !(deleting && await env.DB.prepare('SELECT entry_id FROM deleted_entries WHERE entry_id=? AND entry_id NOT IN (SELECT source_id FROM active_expense_combination_sources)').bind(revise[1]).first()))
       throw new HTTPError(409,'This entry changed. Refresh and try again.');
+    if (handledChanged && replacement?.handled) await notifyHandled(env,replacement,userID);
     if (replacement) await receiptActivity(env,replacement,userID,Boolean(canonical.bill?.closed),canonical);
     return json({ok:true});
   }

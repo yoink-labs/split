@@ -680,12 +680,12 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
   return (
     <>
       {/* Workspace Header */}
-      <div className="page-head">
+      <header className="page-head group-head">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div className="group-title-line">
             <h1 className="page-title">{g.name}</h1>
-            <span className="tag tag-primary">{g.kind === "trip" ? "Trip" : g.kind === "home" ? "Long-term" : "Friends"}</span>
-            <span className="tag mono">{g.currency}</span>
+            <span className="tag">{g.kind === "trip" ? "Trip" : g.kind === "home" ? "Long-term" : "Friends"}</span>
+            <span className="tag">{g.currency}</span>
             {range && <span className="tag">{range}</span>}
             {g.archived && <span className="tag tag-warn">Archived</span>}
           </div>
@@ -711,7 +711,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             + Add expense
           </Link>
         </div>
-      </div>
+      </header>
 
       {/* Workspace Tabs */}
       <div className="ws-tabs">

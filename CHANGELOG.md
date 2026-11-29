@@ -11,6 +11,7 @@ is noted next to each release. The CLI is versioned separately with
 ## [Unreleased]
 
 - Split web has a compact light and dark workspace, plus interactive Analytics donuts for categories, people and trip phases.
+- Refine the Split web dashboard, group pages, and forms with compact layouts, aligned amounts, and a more readable mobile ledger.
 
 - CLI expense edit previews show night counts, stay dates and per-person amounts. Confirmations list changes, including the old and new payer.
 

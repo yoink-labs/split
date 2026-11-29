@@ -1,0 +1,113 @@
+/* Layouts for page surfaces that use the shared workspace controls. */
+.group-form-page { max-width: 620px; margin-inline: auto; }
+.join-page { max-width: 520px; }
+.account-page, .disputes-page { max-width: 680px; margin-inline: auto; }
+:is(.account-page, .disputes-page, .friends-page, .people-page, .member-page) > .page-head { margin-bottom: 0; }
+:is(.group-form-page, .account-page) > .card-pad { padding: 14px 16px; }
+
+.member-totals {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--border);
+  overflow: hidden;
+}
+.member-totals .kpi { border: 0; border-radius: 0; padding: 10px 12px; min-width: 0; }
+.member-totals .kpi-val { font-size: clamp(15px, 2.5vw, 22px); font-weight: 650; overflow-wrap: anywhere; }
+.member-page .ledger-item { gap: 8px; padding: 8px 12px; }
+.member-page .cat-icon { width: 26px; height: 26px; }
+.member-page .cat-icon svg { width: 13px; height: 13px; }
+.member-page :is(.ledger-title, .ledger-meta, .ledger-amount) { overflow-wrap: anywhere; }
+.member-page .ledger-item:focus-visible { outline-offset: -2px; }
+.member-balance-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 32%); }
+.member-balance-row > strong { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.member-expense-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 24%) minmax(0, 24%); }
+
+.receipt-tools .receipt-tools-head h2,
+.disputes-page .card-head h2 { font-size: 14px; font-weight: 650; letter-spacing: normal; }
+.receipts-page .receipt-list-item { padding: 9px 12px; }
+.receipts-page .receipt-list-item.active { background: var(--surface-2); box-shadow: none; }
+.receipts-page .receipt-list-item:focus-visible { outline-offset: -2px; }
+.receipts-page .receipts-list-subhead { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.receipts-page .receipts-list-group + .receipts-list-group { border-top: 1px solid var(--border); }
+.receipts-page .receipt-detail-head { padding: 12px 14px 6px; }
+.receipt-detail-head h3 { font-size: 16px; font-weight: 650; letter-spacing: normal; }
+.receipt-detail-head .cat-icon { width: 28px; height: 28px; }
+.receipt-detail-head .cat-icon svg { width: 14px; height: 14px; }
+.receipt-detail-head .receipt-amount { font-size: 17px; letter-spacing: normal; overflow-wrap: anywhere; }
+.receipts-page .receipt-management-actions { padding: 6px 14px 10px; }
+.receipts-page .claim-item { padding: 10px 14px; }
+.receipt-empty h3 { font-size: 14px; font-weight: 650; }
+.receipt-empty p { margin-block: 4px 10px; }
+.receipt-tools-actions { flex-wrap: wrap; }
+.receipt-dialog h3 { font-size: 16px; font-weight: 650; }
+.receipt-drop { text-align: center; }
+
+.friends-page { gap: 14px; }
+.friends-page .friends-layout { gap: 16px; }
+.friends-layout section { min-width: 0; }
+.friends-layout h2 { margin-bottom: 8px; font-size: 14px; font-weight: 650; }
+.friends-layout .friend-card { padding: 10px 12px; }
+.friend-row h3 { font-size: 13px; font-weight: 650; }
+.friend-row .friend-balance { min-width: 0; overflow-wrap: anywhere; }
+.friend-payments { margin-inline-start: 44px; }
+.friend-payments summary { width: fit-content; }
+.people-page .inbox-card { border-inline-start-width: 1px; }
+.people-page .inbox-card h3 { font-size: 14px; font-weight: 650; }
+.people-page .inbox-actions { flex-wrap: wrap; }
+.disputes-page .row > div { min-width: 0; overflow-wrap: anywhere; }
+.disputes-page .row > span { flex-shrink: 0; }
+.disputes-page .row:last-child { border-bottom: 0; }
+
+.account-page .palette-section { opacity: 1; }
+.account-page .palette-section-title { font-size: 12px; letter-spacing: normal; text-transform: none; }
+.account-page .palette-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 8px; }
+.account-page .palette-preview { height: 50px; }
+.account-page .palette-option.selected { box-shadow: none; }
+.account-page .palette-option:focus-visible { outline-offset: 2px; }
+
+.expense-form .expense-panel { padding: 12px 14px; gap: 10px; }
+.expense-form .expense-panel h2 { font-size: 14px; font-weight: 650; }
+.suggested-payment .suggested-amount { font-size: 15px; font-weight: 650; }
+
+.ai-page .ai-tabs { gap: 4px; padding-block: 4px; }
+.ai-page .ai-tabs button { border: 0; border-radius: var(--radius-sm); }
+.ai-page .ai-tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--ink); }
+.ai-page .ai-tabs button:hover { background: var(--surface-hover); }
+.ai-page .ai-setup-body { padding: 14px 16px; }
+
+.converter-page .converter-board { border-radius: var(--radius-md); }
+.converter-page .converter-target { background: var(--surface); }
+.converter-page .converter-side { gap: 12px; }
+.converter-page :is(.converter-number, input.converter-number) {
+  min-height: 42px;
+  font-size: clamp(22px, 3.5vw, 32px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.converter-page .converter-effective { border-inline-start: 1px solid var(--border); }
+.converter-page .converter-statement h2 { font-size: 14px; font-weight: 650; }
+
+@media (max-width: 740px) {
+  :is(.group-form-page, .account-page, .friends-page, .people-page, .receipts-page, .ai-page, .expense-form, .converter-page) .btn,
+  .ai-page .ai-tabs button,
+  .account-page .segmented button,
+  .friend-payments summary,
+  .splitwise-import .btn { min-height: 44px; }
+  .receipt-tools-actions > * { flex-shrink: 0; }
+  .expense-form .expense-save .btn { white-space: normal; }
+  .friend-payments summary { display: list-item; align-content: center; }
+  .member-page .ledger-item { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .member-expense-row { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 36%); }
+  .member-expense-row > .ledger-amount { grid-column: 3; }
+  .member-expense-row > .ledger-amount + .ledger-amount { grid-row: 2; }
+  .friend-card .friend-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 34%); }
+  .friend-card .friend-remove { grid-column: 2 / -1; justify-self: start; }
+  .account-page .segmented button { padding-inline: 10px; }
+  .disputes-page .row { flex-wrap: wrap; }
+}

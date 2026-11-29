@@ -43,6 +43,7 @@ import { AppShell } from "./shell";
 import { FriendsScreen, InvitationsScreen } from "./people";
 import { importGroupID, type ImportRow } from "../../worker/src/splitwiseCsv";
 import "./style.css";
+import "./pages.css";
 
 const ExpenseForm = lazy(async () => ({ default: (await import("./expense")).ExpenseForm }));
 const GroupSummary = lazy(async () => ({ default: (await import("./groupSummary")).GroupSummary }));

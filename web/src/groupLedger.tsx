@@ -125,31 +125,31 @@ export function GroupLedger({
                 </div>
               )}
             </div>
-            <div id="transaction-filters" hidden={!showFilters}><div className="ledger-filter-fields">
-              <Picker label="Filter by category" value={category} search
-                onChange={onSelectCategory}
-                options={[{ value: "", label: "All categories" },
-                  ...[...new Set([...CATEGORIES.map((c) => c.id), ...entries.map(categoryOf)])].map((cat) => ({
-                    value: cat, label: categoryMeta(cat).label, icon: <CategoryIcon category={cat} />,
-                  })),
-                ]} />
-              <Picker label="Filter by payer" value={payer} onChange={setPayer} search={g.members.length > 8}
-                options={[{ value: "", label: "Any payer" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
-              <Picker label="Filter by participant" value={person} onChange={setPerson} search={g.members.length > 8}
-                options={[{ value: "", label: "Any participant" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
-              <Picker label="Filter by status" value={status} onChange={(value) => setStatus(value as Status)}
-                options={[
-                  { value: "all", label: "Any status" }, { value: "open", label: "Needs claiming" },
-                  { value: "receipt", label: "Has receipt" }, { value: "recurring", label: "Recurring" },
-                  { value: "pending", label: "Pending" }, { value: "refund", label: "Refunds & credits" },
-                ]} />
-              {isTrip && <Picker label="Filter by trip phase" value={phase} onChange={setPhaseFilter}
-                options={[{ value: "", label: "All phases" }, ...phaseOptions]} />}
-            </div>
-            <div className="ledger-filter-foot">
-              {isTrip && <label><input type="checkbox" checked={groupByPhase}
+            <div id="transaction-filters" hidden={!showFilters}>
+              <div className="ledger-filter-fields">
+                <Picker label="Filter by category" value={category} search
+                  onChange={onSelectCategory}
+                  options={[{ value: "", label: "All categories" },
+                    ...[...new Set([...CATEGORIES.map((c) => c.id), ...entries.map(categoryOf)])].map((cat) => ({
+                      value: cat, label: categoryMeta(cat).label, icon: <CategoryIcon category={cat} />,
+                    })),
+                  ]} />
+                <Picker label="Filter by payer" value={payer} onChange={setPayer} search={g.members.length > 8}
+                  options={[{ value: "", label: "Any payer" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
+                <Picker label="Filter by participant" value={person} onChange={setPerson} search={g.members.length > 8}
+                  options={[{ value: "", label: "Any participant" }, ...g.members.map((m) => ({ value: m.id, label: m.name }))]} />
+                <Picker label="Filter by status" value={status} onChange={(value) => setStatus(value as Status)}
+                  options={[
+                    { value: "all", label: "Any status" }, { value: "open", label: "Needs claiming" },
+                    { value: "receipt", label: "Has receipt" }, { value: "recurring", label: "Recurring" },
+                    { value: "pending", label: "Pending" }, { value: "refund", label: "Refunds & credits" },
+                  ]} />
+                {isTrip && <Picker label="Filter by trip phase" value={phase} onChange={setPhaseFilter}
+                  options={[{ value: "", label: "All phases" }, ...phaseOptions]} />}
+              </div>
+              {isTrip && <label className="ledger-phase-toggle"><input type="checkbox" checked={groupByPhase}
                 onChange={(event) => setGroupByPhase(event.target.checked)} /> Group by trip phase</label>}
-            </div></div>
+            </div>
             {hasFilters && <div className="ledger-filter-foot">
               <p className="muted" role="status">{filtered.length} of {entries.length} transactions</p>
               <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>
@@ -179,7 +179,9 @@ export function GroupLedger({
               return mine.net ? (
                 <strong className={mine.net < 0 ? "neg" : "pos"}>
                   {mine.net < 0 ? "Owe" : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
-                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === memberID && (entry.refundOf ? " · refund you received for others" : " · credit you're giving")}
+                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === memberID && <small className="ledger-position-note">
+                    {entry.refundOf ? "Refund you received for others" : "Credit you’re giving"}
+                  </small>}
                   {entry.pending && <small className="muted">Pending</small>}
                 </strong>
               ) : <span className="muted">{entry.handled ? "Handled" : !mine.involved ? "—" : entry.kind === "settlement" ? "Payment" : "Even"}</span>;

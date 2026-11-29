@@ -341,7 +341,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
                 event.actor===user && !liveIDs?.has(event.entity);
               return <li key={event.id} className="history-entry" data-kind={category}>
                 <div className="history-marker" aria-hidden="true">
-                  <Avatar size={34} name={name} avatarURL={person?.avatarURL} />
+                  <Avatar size={28} name={name} avatarURL={person?.avatarURL} />
                   <span className="history-kind"><EventIcon kind={category} /></span>
                 </div>
                 <div className="history-entry-content">

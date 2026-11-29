@@ -53,9 +53,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   const pickerMembers = [...activeMembers].sort((a, b) =>
     Number(b.userID === user) - Number(a.userID === user) || a.name.localeCompare(b.name),
   );
-  const canSetHandled = !existing || existingPayers.some((payer) =>
-    g.members.some((member) => member.id === payer.memberID && member.userID === user && !member.removed),
-  );
+  const canSetHandled = !existing || g.members.some((member) => member.userID === user && !member.removed);
   const [handled, setHandled] = useState(existing?.handled ?? false);
   const [pending, setPending] = useState(existing?.pending ?? false);
   const [pendingNote, setPendingNote] = useState(existing?.pendingNote ?? "");
@@ -663,7 +661,7 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
                 <input type="checkbox" checked={handled} disabled={!canSetHandled || pending} onChange={(e) => setHandled(e.target.checked)} />
                 <span>
                   <strong>Already handled</strong>
-                  <small>{canSetHandled ? "Keep this expense in spending history without adding it to balances." : "A payer can change this status from the expense details."}</small>
+                  <small>{canSetHandled ? "Keep this expense in spending history without adding it to balances." : "An active group member can change this status from the expense details."}</small>
                 </span>
               </label>
 

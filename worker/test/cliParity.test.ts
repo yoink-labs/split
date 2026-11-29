@@ -191,28 +191,67 @@ describe('CLI parity', () => {
     expect((await handle(new Request(env.APP_URL + '/v1/groups/' + bare + '/delete', { method: 'POST' }), env, 'route-alex')).status).toBe(200);
   });
 
-  it('lets only a payer mark an expense handled or unhandled', async () => {
-    const alex = runner(await authorize('handled-alex')), maya = runner(await authorize('handled-maya'));
-    const { id: group, members: [me] } = await alex.run('groups_create', { name: 'Handled', self: 'Alex', placeholders: ['Maya'] });
-    const mayaSeat = (await alex.run('members_list', { group })).find((m: any) => m.name === 'Maya').id;
-    await maya.run('join', { invite: (await alex.run('invite', { group, member: mayaSeat })).url });
-    const expense = await alex.run('expenses_add', { group, title: 'Rent', amount: '100.00', payer: me.id });
-    const shown = async () => (await alex.run('expenses_show', { group, expense: expense.id })).handled;
+  it('lets an active nonpayer mark an expense handled and gives the creditor a response', async () => {
+    const arul = runner(await authorize('handled-arul')), maya = runner(await authorize('handled-maya'));
+    const outsider = runner(await authorize('handled-out'));
+    const { id: group, members: [me] } = await arul.run('groups_create', { name: 'Fictional Palermo', self: 'Arul', placeholders: ['Maya'] });
+    const mayaSeat = (await arul.run('members_list', { group })).find((m: any) => m.name === 'Maya').id;
+    await maya.run('join', { invite: (await arul.run('invite', { group, member: mayaSeat })).url });
+    const expense = await arul.run('expenses_add', { group, title: 'Palermo Airbnb', amount: '100.00', payer: me.id });
+    const args = { group, expense: expense.id };
+    const shown = () => arul.run('expenses_show', args);
+    const transfers = async () => (await arul.run('balances', { group }))[0].settlements;
+    const mark = () => maya.run('expenses_handled', args);
+    const responsePath = '/v1/entries/' + expense.id + '/handled-response';
+    const report = async () => (await (await handle(req(responsePath), env, 'handled-arul')).json<any>()).report;
+    const respond = (id: number, action: string, user = 'handled-arul') =>
+      handle(req(responsePath, { report: id, action }), env, user);
 
-    expect(await alex.run('expenses_handled', { group, expense: expense.id })).toEqual({ id: expense.id, handled: true });
-    expect(await shown()).toBe(true);
-    expect((await alex.run('groups_breakdown', { group }))[0]).toMatchObject({
+    await expect(outsider.run('expenses_handled', args)).rejects.toMatchObject({ status: 404 });
+    await expect(handle(req(responsePath), env, 'handled-out')).rejects.toMatchObject({ status: 404 });
+    expect(await transfers()).toHaveLength(1);
+    expect(await mark()).toEqual({ id: expense.id, handled: true });
+    expect(await mark()).toEqual({ id: expense.id, handled: true });
+    expect((await shown()).handled).toBe(true);
+    expect(await transfers()).toEqual([]);
+    expect((await arul.run('groups_breakdown', { group }))[0]).toMatchObject({
       members: [expect.objectContaining({ paid: 10000, share: 5000, net: 5000 }), expect.objectContaining({ net: -5000 })],
       settlements: []
     });
-    expect((await alex.run('balances', { group }))[0].settlements).toEqual([]);
-    expect((await alex.run('groups_export', { group })).content).toContain('Handled,,50.00,-50.00');
-    expect((await alex.run('groups_export', { group, format:'summary' })).content).toContain('USD,Alex,active,100.00,50.00,50.00');
-    await expect(maya.run('expenses_handled', { group, expense: expense.id, state: 'unhandled' })).rejects.toMatchObject({ status: 403 });
-    expect(await alex.run('expenses_handled', { group, expense: expense.id, state: 'unhandled' })).toMatchObject({ handled: false });
-    expect(Boolean(await shown())).toBe(false);
-    const outsider = runner(await authorize('handled-out'));
-    await expect(outsider.run('expenses_handled', { group, expense: expense.id })).rejects.toMatchObject({ status: 404 });
+    expect((await arul.run('groups_export', { group })).content).toContain('Handled,,50.00,-50.00');
+    expect((await arul.run('groups_export', { group, format:'summary' })).content).toContain('USD,Arul,active,100.00,50.00,50.00');
+    const history = await arul.run('history', args);
+    expect(history.events.filter((e: any) => e.action === 'handled')).toEqual([
+      expect.objectContaining({ actor: 'handled-maya', actorName: 'Maya', changes: { handled: { before: null, after: true } } })
+    ]);
+    const first = await report();
+    expect(first).toMatchObject({ canRespond: true, decision: null });
+    const digest = await env.DB.prepare("SELECT ref_id,user_id FROM email_activity WHERE group_id=? AND kind='handledReports'").bind(group).all();
+    expect(digest.results).toEqual([{ ref_id: String(first.id), user_id: 'handled-arul' }]);
+    await expect(respond(first.id, 'decline', 'handled-maya')).rejects.toMatchObject({ status: 403 });
+    await expect(respond(first.id, 'decline', 'handled-out')).rejects.toMatchObject({ status: 404 });
+    expect((await respond(first.id, 'approve')).status).toBe(200);
+    expect((await respond(first.id, 'approve')).status).toBe(200);
+    expect(await report()).toMatchObject({ canRespond: false, decision: 'approve' });
+    expect(await transfers()).toEqual([]);
+    await expect(respond(first.id, 'decline')).rejects.toMatchObject({ status: 409 });
+
+    expect(await maya.run('expenses_handled', { ...args, state: 'unhandled' })).toMatchObject({ handled: false });
+    expect(await transfers()).toHaveLength(1);
+    await mark();
+    const second = await report();
+    expect(second.id).not.toBe(first.id);
+    await expect(respond(first.id, 'decline')).rejects.toMatchObject({ status: 409 });
+    expect((await respond(second.id, 'decline')).status).toBe(200);
+    expect((await respond(second.id, 'decline')).status).toBe(200);
+    expect(Boolean((await shown()).handled)).toBe(false);
+    expect(await transfers()).toHaveLength(1);
+    expect(await env.DB.prepare("SELECT count(*) AS total FROM entries WHERE group_id=?").bind(group).first('total')).toBe(1);
+
+    await env.DB.prepare('UPDATE members SET removed_at=? WHERE id=?').bind(new Date().toISOString(),mayaSeat).run();
+    await expect(mark()).rejects.toMatchObject({ status: 404 });
+    await expect(handle(req('/v1/entries/' + expense.id + '/handled', { handled:true }), env, 'handled-maya'))
+      .rejects.toMatchObject({ status: 404 });
   });
 
   it('infers group types and filters trip expenses by automatic and overridden phase', async () => {

@@ -73,10 +73,9 @@ struct AddExpenseView: View {
         }
     }
     private var canSetHandled: Bool {
-        guard let original else { return true }
-        return original.allPayers.contains { payer in
-            current.members.contains { $0.id == payer.memberID && $0.userID == session.userID && $0.removed != true }
-        }
+        guard original != nil else { return true }
+        guard let userID = session.userID else { return false }
+        return current.members.contains { $0.userID == userID && $0.removed != true }
     }
     private var settlementCurrency: String {
         if let target = original?.exchange?.target { return target }

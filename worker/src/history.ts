@@ -136,7 +136,8 @@ export async function readHistory(db: D1Database, group: string, user: string, q
     const unclaimed = event.action === 'claim' && receiptChanges.some(item => item.removed.length)
       && !receiptChanges.some(item => item.added.length);
     const reopenedByEdit = event.action === 'edit' && oldBill?.closed && bill && !bill.closed;
-    const action = unclaimed ? 'unclaim' : reopenedByEdit ? 'reopen' : event.action;
+    const handledChanged = event.type === 'expense' && previous !== null && current !== null && Boolean(before.handled) !== Boolean(after.handled);
+    const action = handledChanged ? 'handled' : unclaimed ? 'unclaim' : reopenedByEdit ? 'reopen' : event.action;
     return { ...event, action, receiptChanges, currency: after.currency ?? before.currency ?? null,
       chargedCurrency: after.chargedCurrency ?? before.chargedCurrency ?? null, changes: Object.fromEntries(fields
       .filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))

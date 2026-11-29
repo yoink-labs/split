@@ -2,7 +2,7 @@
 // that reads well in light and dark mail clients and a plain-text twin.
 // This module is pure (no Env, no I/O) so the preview script can run it in Node.
 
-export const activityKinds = ['expenses', 'payments', 'settleRequests', 'credits', 'pendingResolved', 'receiptStatus', 'disputes'] as const;
+export const activityKinds = ['expenses', 'payments', 'settleRequests', 'credits', 'pendingResolved', 'receiptStatus', 'disputes', 'handledReports'] as const;
 export type ActivityKind = typeof activityKinds[number];
 export const emailKinds = ['invites', ...activityKinds] as const;
 export type EmailKind = typeof emailKinds[number];
@@ -13,6 +13,7 @@ export const kindLabels: Record<EmailKind, string> = {
   settleRequests: 'Settle-up requests',
   credits: 'Refunds and credits to you',
   disputes: 'Expense disputes to resolve',
+  handledReports: 'Expenses marked handled outside Split',
   pendingResolved: 'Pending expenses being resolved',
   receiptStatus: 'Receipts closing or reopening',
 };
@@ -81,6 +82,9 @@ export function describe(item: ActivityItem): { line: string; detail?: string } 
     }
     case 'receiptStatus':
       return { line: `${quote(item.title)} ${item.variant === 'reopened' ? 'reopened' : 'closed'} after ${item.actor} updated the receipt` };
+    case 'handledReports':
+      return { line: `${item.actor} marked ${quote(item.title)} as handled outside Split`,
+        detail: 'Open the expense in Split to confirm or deny it.' };
     case 'disputes':
       return { line: `${item.actor} disputed ${quote(item.title)}`, detail: 'Open Split to review the dispute.' };
     case 'pendingResolved':

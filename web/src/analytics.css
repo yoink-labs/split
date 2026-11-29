@@ -181,16 +181,16 @@
 
 /* Shared spending chart colors, independent of the selected workspace accent. */
 :root {
-  --chart-1: light-dark(#e6a28a, #c4826c);
-  --chart-2: light-dark(#a9a3e6, #9187cd);
-  --chart-3: light-dark(#86bee8, #679fc9);
-  --chart-4: light-dark(#7dc7bd, #5fab9f);
-  --chart-5: light-dark(#9bc78a, #7fac70);
-  --chart-6: light-dark(#c4a4da, #aa86c2);
-  --chart-7: light-dark(#e2a4bf, #bf7f9e);
-  --chart-8: light-dark(#92a4d7, #7488c1);
-  --chart-9: light-dark(#dec07c, #bc9d58);
-  --chart-10: light-dark(#a9b4be, #8d99a7);
+  --chart-1: light-dark(#65b2f1, #4493d0);
+  --chart-2: light-dark(#ed8b88, #cb6c6b);
+  --chart-3: light-dark(#39bcdf, #049cbd);
+  --chart-4: light-dark(#e5955d, #c3773e);
+  --chart-5: light-dark(#2ac3bb, #04a19b);
+  --chart-6: light-dark(#caa647, #aa8722);
+  --chart-7: light-dark(#e38ab5, #c26c96);
+  --chart-8: light-dark(#adb252, #8e9331);
+  --chart-9: light-dark(#bcb1a3, #95897a);
+  --chart-10: light-dark(#abb6c0, #818e9a);
   --chart-grid: var(--border);
   --chart-axis: var(--muted);
 }

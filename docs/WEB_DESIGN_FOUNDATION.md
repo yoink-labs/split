@@ -22,8 +22,10 @@ person filters, conversion state and original currencies in the ledger. Phase ch
 Split’s existing attribution for expense entries. Category, person, time
 and currency charts include refunds in their signed totals.
 
-Use the same chart colors and surfaces for group overview, daily costs,
-spending over time and the personal dashboard. Reference Finance UI at
+Use the same category colors and surfaces for group overview, daily costs,
+spending over time and the personal dashboard. The chart palette uses
+Finance’s blue, salmon, cyan, orange, teal, mustard, pink and olive, plus
+stone and slate for Split’s remaining categories. Reference Finance UI at
 `236e137` for visual direction. The seven reference files are unchanged
 since `702b211`. Implement with Split's existing controls,
 chart primitives and ledger.

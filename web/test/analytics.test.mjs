@@ -14,6 +14,8 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { analyze, analyticsShare, drillRows } = await vite.ssrLoadModule("/src/analytics.ts");
+const { CATEGORIES } = await vite.ssrLoadModule("/src/categories.ts");
+const { categoryChartColor } = await vite.ssrLoadModule("/src/chartColors.ts");
 const { BreakdownDonut } = await vite.ssrLoadModule("/src/categoryDonut.tsx");
 
 function expense(id, amount, share, props = {}) {
@@ -75,4 +77,13 @@ test("donut exposes its signed total and keeps zero, credit and unavailable valu
   const staticMarkup = renderToStaticMarkup(createElement(BreakdownDonut, props));
   assert.doesNotMatch(staticMarkup, /<button /);
   assert.match(staticMarkup, /Net spend: -99 cents/);
+});
+
+test("built-in categories have distinct, stable chart colors regardless of rank", () => {
+  const colors = CATEGORIES.map(({ id }) => categoryChartColor(id));
+  assert.equal(new Set(colors).size, CATEGORIES.length);
+  assert.equal(categoryChartColor("Lodging"), "var(--chart-1)");
+  assert.equal(categoryChartColor("Dining"), "var(--chart-2)");
+  assert.equal(categoryChartColor("Flights"), "var(--chart-3)");
+  assert.equal(categoryChartColor("Transport"), "var(--chart-5)");
 });

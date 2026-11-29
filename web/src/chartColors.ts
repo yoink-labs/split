@@ -1,9 +1,20 @@
-import { CATEGORIES } from "./categories";
-
-const categorySlots = new Map(CATEGORIES.map(({ id }, index) => [id, index]));
+const chartColorCount = 10;
+const categorySlots = new Map([
+  ["Lodging", 0],
+  ["Dining", 1],
+  ["Flights", 2],
+  ["Shopping", 3],
+  ["Entertainment", 3],
+  ["Transport", 4],
+  ["Drinks", 5],
+  ["Activities", 6],
+  ["Groceries", 7],
+  ["Rent & Utilities", 8],
+  ["Other", 9],
+]);
 
 export function chartColor(index: number) {
-  return `var(--chart-${index % CATEGORIES.length + 1})`;
+  return `var(--chart-${index % chartColorCount + 1})`;
 }
 
 export function categoryChartColor(id: string) {

@@ -147,6 +147,52 @@ it("adds individual nightly cents once per expense, day and original currency", 
   expect([...personal.get("USD")!.values()].map(row => row.amount)).toEqual([175]);
 });
 
+it("shows what each person owes by stay night and what each payer paid by expense date", () => {
+  const firstNight = "2026-01-31";
+  const secondNight = "2026-02-01";
+  const thirdNight = "2026-02-02";
+  const booked = "2026-01-28";
+  const hotel = expense("hotel", booked, 1003, [["a", 602], ["b", 401]], {
+    paidBy: "c",
+    payers: [{ memberID: "c", amount: 702 }, { memberID: "a", amount: 301 }],
+    splitMode: "shares",
+    category: "Lodging",
+    spread: { start: firstNight, end: "2026-02-03" },
+    splits: [
+      { memberID: "a", amount: 602, nights: 3 },
+      { memberID: "b", amount: 401, nights: 2, stay: { start: secondNight, end: "2026-02-03" } },
+    ],
+  });
+  const dinner = expense("dinner", booked, 53, [["a", 22], ["c", 31]], { paidBy: "b", category: "Dining" });
+  const refund = expense("refund", booked, 25, [["b", 25]], { kind: "refund", paidBy: "c", category: "Dining" });
+  const settlement = expense("settlement", booked, 350, [["b", 350]], { kind: "settlement", paidBy: "c" });
+  const records = [hotel, dinner, refund, settlement];
+
+  const shares = [firstNight, secondNight, thirdNight].map(date => [
+    dailySeries(records, "a", date, date).get("USD")?.get(date)?.amount,
+    dailySeries(records, "b", date, date).get("USD")?.get(date)?.amount,
+  ]);
+  expect(shares).toEqual([[201, undefined], [201, 201], [200, 200]]);
+  expect(shares.reduce((sum, pair) => sum + (pair[0] ?? 0) + (pair[1] ?? 0), 0)).toBe(hotel.amount);
+  expect(dailySeries(records, "c", firstNight, thirdNight).size).toBe(0);
+  expect(dailySeries(records, "c", firstNight, thirdNight, "paid").size).toBe(0);
+
+  const paid = (id: string) => dailySeries(records, id, "", "", "paid").get("USD")!;
+  expect([...paid("a").keys()]).toEqual([booked]);
+  expect(paid("a").get(booked)?.amount).toBe(301);
+  expect(paid("b").get(booked)?.amount).toBe(53);
+  const paidByC = paid("c").get(booked)!;
+  expect(paidByC).toMatchObject({ amount: 677, items: [
+    { id: "hotel", amount: 702, category: "Lodging" },
+    { id: "refund", amount: -25, category: "Dining" },
+  ] });
+  const filtered = filterDailyCategories([paidByC], new Set(["Dining"]));
+  expect(filtered.totals).toEqual(new Map([["Lodging", 702], ["Dining", -25]]));
+  expect(filtered.days[0]).toMatchObject({
+    amount: 702, segments: [{ id: "Lodging", amount: 702 }], items: [{ id: "hotel", amount: 702 }],
+  });
+});
+
 it("stacks category cents on both sides of zero and filters totals and drill-down together", () => {
   const source = [{ date: "2026-02-01", amount: 440, items: [
     { id: "hotel", title: "Room", category: "Lodging", amount: 401 },
@@ -156,11 +202,13 @@ it("stacks category cents on both sides of zero and filters totals and drill-dow
   ] }];
   const all = filterDailyCategories(source, new Set());
   expect(all.categories).toEqual(["Dining", "Lodging", "Transport"]);
+  expect(all.totals).toEqual(new Map([["Lodging", 401], ["Dining", 64], ["Transport", -25]]));
   expect(all.days[0]).toMatchObject({ amount: 440, positive: 465, negative: -25, segments: [
     { id: "Dining", amount: 64, top: 64 }, { id: "Lodging", amount: 401, top: 465 }, { id: "Transport", amount: -25, top: 0 },
   ] });
   const filtered = filterDailyCategories(source, new Set(["Lodging", "Dining"]));
   expect(filtered.categories).toEqual(all.categories);
+  expect(filtered.totals).toEqual(all.totals);
   expect(filtered.days[0]).toMatchObject({ amount: -25, positive: 0, negative: -25, items: [source[0].items[3]] });
   expect(filterDailyCategories(source, new Set(all.categories)).days[0]).toMatchObject({ amount: 0, segments: [], items: [] });
 });

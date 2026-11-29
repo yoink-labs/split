@@ -1,4 +1,4 @@
-import { dailyCosts } from "../../worker/src/ledger";
+import { dailyCosts, entryPayers, entrySign, type Portion } from "../../worker/src/ledger";
 import { categoryMeta } from "./categories";
 import type { Expense } from "./data";
 
@@ -15,15 +15,24 @@ export interface CostDay {
   items: CostItem[];
 }
 
-/** Sum the same per-person nightly portions used by the ledger, before filtering by date. */
-export function dailySeries(entries: Expense[], memberID: string, from: string, to: string) {
+export type DailyCostBasis = "share" | "paid";
+
+export function dailyCostPortions(entry: Expense, memberID: string, basis: DailyCostBasis): Portion[] {
+  if (entry.kind === "settlement") return [];
+  const portions = basis === "paid" ? entryPayers(entry) : entry.splits;
+  return memberID ? portions.filter(portion => portion.memberID === memberID) : portions;
+}
+
+/** Shares follow the ledger's nightly portions. Payments and refunds follow the expense date. */
+export function dailySeries(entries: Expense[], memberID: string, from: string, to: string, basis: DailyCostBasis = "share") {
   const dates = new Map<string, Map<string, CostDay>>();
   for (const entry of entries) {
-    if (entry.kind === "settlement") continue;
     const perDay = new Map<string, number>();
-    for (const split of entry.splits) {
-      if (memberID && split.memberID !== memberID) continue;
-      for (const row of dailyCosts([{ ...entry, splits: [split] }], split.memberID)) {
+    for (const portion of dailyCostPortions(entry, memberID, basis)) {
+      const rows = basis === "paid"
+        ? [{ day: entry.createdAt.slice(0, 10), amount: entrySign(entry) * portion.amount }]
+        : dailyCosts([{ ...entry, splits: [portion] }], portion.memberID);
+      for (const row of rows) {
         if ((from && row.day < from) || (to && row.day > to)) continue;
         perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.amount);
       }
@@ -57,7 +66,14 @@ export function categoryStacks(amounts: ReadonlyMap<string, number>, categories:
 }
 
 export function filterDailyCategories(source: CostDay[], hidden: ReadonlySet<string>) {
-  const categories = [...new Set(source.flatMap(day => day.items.map(item => categoryMeta(item.category).id)))].sort();
+  const totals = new Map<string, number>();
+  for (const day of source) {
+    for (const item of day.items) {
+      const id = categoryMeta(item.category).id;
+      totals.set(id, (totals.get(id) ?? 0) + item.amount);
+    }
+  }
+  const categories = [...totals.keys()].sort();
   const days = source.map(day => {
     const parts = new Map<string, number>();
     const items = day.items.filter(item => {
@@ -69,5 +85,5 @@ export function filterDailyCategories(source: CostDay[], hidden: ReadonlySet<str
     const stack = categoryStacks(parts, categories);
     return { date: day.date, items, amount: stack.positive + stack.negative, ...stack };
   });
-  return { categories, days };
+  return { categories, totals, days };
 }

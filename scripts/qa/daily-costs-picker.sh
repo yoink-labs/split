@@ -6,6 +6,24 @@ tab=${1:?Pass an isolated ADE browser tab ID}
 origin=${2:-http://127.0.0.1:5173}
 browser() { ade browser "$1" --tab "$tab" "${@:2}" --text >/dev/null; }
 scope='button[aria-label^="Daily costs for:"]'
+basis='.daily-card [aria-label="Daily cost basis"]'
+check_alex_costs() {
+  browser click --selector "$scope"
+  browser click --selector '.picker-options button:nth-child(4)'
+  browser wait --selector 'button[aria-label="Daily costs for: Alex Rivera"]'
+  browser wait --selector "$basis button:first-child[aria-pressed=true]"
+  browser wait --text-match '$541.40'
+  browser wait --text-match 'Lodging $252.60'
+  browser click --selector '.daily-column[aria-label="Fri, Nov 13, $84.20"]'
+  browser wait --selector '.daily-detail .daily-expense'
+  browser click --selector "$basis button:last-child"
+  browser wait --selector "$basis button:last-child[aria-pressed=true]"
+  browser wait --text-match 'Flights $210.00'
+  browser wait --selector '.daily-column[aria-pressed=true][aria-label="Fri, Nov 13, $0.00"]'
+  browser wait --text-match 'No expenses on this day.'
+  browser click --selector "$basis button:first-child"
+  browser wait --selector '.daily-column[aria-pressed=true][aria-label="Fri, Nov 13, $84.20"]'
+}
 for width in 1152 390; do
   browser emulate --width "$width" --height 820
   browser open "$origin/g/grp-ba-trip?tab=analytics&demo=1"
@@ -24,10 +42,21 @@ for width in 1152 390; do
   browser click --selector '.picker-options button:first-child'
   browser wait --selector 'button[aria-label="Daily costs for: Whole group"]'
   browser wait --text-match '$3,204.75'
+  check_alex_costs
+  browser wait --selector 'button[aria-label="View as: Alex Rivera"]'
   browser open "$origin/g/grp-ba-trip?tab=overview&demo=1"
   browser wait --selector '.overview-stack > [aria-labelledby="overview-owes-title"] + .daily-card'
   browser click --selector "$scope"
   browser click --selector '.picker-options button:nth-child(2)'
   browser wait --selector 'button[aria-label="Daily costs for: Harris"]'
   browser wait --text-match '$1,059.76'
+  check_alex_costs
+  browser click --selector "$scope"
+  browser click --selector '.picker-options button:nth-child(2)'
+  browser click --selector 'button[aria-label="Chart currency: USD"]'
+  browser click --text-match 'ARS'
+  browser click --selector "$basis button:last-child"
+  browser wait --selector 'button[aria-label="Chart currency: ARS"]'
+  browser wait --selector '.daily-card input[type=month][value="2026-11"]'
+  browser wait --text-match 'Paid total · ARS · 0 days with activity'
 done

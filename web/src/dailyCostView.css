@@ -56,5 +56,6 @@
 }
 
 .daily-card .daily-legend { gap: 4px 8px; margin: -4px 0 16px; }
+.daily-legend-total { margin-inline-start: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .daily-legend button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 .daily-legend button[aria-pressed="false"] i { background: transparent !important; border: 1px solid var(--muted); }

@@ -39,6 +39,38 @@ scripts/package-release.sh
 
 The packaging script prints the app's `DTSDKName` and `DTXcode` and requires an iOS 27 device SDK and Xcode 27 before signing. For Xcode 27.2, expect `iphoneos27.2` and `2720`. It also checks the profile’s bundle ID, team and expiry and verifies the signature before creating the IPA.
 
+## API key / automatic signing fallback
+
+Use this when `asc --profile default` is not set up (`asc auth status` lists the profiles) or the `iPhone Distribution: Undrift LLC (64PUT29XZ8)` identity is missing from the keychain (`security find-identity -v -p codesigning`). Xcode signs in the cloud with the shared App Store Connect API key instead of a local certificate and profile.
+
+- **Key:** ID `QUC787P3AH`, issuer `50bc5a89-eed6-447b-9d44-7f35e6c8fea7`, file `AuthKey_QUC787P3AH.p8`. It usually lives in `~/.appstoreconnect/private_keys/`, which altool also searches, along with `~/private_keys`, `~/.private_keys` and `./private_keys`. Check that it exists with `ls`, never `cat`. If it is missing, run `daex secrets request`. Never commit the `.p8`, a profile or `ExportOptions.plist` secrets.
+- **Xcode:** set `DEVELOPER_DIR` to the Xcode 27 install. On the Mac Studio that is `/Applications/Xcode.app/Contents/Developer`, not the scripts' default `Xcode-27.app`. `xcodebuild -version` must report 27.x and `xcodebuild -version -sdk iphoneos SDKVersion` 27.x.
+
+1. Bump `CURRENT_PROJECT_VERSION` in `project.yml` and `LAST_MANUAL_BUILD` in `ci_scripts/ci_post_clone.sh` together. Use one above the latest build in App Store Connect. Commit on merged `main`, then run `xcodegen generate`.
+2. Archive with automatic signing:
+
+   ```sh
+   ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_QUC787P3AH.p8
+   ASC_AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH"
+     -authenticationKeyID QUC787P3AH -authenticationKeyIssuerID 50bc5a89-eed6-447b-9d44-7f35e6c8fea7)
+   xcodebuild archive -project Split.xcodeproj -scheme Split -configuration Release \
+     -sdk iphoneos -destination 'generic/platform=iOS' \
+     -archivePath .ade/build/Split.xcarchive "${ASC_AUTH[@]}" \
+     DEVELOPMENT_TEAM=64PUT29XZ8 CODE_SIGN_STYLE=Automatic
+   ```
+
+3. Write a throwaway `ExportOptions.plist` outside the repo (for example in `.ade/tmp/`) with `method` `app-store-connect`, `destination` `upload`, `teamID` `64PUT29XZ8` and `signingStyle` `automatic`. Export, which also uploads:
+
+   ```sh
+   xcodebuild -exportArchive -archivePath .ade/build/Split.xcarchive \
+     -exportPath .ade/build/export -exportOptionsPlist .ade/tmp/ExportOptions.plist "${ASC_AUTH[@]}"
+   ```
+
+   With `destination` `export` you get `.ade/build/export/Split.ipa` instead. Upload it with `xcrun altool --upload-app -f .ade/build/export/Split.ipa -t ios --apiKey QUC787P3AH --apiIssuer 50bc5a89-eed6-447b-9d44-7f35e6c8fea7`. `notarytool` is not the TestFlight upload tool.
+4. This path does not assign a group. When processing finishes, add the build to **Yoink Internal** only (group `6949ab6e-b7d2-4245-9a72-8a095832113f`) in [TestFlight](https://appstoreconnect.apple.com/apps/6836072005/testflight/ios). Then check the release mailbox for ITMS-90725.
+
+Never submit for App Store review, external testing, Public Beta or Beta App Review unless Arul asks. Leave Xcode Cloud off until he asks for it.
+
 ## Distribute
 
 After the release PR lands, set `SPLIT_IPA` to the path printed by the packaging script. Upload the IPA and wait for processing. The upload script rechecks the IPA’s SDK metadata and targets Yoink Internal only.

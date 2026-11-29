@@ -20,7 +20,10 @@ Split specifics:
 - Before a PR: `npm run typecheck --prefix worker`, `npm test --prefix worker`
   and `node --test cli/test/*.test.mjs`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - Merging to `main` deploys the Worker and web app through Workers Builds,
-  which runs `scripts/deploy-worker.sh`. TestFlight uploads are manual.
+  which runs `scripts/deploy-worker.sh`. TestFlight uploads are manual, to
+  Yoink Internal only: follow [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md), and use
+  its API key / automatic signing fallback when the Undrift certificate or
+  `asc --profile default` is missing.
   Migrations must be additive;
   `scripts/check-migrations.mjs` blocks destructive SQL unless a person adds
   `-- allow-destructive: <reason>`.

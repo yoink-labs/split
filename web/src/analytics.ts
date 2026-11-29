@@ -109,9 +109,15 @@ export function percents(amounts: number[]) {
 const portion = (parts: { memberID: string; amount: number }[], id: string) =>
   parts.reduce((sum, part) => sum + (part.memberID === id ? part.amount : 0), 0);
 
+/** Signed share from the stored or projected cent allocation. */
+export function signedExpenseShare(entry: Expense, memberID: string) {
+  const share = portion(entry.splits, memberID);
+  return share === 0 ? 0 : sign(entry) * share;
+}
+
 /** Signed share on the cent allocation used by the person chart. */
 export function analyticsShare(row: AnalyticsRow, memberID: string) {
-  return row.home ? sign(row.entry) * portion(row.home.splits, memberID) : null;
+  return row.home ? signedExpenseShare(row.home, memberID) : null;
 }
 
 /** The rows an analytics view covers: expenses and refunds (negative amounts, so spending is net of refunds), inside the date range, involving the member. */

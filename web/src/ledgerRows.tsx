@@ -32,13 +32,14 @@ export function SignedLedgerAmount({ amount, spending = false }: { amount: Ledge
 }
 
 export function LedgerRows({
-  rows, label, sourceLabel, amountLabel = "Amount", empty, header, pageSize,
-  selectedID, revealID, onReveal, onInspect, selectRow, extra, viewAll, controls, pageKey = "",
+  rows, label, sourceLabel, amountLabel = "Amount", mobileAmountLabel, empty, header, pageSize,
+  selectedID, revealID, onReveal, onInspect, selectRow, extra, viewAll, controls, pageKey = "", spending = false,
 }: {
   rows: readonly LedgerRowData[];
   label: string;
   sourceLabel: string;
   amountLabel?: string;
+  mobileAmountLabel?: string;
   empty: string;
   header?: ReactNode;
   pageSize: number;
@@ -51,6 +52,7 @@ export function LedgerRows({
   viewAll?: { to: string; label: string };
   controls?: ReactNode;
   pageKey?: string;
+  spending?: boolean;
 }) {
   const [sort, setSort] = useState<LedgerSort>(newestFirst);
   const [pagination, setPagination] = useState({ key: pageKey, page: 0 });
@@ -145,7 +147,7 @@ export function LedgerRows({
           {sortHeader("source", sourceLabel, "ledger-row-source ledger-desktop")}
           <th scope="col" className="ledger-row-category ledger-desktop">Category</th>
           <th scope="col" className="ledger-row-type ledger-desktop">Type</th>
-          {sortHeader("amount", amountLabel, "ledger-row-amount", amountLabel === "Amount" ? undefined : "Amount")}
+          {sortHeader("amount", amountLabel, "ledger-row-amount", mobileAmountLabel ?? (amountLabel === "Amount" ? undefined : "Amount"))}
           {extra && <th scope="col" className="ledger-row-extra ledger-desktop">{extra.header}</th>}
         </tr></thead>
         <tbody>{visible.map((row, index) => {
@@ -188,7 +190,7 @@ export function LedgerRows({
               style={{ "--ledger-category": category.color } as CSSProperties}>{category.label}</span></td>
             <td className="ledger-desktop ledger-type-text">{type}</td>
             <td className="ledger-row-amount">
-              <SignedLedgerAmount amount={amount} />
+              <SignedLedgerAmount amount={amount} spending={spending} />
               {amountNote && <small className={entry.pending ? "ledger-pending" : undefined}>{amountNote}</small>}
               {original && <small>{original}</small>}
               {supplemental && <span className="ledger-mobile ledger-mobile-extra">{supplemental}</span>}

@@ -7,7 +7,7 @@ import { categoryMeta } from "./categories";
 import { categoryChartColor, chartColor } from "./chartColors";
 import { BreakdownDonut, CategoryDonut } from "./categoryDonut";
 import { entryPayers, memberName, moneyCompact, type Expense, type Group } from "./data";
-import { entryIsEstimated, useHomeMoney } from "./homeMoney";
+import { useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
 import { TransactionTable } from "./transactionTable";
 import { Avatar } from "./ui";
@@ -78,10 +78,8 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
   const format = (amount: number, estimated = data.estimated, signed = false) => homeMoney.format(amount, estimated, signed);
   const drilled = drillRows(data, drill);
   const shareID = drill?.kind === "person" ? drill.memberID : member?.id;
-  const drilledAmounts = new Map(drilled.map(row => [
-    row.entry.id, shareID ? analyticsShare(row, shareID) : row.amount,
-  ]));
-  const drillTotal = [...drilledAmounts.values()].reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+  const drillTotal = drilled.reduce((sum, row) =>
+    sum + ((shareID ? analyticsShare(row, shareID) : row.amount) ?? 0), 0);
   const shareName = shareID ? memberName(g, shareID) : "";
 
   function clearDrill() {
@@ -152,9 +150,6 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
         </div>
       </div>
 
-      <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={member?.id ?? ""}
-        onMemberChange={resetDrill(setMemberID)} {...bounds} onInspect={onInspect} />
-
       {data.rows.length === 0 ? (
         <p className="card ledger-empty muted">
           {entries.some((e) => e.kind === "expense") ? "No expenses in this range. Choose a wider date range or another member." : "Add an expense to see analytics."}
@@ -164,7 +159,7 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
           <dl className="metric-strip analytics-stats">
             <div className="metric-cell">
               <dt className="metric-label">{member ? `${member.name}’s share` : "Total spend"}</dt>
-              <dd className="metric-val num">{format(data.total)}</dd>
+              <dd className="metric-val num">{data.priced.length ? format(data.total) : "Rate unavailable"}</dd>
               {(data.estimated || data.excluded > 0) && (
                 <div className="metric-sub">
                   {data.estimated && `≈ converted to ${homeMoney.home}`}
@@ -180,7 +175,7 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
             </div>
             <div className="metric-cell">
               <dt className="metric-label">{member ? "Paid" : "Average entry"}</dt>
-              <dd className="metric-val num">{format(member ? data.people[0]?.paid ?? 0 : average)}</dd>
+              <dd className="metric-val num">{data.priced.length ? format(member ? data.people[0]?.paid ?? 0 : average) : "Rate unavailable"}</dd>
               <div className="metric-sub">Net of refunds</div>
             </div>
             {largest && (
@@ -192,48 +187,50 @@ export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
             )}
           </dl>
 
+          <div className="group-spend-layout">
+            <CategoryChart data={data} format={format} share={!!member}
+              active={drill?.kind === "category" ? drill.id : ""} onSelect={(id) => select({ kind: "category", id })} />
+
+            <section className="analytics-drill" aria-labelledby="analytics-drill-title">
+              <span className="visually-hidden" role="status">{drillTitle}, {drilled.length} {drilled.length === 1 ? "entry" : "entries"}</span>
+              <TransactionTable key={JSON.stringify([drill, bounds, member?.id])} g={g} size="compact" pageSize={25}
+                entries={drilled.map((row) => row.entry)} all={entries} label={`${drillTitle} transactions`}
+                inspectedID={inspectedID} onInspect={onInspect}
+                header={
+                  <>
+                    <div>
+                      <h3 id="analytics-drill-title" ref={drillHeading} tabIndex={-1}>{drillTitle}</h3>
+                      <p className="muted card-sub">
+                        {drilled.length} {drilled.length === 1 ? "entry" : "entries"}
+                        {drilled.some((row) => row.amount !== null) && <> · {shareID && `${shareName}’s share `}<b className="num">{format(drillTotal, drilled.some((r) => r.amount !== null && r.estimated))}</b></>}
+                      </p>
+                    </div>
+                    {drill && <button type="button" className="btn btn-xs" onClick={clearDrill}>Show all</button>}
+                  </>
+                }
+                viewAll={{ to: ledgerLink, label: "Open full ledger" }}
+                share={shareID ? { memberID: shareID, label: `${shareName}’s share` } : undefined} />
+            </section>
+          </div>
+
           <TimeChart data={data} grain={grain} onGrain={resetDrill(setGrain)} format={format}
             active={drill?.kind === "bucket" ? drill.key : ""} onSelect={(key) => select({ kind: "bucket", key })} />
 
           <div className={"analytics-grid" + (g.kind === "trip" ? " analytics-grid-trip" : "")}>
-            <CategoryChart data={data} format={format}
-              active={drill?.kind === "category" ? drill.id : ""} onSelect={(id) => select({ kind: "category", id })} />
             <PeopleChart g={g} data={data} format={format}
               active={drill?.kind === "person" ? drill.memberID : ""} onSelect={(id) => select({ kind: "person", memberID: id })} />
             {g.kind === "trip" && (
               <PhaseChart data={data} format={format} active={drill?.kind === "phase" ? drill.phase : ""}
                 onSelect={(phase) => select({ kind: "phase", phase })} />
             )}
+            <CurrencyChart data={data} home={homeMoney.home} format={format}
+              active={drill?.kind === "currency" ? drill.currency : ""} onSelect={(currency) => select({ kind: "currency", currency })} />
           </div>
-
-          <CurrencyChart data={data} home={homeMoney.home} format={format}
-            active={drill?.kind === "currency" ? drill.currency : ""} onSelect={(currency) => select({ kind: "currency", currency })} />
-
-          <section className="analytics-drill" aria-live="polite" aria-labelledby="analytics-drill-title">
-            <TransactionTable key={JSON.stringify([drill, bounds, member?.id])} g={g} size="compact" pageSize={25}
-              entries={drilled.map((row) => row.entry)} all={entries} label={`${drillTitle} transactions`}
-              inspectedID={inspectedID} onInspect={onInspect}
-              header={
-                <>
-                  <div>
-                    <h3 id="analytics-drill-title" ref={drillHeading} tabIndex={-1}>{drillTitle}</h3>
-                    <p className="muted card-sub">
-                      {drilled.length} {drilled.length === 1 ? "entry" : "entries"}
-                      {drilled.some((row) => row.amount !== null) && <> · <b className="num">{format(drillTotal, drilled.some((r) => r.estimated))}</b>{shareID && " share"}</>}
-                    </p>
-                  </div>
-                  {drill ? <button type="button" className="btn btn-xs" onClick={clearDrill}>Show all</button>
-                    : <span className="muted analytics-hint">Select a bar, slice, or row to filter</span>}
-                </>
-              }
-              viewAll={{ to: ledgerLink, label: "Open full ledger" }}
-              extra={shareID ? { header: `${shareName}’s share`, cell: (entry) => {
-                const amount = drilledAmounts.get(entry.id);
-                return amount == null ? "Rate unavailable" : format(amount, entryIsEstimated(entry, homeMoney.home));
-              } } : undefined} />
-          </section>
         </>
       )}
+
+      <DailyCostView key={[g.id, bounds.from, bounds.to].join("|")} g={g} entries={entries} memberID={member?.id ?? ""}
+        onMemberChange={resetDrill(setMemberID)} {...bounds} onInspect={onInspect} />
     </section>
   );
 }
@@ -361,21 +358,22 @@ export function TimeChart({ data, grain, onGrain, format, active, onSelect }: {
   );
 }
 
-export function CategoryChart({ data, format, active, onSelect }: {
+export function CategoryChart({ data, format, active, onSelect, share }: {
   data: Analytics;
   format: (amount: number) => string;
   active: string;
   onSelect: (id: string) => void;
+  share: boolean;
 }) {
   return (
-    <section className="card analytics-card" aria-labelledby="analytics-cat-title">
+    <section className="card analytics-card group-spend-panel" aria-labelledby="analytics-cat-title">
       <header className="analytics-card-head">
         <div>
-          <h3 id="analytics-cat-title">By category</h3>
-          <p className="muted">{data.categories.length} {data.categories.length === 1 ? "category" : "categories"}</p>
+          <h3 id="analytics-cat-title">Spending by category</h3>
+          <p className="muted">Select a category to filter transactions.</p>
         </div>
       </header>
-      <CategoryDonut categories={data.categories} total={data.priced.length ? data.total : null} format={format} active={active} onSelect={onSelect} />
+      <CategoryDonut label={share ? "Net share" : undefined} categories={data.categories} total={data.priced.length ? data.total : null} format={format} active={active} onSelect={onSelect} />
     </section>
   );
 }

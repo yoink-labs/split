@@ -85,6 +85,9 @@ export function BreakdownDonut<ID extends string>({ rows, label, total, format, 
                 <b className={row.amount !== null && row.amount < 0 ? "num pos" : "num"}>{amountText(row.amount)}</b>
                 {share !== undefined && <small>{share}%</small>}
               </span>
+              {share !== undefined && <span className="donut-share-rail" aria-hidden="true">
+                <span style={{ inlineSize: `${share}%`, background: row.color }} />
+              </span>}
             </>;
             return (
               <li key={row.id}>
@@ -105,12 +108,13 @@ export function BreakdownDonut<ID extends string>({ rows, label, total, format, 
   );
 }
 
-export function CategoryDonut({ categories, total, format, active, onSelect }: Selection<string> & {
+export function CategoryDonut({ categories, total, format, active, onSelect, label = "Net spend" }: Selection<string> & {
   categories: CategoryTotal[];
+  label?: string;
   total: number | null;
   format: (amount: number) => string;
 }) {
-  return <BreakdownDonut label="Net spend" total={total} format={format} active={active} onSelect={onSelect}
+  return <BreakdownDonut label={label} total={total} format={format} active={active} onSelect={onSelect}
     rows={categories.map(({ id, amount, count }) => ({
       id, label: categoryMeta(id).label, amount, color: categoryChartColor(id),
       detail: `${count} ${count === 1 ? "entry" : "entries"}`,

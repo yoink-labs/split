@@ -767,14 +767,14 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             </button>
           </div>
 
-          <div className="overview-pair">
-            <section className="card overview-card" aria-labelledby="overview-cats-title">
+          <div className="group-spend-layout">
+            <section className="card overview-card group-spend-panel" aria-labelledby="overview-cats-title">
               <div className="card-head">
                 <div>
                   <h3 id="overview-cats-title">Spending by category</h3>
                   <p className="muted card-sub">
                     {overviewAnalytics.categories.length > 0
-                      ? `Net of refunds in ${homeMoney.home} · click a category to filter`
+                      ? `Net of refunds in ${homeMoney.home}. Select a category to filter transactions.`
                       : `Net of refunds in ${homeMoney.home}`}
                   </p>
                 </div>
@@ -833,7 +833,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                     )}
                   </>
                 }
-                viewAll={{ to: `/g/${g.id}?${tabParams("transactions")}`, label: `View all ${entries.length} in ledger` }}
+                viewAll={{ to: `/g/${g.id}?${tabParams("transactions")}`, label: `View all ${entries.length} transactions` }}
               />
             </section>
           </div>

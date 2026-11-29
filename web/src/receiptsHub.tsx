@@ -1,6 +1,6 @@
 import { instantText } from "./dates";
 import { useHomeMoney } from "./homeMoney";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type ClipboardEventHandler } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type ClipboardEventHandler } from "react";
 import { Link } from "react-router-dom";
 import { useLedger } from "./context";
 import {
@@ -445,15 +445,47 @@ export function ReceiptsHub({
     g.members.filter((m) => !m.removed).map((m) => m.id),
   );
 
-  const selected = receiptEntries.find((e) => e.id === selectedID)
-    ?? receiptEntries.find((e) => e.bill && !e.bill.closed)
-    ?? receiptEntries[0];
+  const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pane = list.current;
+    if (!pane) return;
+    const measure = () => pane.style.setProperty("--list-space", Math.max(156, window.innerHeight - Math.max(0, pane.getBoundingClientRect().top) - 12) + "px");
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane.closest(".receipts-page")!.querySelector(".receipt-tools")!);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [Boolean(receiptEntries.length)]);
+  const sections = [
+    { title: "Needs assignment", status: (e: Expense) => `${e.bill?.items.filter((i) => !i.memberIDs.length).length} unassigned`, entries: receiptEntries.filter((e) => e.bill && !e.bill.closed && e.bill.items.some((i) => !i.memberIDs.length)) },
+    { title: "Open", status: () => "All items assigned", entries: receiptEntries.filter((e) => e.bill && !e.bill.closed && e.bill.items.every((i) => i.memberIDs.length)) },
+    { title: "Closed", status: () => "Closed", entries: receiptEntries.filter((e) => e.bill?.closed) },
+    { title: "Paired photos", status: () => "Direct split", entries: receiptEntries.filter((e) => !e.bill) },
+  ];
+
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = sections.flatMap(section => section.entries.filter(e => !needle ||
+    [e.title, section.title, shortDate(e.createdAt), memberName(g, e.paidBy), ...(e.bill?.items.map(i => i.title) ?? [])]
+      .some(text => text.toLocaleLowerCase().includes(needle))));
+  const selectedIndex = Math.max(0, matches.findIndex(e => e.id === selectedID));
+  const selected = matches[selectedIndex];
+  const pageSize = 10;
+  const page = Math.floor(selectedIndex / pageSize);
+  const pages = Math.ceil(matches.length / pageSize);
+  const visible = matches.slice(page * pageSize, (page + 1) * pageSize);
+  useEffect(() => { list.current?.querySelector(".receipts-list-scroll")?.scrollTo(0, 0); }, [page, query]);
 
   const inboxPanel = (
     <>
       {inboxError && <p className="error-banner" role="alert">{inboxError}</p>}
       <ReceiptsInbox g={g} entries={entries} receipts={inbox} loading={inboxLoading} reload={reloadInbox}
-        onPaired={(entryID) => selectReceipt(entryID)} />
+        onPaired={(entryID) => { setQuery(""); selectReceipt(entryID); }} />
     </>
   );
 
@@ -472,15 +504,15 @@ export function ReceiptsHub({
     );
   }
 
-  const sections = [
-    { title: "Needs assignment", status: (e: Expense) => `${e.bill?.items.filter((i) => !i.memberIDs.length).length} unassigned`, entries: receiptEntries.filter((e) => e.bill && !e.bill.closed && e.bill.items.some((i) => !i.memberIDs.length)) },
-    { title: "Open", status: () => "All items assigned", entries: receiptEntries.filter((e) => e.bill && !e.bill.closed && e.bill.items.every((i) => i.memberIDs.length)) },
-    { title: "Closed", status: () => "Closed", entries: receiptEntries.filter((e) => e.bill?.closed) },
-    { title: "Paired photos", status: () => "Direct split", entries: receiptEntries.filter((e) => !e.bill) },
-  ];
-
+  const amountText = (cents: number) => moneyCompact(cents, selected.currency);
   const bill = selected?.bill;
   const gross = bill ? grossItems(bill) : [];
+  const assignedTotals = new Map<string, number>();
+  for (const item of gross.filter(item => item.memberIDs.length)) {
+    for (const {memberID, amount} of itemPortions(item, selected.paidBy)) {
+      assignedTotals.set(memberID, (assignedTotals.get(memberID) ?? 0) + amount);
+    }
+  }
   const unclaimedItems = gross.filter((i) => !i.memberIDs.length);
   const unclaimedTotal = unclaimedItems.reduce((s, i) => s + i.gross, 0);
   const payer = selected ? g.members.find((m) => m.id === selected.paidBy) : undefined;
@@ -571,14 +603,14 @@ export function ReceiptsHub({
   return (
     <div className="receipts-page">
       {inboxPanel}
-      <div className="receipt-mobile-choice"><Picker label="Select receipt" value={selected?.id ?? ""}
-        options={sections.flatMap(section => section.entries.map(entry => ({ value: entry.id, label: entry.title + " · " + section.status(entry) })))}
-        disabled={Boolean(busyKey)} onChange={selectReceipt} /></div>
       <div className="receipts-hub">
         {/* Left Pane: Receipts List */}
-        <div className="card receipts-list-pane">
+        <div className="card receipts-list-pane" ref={list}>
+          <label className="receipt-search field">Search receipts
+            <input type="search" value={query} disabled={Boolean(busyKey)} onChange={event => { setQuery(event.target.value); selectReceipt(""); }} />
+          </label>
           <div className="receipts-list-scroll">
-            {sections.filter((section) => section.entries.length).map((section) => (
+            {sections.map(section => ({ ...section, entries: section.entries.filter(e => visible.includes(e)) })).filter(section => section.entries.length).map((section) => (
               <section className="receipts-list-group" key={section.title}>
                 <div className="receipts-list-subhead">
                   <h3>{section.title}</h3>
@@ -599,9 +631,14 @@ export function ReceiptsHub({
                 ))}
               </section>
             ))}
+            {!matches.length && <p className="receipt-search muted">No matching receipts.</p>}
           </div>
+          <nav className="receipt-pages" aria-label="Receipt pages">
+            <button className="btn btn-xs" disabled={Boolean(busyKey) || page === 0} onClick={() => selectReceipt(matches[(page - 1) * pageSize].id)}>Previous</button>
+            <span role="status">{pages ? `Page ${page + 1} of ${pages}` : "0 results"}</span>
+            <button className="btn btn-xs" disabled={Boolean(busyKey) || page + 1 >= pages} onClick={() => selectReceipt(matches[(page + 1) * pageSize].id)}>Next</button>
+          </nav>
         </div>
-
 
         {selected && (
           <div className="card receipts-detail-pane">
@@ -610,6 +647,7 @@ export function ReceiptsHub({
               <div><h3>{selected.title}</h3><p className="muted">{shortDate(selected.createdAt)} · Paid by {memberName(g, selected.paidBy)}</p></div>
               <strong className="receipt-amount">{homeMoney.entry(selected)}</strong>
             </div>
+            <ReceiptViewer key={selected.id} entry={selected} entries={entries} onMoved={() => void reloadInbox()} />
             <div className="receipt-management-actions">
               {receiptCount(selected) > 0 && <button type="button" className="btn btn-sm" onClick={() => setViewingPhoto(true)}>View photo{receiptCount(selected) > 1 ? `s (${receiptCount(selected)})` : ""}</button>}
               {canClaim && (bill || !selected.combinedCount) && <>
@@ -650,7 +688,7 @@ export function ReceiptsHub({
               <div className="receipts-alert-bar">
                 <div>
                   <strong className="warn">
-                    {unclaimedItems.length ? `${unclaimedItems.length} unclaimed · ${homeMoney.entry(selected, unclaimedTotal)}` : "All items claimed"}
+                    {unclaimedItems.length ? `${unclaimedItems.length} unclaimed · ${amountText(unclaimedTotal)}` : "All items claimed"}
                   </strong>
                   {unclaimedItems.length > 0 && <p className="muted">
                     Sitting on {memberName(g, selected.paidBy)} until claimed.
@@ -724,7 +762,7 @@ export function ReceiptsHub({
 
             {bill ? (
               <>
-                <div className="receipts-items-scroll">
+                <div className="receipts-items-scroll"><h3 className="breakdown-title">Item assignments</h3>
                   {gross.map((item) => {
                     const isOpen = !item.memberIDs.length;
                     const portions = itemPortions(item, selected.paidBy);
@@ -733,29 +771,37 @@ export function ReceiptsHub({
                         <div className="claim-item-top">
                           <div>
                             <strong style={{ fontSize: 13.5 }}>{item.title}</strong>
+                            {!isOpen && <span className="tag">{item.memberIDs.length === 1 ? "Sole" : "Shared"}</span>}
                             {isOpen && (
                               <span className="tag tag-warn" style={{ marginLeft: 8 }}>
-                                Unclaimed
+                                Unassigned
                               </span>
                             )}
                           </div>
                           <div style={{ textAlign: "right" }}>
                             <strong className="num" style={{ fontSize: 13.5 }}>
-                              {homeMoney.entry(selected, item.amount)}
+                              {amountText(item.amount)}
                             </strong>
                             {item.gross !== item.amount && (
                               <div className="muted num" style={{ fontSize: 11 }}>
-                                {homeMoney.entry(selected, item.gross)} w/ tax & tip
+                                {amountText(item.gross)} w/ tax & tip
                               </div>
                             )}
                           </div>
                         </div>
 
+                        {item.memberIDs.length > 0 && <ul className="assignment-portions">
+                          {item.memberIDs.map(id => <li key={id}>
+                            <span>{memberName(g, id)}</span>
+                            <b className="num">{amountText(portions.reduce((sum, p) => sum + (p.memberID === id ? p.amount : 0), 0))}</b>
+                          </li>)}
+                        </ul>}
+                        {canClaim && <details key={String(adjustingShares)} open={adjustingShares || undefined}>
+                          <summary>Change assignments</summary>
                         <div className="claim-pills">
                           {g.members.filter((m) => !m.removed || item.memberIDs.includes(m.id)).map((m) => {
                             const claimed = item.memberIDs.includes(m.id);
                             const weight = item.shares?.[m.id] ?? 100;
-                            const myCents = claimed ? portions.reduce((sum, p) => sum + (p.memberID === m.id ? p.amount : 0), 0) : null;
                             return (
                               <div
                                 key={m.id}
@@ -780,12 +826,7 @@ export function ReceiptsHub({
                                   }}
                                 >
                                   <Avatar name={m.name} avatarURL={m.avatarURL} size={20} />
-                                  <span>{m.name.split(" ")[0]}</span>
-                                  {myCents !== null && (
-                                    <span className="num" style={{ fontSize: 11, opacity: 0.85 }}>
-                                      {homeMoney.entry(selected, myCents)}
-                                    </span>
-                                  )}
+                                  <span>{m.name}</span>
                                 </button>
                                 {claimed && canClaim && adjustingShares && !item.roundingSeats && (
                                   <span className="qty-stepper" title="Adjust fractional share">
@@ -812,36 +853,40 @@ export function ReceiptsHub({
                             );
                           })}
                         </div>
+                        </details>}
                       </div>
                     );
                   })}
                 </div>
 
                 <div className="receipts-total-foot">
+                  <h3>Assigned totals</h3>
+                  {Array.from(assignedTotals, ([id, amount]) => <div key={id}><span>{memberName(g, id)}</span><b className="num">{amountText(amount)}</b></div>)}
+                  {unclaimedItems.length > 0 && <div><span>Unassigned</span><b className="num">{amountText(unclaimedTotal)}</b></div>}
                   <div>
                     <span className="muted">Tax (proportional)</span>
-                    <b className="num">{homeMoney.entry(selected, bill.tax)}</b>
+                    <b className="num">{amountText(bill.tax)}</b>
                   </div>
                   <div>
                     <span className="muted">Tip (proportional)</span>
-                    <b className="num">{homeMoney.entry(selected, bill.tip)}</b>
+                    <b className="num">{amountText(bill.tip)}</b>
                   </div>
                   <div className="receipts-total-row">
                     <strong>Receipt total</strong>
-                    <strong className="num">{homeMoney.entry(selected, selected.amount)}</strong>
+                    <strong className="num">{amountText(selected.amount)}</strong>
                   </div>
                 </div>
               </>
             ) : (
               <div className="receipts-items-scroll" style={{ padding: 16 }}>
                 <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-                  This expense has a receipt photo attached and is split directly:
+                  Expense-level split. Individual item assignments were not recorded.
                 </p>
                 <div className="panel">
                   {selected.splits.map((s) => (
                     <div className="row" key={s.memberID}>
                       <span>{memberName(g, s.memberID)}</span>
-                      <b className="num">{homeMoney.portion(selected, s.memberID)}</b>
+                      <b className="num">{amountText(s.amount)}</b>
                     </div>
                   ))}
                 </div>

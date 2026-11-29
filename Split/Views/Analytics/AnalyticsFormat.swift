@@ -7,7 +7,7 @@ struct AnalyticsFormat {
 
     /// The web's `homeMoney.format`: `≈` for converted totals, a real minus sign.
     func money(_ amount: Int64, estimated: Bool? = nil, signed: Bool = false) -> String {
-        ((estimated ?? self.estimated) ? "≈ " : "") + Money.text(amount, home, signed: signed)
+        ((estimated ?? self.estimated) ? "≈ " : "") + Money.display(amount, home, signed: signed)
     }
 
     /// Short axis labels such as 1.2k, in the home currency's major units.

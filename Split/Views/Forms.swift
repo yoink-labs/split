@@ -43,10 +43,17 @@ struct CreateGroupView: View {
                                 .pickerStyle(.segmented)
                                 GroupMetadataFields(description: $description, start: $start, end: $end, isTrip: kind == "trip")
                             }
-                            Picker("Currency", selection: $currency) {
-                                ForEach(Money.currencies, id: \.self) { Text($0).tag($0) }
+                            HStack {
+                                Label("Currency", systemImage: "banknote")
+                                    .foregroundStyle(Palette.ink)
+                                Spacer()
+                                Picker("Currency", selection: $currency) {
+                                    ForEach(Money.currencies, id: \.self) { Text($0).tag($0) }
+                                }
+                                .labelsHidden()
+                                .tint(Palette.evergreen)
+                                .accessibilityLabel("Group currency")
                             }
-                            .accessibilityLabel("Group currency")
                         }
                     }
 
@@ -59,10 +66,7 @@ struct CreateGroupView: View {
                             }
                             HStack(spacing: 10) {
                                 Avatar(name: session.displayName, size: 38)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("You").font(.subheadline.weight(.semibold))
-                                    Text("You can change the split on every expense").font(.caption).foregroundStyle(.secondary)
-                                }
+                                Text("You").font(.subheadline.weight(.semibold))
                                 Spacer()
                             }
                             ForEach(people, id: \.id) { person in
@@ -92,7 +96,7 @@ struct CreateGroupView: View {
                                 Label(friend ? "Choose friend" : "Add person", systemImage: "person.badge.plus")
                             }
                             .buttonStyle(GhostButton())
-                            Text(friend ? "Choose a Split user, or enter a name to invite them later." : "People can join later with a link or code. Placeholders keep the math moving now.")
+                            Text(friend ? "Choose a Split user, or enter a name to invite them later." : "Add names now. They can join later with a link.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

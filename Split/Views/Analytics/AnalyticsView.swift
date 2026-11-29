@@ -110,7 +110,7 @@ struct AnalyticsView: View {
     private func charts(_ context: Context, proxy: ScrollViewProxy) -> some View {
         let report = context.report
         VStack(alignment: .leading, spacing: Spacing.section) {
-            header(context)
+            if context.member != nil { header(context) }
             Button { showingDailyCosts = true } label: {
                 Label("Daily costs", systemImage: "calendar")
                     .frame(minHeight: HitTarget.minimum)
@@ -190,16 +190,13 @@ struct AnalyticsView: View {
     }
 
     private func header(_ context: Context) -> some View {
+        // The filter chips already name the scope; only a person needs a line.
         VStack(alignment: .leading, spacing: 3) {
-            Text(context.scope.title)
-                .font(.splitDisplay(24))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
-            Text(context.member.map { "\($0.name == "You" ? "Your" : $0.name + "’s") share of expenses \($0.name == "You" ? "you’re" : "they’re") part of, in \(fx.home)" }
-                 ?? "\(context.scope.group == nil ? "Every expense in every group" : "Every expense in the group"), in \(fx.home)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if let member = context.member {
+                Text(member.name == "You" ? "Your share, in \(fx.home)" : "\(member.name)’s share, in \(fx.home)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }

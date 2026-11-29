@@ -66,7 +66,7 @@ struct TripRatesSection: View {
         } header: {
             Text("Exchange rates")
         } footer: {
-            Text("Set default rates into \(group.currency) for new expenses. Saved expenses keep the rate they used. Clear a rate and save to use published rates again.")
+            Text("Default rates into \(group.currency) for new expenses.")
         }
         .onAppear {
             guard currency.isEmpty else { return }

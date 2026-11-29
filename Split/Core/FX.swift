@@ -216,6 +216,17 @@ final class FXStore: ObservableObject {
         return (result.quotes.isEmpty ? "" : "≈ ") + Money.text(magnitude ? abs(result.amount) : result.amount, home, signed: signed)
     }
 
+    /// `homeTotalText` with the currency symbol, for on-screen amounts.
+    func homeDisplayText(_ amounts: [String: Int64], signed: Bool = false, magnitude: Bool = false) -> String {
+        let result = total(amounts, in: home)
+        guard result.missing.isEmpty else { return "Rate unavailable" }
+        return (result.quotes.isEmpty ? "" : "≈ ") + Money.display(magnitude ? abs(result.amount) : result.amount, home, signed: signed)
+    }
+
+    func homeDisplay(_ amount: Int64, currency: String, signed: Bool = false) -> String {
+        homeDisplayText([currency: amount], signed: signed)
+    }
+
     private func displayQuote(_ entry: LedgerEntry) -> FXQuote? {
         let base = entry.currency
         let day = entry.exchange?.date ?? entry.day
@@ -243,7 +254,7 @@ final class FXStore: ObservableObject {
 
     func entryText(_ entry: LedgerEntry, amount: Int64? = nil, signed: Bool = false) -> String {
         let value = amount ?? entry.amount
-        if (entry.currency == home && entry.exchange?.statementAmount == nil) || value == 0 { return Money.text(value, home, signed: signed) }
+        if (entry.currency == home && entry.exchange?.statementAmount == nil) || value == 0 { return Money.display(value, home, signed: signed) }
         let converted: Int64?
         if amount == nil || value == entry.amount {
             converted = homeEntry(entry)?.amount
@@ -258,13 +269,13 @@ final class FXStore: ObservableObject {
             converted = displayQuote(entry).flatMap { FXMath.convert(value, rateE8: $0.rateE8) }
         }
         guard let converted else { return "Rate unavailable" }
-        return (isEstimated(entry) ? "≈ " : "") + Money.text(converted, home, signed: signed)
+        return (isEstimated(entry) ? "≈ " : "") + Money.display(converted, home, signed: signed)
     }
 
     func entryNet(_ entry: LedgerEntry, for memberID: String) -> (amount: Int64, text: String) {
         if entry.exchange?.statementAmount != nil, let projected = homeEntry(entry) {
             let amount = Ledger.net(projected, for: memberID)
-            let text = (isEstimated(entry) ? "≈ " : "") + Money.text(abs(amount), home)
+            let text = (isEstimated(entry) ? "≈ " : "") + Money.display(abs(amount), home)
             return (amount, text)
         }
         let amount = Ledger.net(entry, for: memberID)
@@ -275,14 +286,14 @@ final class FXStore: ObservableObject {
         guard let projected = homeEntry(entry) else { return "Rate unavailable" }
         // Detail rows show what moved; a refund's direction comes from its labels, not a sign.
         let amount = projected.sign * (paid ? Ledger.paid(projected, by: memberID) : Ledger.share(projected, of: memberID))
-        return (isEstimated(entry) ? "≈ " : "") + Money.text(amount, home)
+        return (isEstimated(entry) ? "≈ " : "") + Money.display(amount, home)
     }
 
     func spendingText(_ entries: [LedgerEntry]) -> String {
         let expenses = entries.filter(\.isSpending)
         let converted = expenses.compactMap(homeEntry)
         guard converted.count == expenses.count else { return "Rate unavailable" }
-        return (expenses.contains(where: isEstimated) ? "≈ " : "") + Money.text(converted.reduce(0) { $0 + $1.signedAmount }, home)
+        return (expenses.contains(where: isEstimated) ? "≈ " : "") + Money.display(converted.reduce(0) { $0 + $1.signedAmount }, home)
     }
 
     func displayHistory(_ entries: [LedgerEntry], into target: String) async {

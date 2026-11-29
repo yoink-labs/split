@@ -36,7 +36,7 @@ struct GroupMemberEditor: View {
                                 Button("Link placeholder") { confirmLink = true }.disabled(selectedUser.isEmpty)
                             }
                         } header: { Text("Link to an account") } footer: {
-                            Text("Their expense history will merge with the selected account, and Split will notify them.")
+                            Text("Their history moves to this account.")
                         }
                         if !store.isDemo {
                             Section {
@@ -49,7 +49,7 @@ struct GroupMemberEditor: View {
                                     }
                                 }
                             } footer: {
-                                Text("This address can claim the placeholder automatically after sign-in. Clear it to remove that access.")
+                                Text("Signing in with this email claims the placeholder.")
                             }
                             Section {
                                 emailField("Recipient email", text: $inviteEmail)
@@ -63,7 +63,7 @@ struct GroupMemberEditor: View {
                                 }
                                 .disabled(clean(inviteEmail).isEmpty)
                             } footer: {
-                                Text("The recipient signs in with this email and opens the link to claim the placeholder.")
+                                Text("They open the link to claim this placeholder.")
                             }
                         }
                     } else {
@@ -119,7 +119,7 @@ struct GroupMemberEditor: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently merges the placeholder’s expenses and balances with the selected account.")
+                Text("This can’t be undone.")
             }
             .alert("Archive \(member.name)?", isPresented: $confirmArchive) {
                 Button("Archive member", role: .destructive) { changeMembership("archive") }
@@ -131,7 +131,7 @@ struct GroupMemberEditor: View {
                 Button("Delete member", role: .destructive) { changeMembership("delete") }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Only members with no expenses can be deleted. This action is permanent.")
+                Text("Only for members with no expenses. Permanent.")
             }
         }
     }

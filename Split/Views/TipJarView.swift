@@ -34,14 +34,44 @@ struct TipTheDevsButton: View {
 /// it reads as one pink pill on iOS 26 and later.
 struct TipTheDevsToolbarItem: ToolbarContent {
     var placement: ToolbarItemPlacement = .topBarLeading
+    /// True where the system shows a vertical bar (iPhone Duo). The pill is a
+    /// custom view, which would keep a top bar alive; an icon button joins
+    /// the vertical bar instead.
+    var vertical: Bool = false
     var action: () -> Void
 
     var body: some ToolbarContent {
-        if #available(iOS 26.0, *) {
+        if vertical {
+            ToolbarItem(placement: placement) {
+                Button("Tip the devs", systemImage: "heart.fill", action: action)
+                    .tint(Color(light: 0xC2185B, dark: 0xFF7EB3))
+                    .accessibilityIdentifier("tip-the-devs")
+            }
+        } else if #available(iOS 26.0, *) {
             ToolbarItem(placement: placement) { TipTheDevsButton(action: action) }
                 .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: placement) { TipTheDevsButton(action: action) }
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalToolbarProbe: View {
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @Binding var active: Bool
+    var body: some View {
+        Color.clear
+            .onAppear { active = edge != nil }
+            .onChange(of: edge) { _, value in active = value != nil }
+    }
+}
+
+extension View {
+    /// Reports whether this screen's toolbar is shown as a vertical bar.
+    func readsVerticalToolbar(_ active: Binding<Bool>) -> some View {
+        background {
+            if #available(iOS 27.1, *) { VerticalToolbarProbe(active: active) }
         }
     }
 }
@@ -74,7 +104,6 @@ struct TipJarView: View {
                 .animation(reduceMotion ? nil : .snappy, value: store.loadState)
             }
             .background(AppBackground())
-            .navigationTitle("Tip the devs")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -114,7 +143,7 @@ struct TipJarView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Split is free with nothing locked. Tips are optional and unlock nothing.")
+            Text("Everything is free. Tips unlock nothing.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +176,7 @@ struct TipJarView: View {
                 icon: "hourglass.circle.fill",
                 tint: Palette.sky,
                 title: "Waiting for approval",
-                message: "Your tip will go through once it's approved, for example by a family organiser. You can close this screen.",
+                message: "Waiting for approval. You can close this.",
                 actionTitle: "OK",
                 action: store.dismissStatus
             )
@@ -169,7 +198,7 @@ struct TipJarView: View {
 
     private func thanksMessage(for tier: TipTier) -> String {
         let name = store.products.first(where: { $0.tier == tier })?.title.lowercased() ?? "tip"
-        return "Your \(name) means a lot. Thanks for helping keep Split going."
+        return "Thank you. It means a lot."
     }
 
     // MARK: - Tips
@@ -182,7 +211,7 @@ struct TipJarView: View {
         case .unavailable:
             retryCard(
                 title: "Tips aren't available yet",
-                message: "The App Store didn't return any tips for your region. Split works the same either way."
+                message: "Tips aren’t available in your region."
             )
         case .failed(let message):
             retryCard(title: "Couldn't load tips", message: message)
@@ -275,7 +304,7 @@ struct TipJarView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text("In-app purchases are turned off on this device, so tips can't be sent from here.")
+            Text("In-app purchases are off on this device.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -310,9 +339,9 @@ struct TipJarView: View {
 
     private var footnote: some View {
         VStack(spacing: Spacing.xs) {
-            Text("Tips are one-time payments handled by the App Store. They don't renew, and you can tip again any time.")
+            Text("One-time App Store payments. Nothing renews.")
             if isTestPurchase {
-                Text("Tips go live when Split reaches the App Store. In TestFlight betas, Apple runs test purchases, so you won't be charged.")
+                Text("TestFlight purchases are free tests.")
                     .accessibilityIdentifier("tip-jar-test-note")
             }
         }
@@ -372,12 +401,6 @@ private struct TipRow: View {
                         .font(.headline)
                         .foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !product.description.isEmpty {
-                        Text(product.description)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 priceTag

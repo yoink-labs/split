@@ -50,7 +50,7 @@ struct RootView: View {
             Button("Join") { Task { await store.join() } }
             Button("Not now", role: .cancel) { store.pendingInvite = nil }
         } message: {
-            Text("Accept this invitation to share expenses with the group. Only accept links from someone you know.")
+            Text("Only accept links from people you know.")
         }
     }
 }
@@ -61,8 +61,13 @@ struct WelcomeView: View {
     @Environment(\.horizontalSizeClass) private var size
     @State private var emailSheet = false
     @State private var showTipJar = false
+    @State private var verticalToolbar = false
 
     var body: some View {
+        NavigationStack { content }
+    }
+
+    private var content: some View {
         ScrollView {
             Group {
                 if size == .regular {
@@ -73,7 +78,7 @@ struct WelcomeView: View {
                             VStack(alignment: .leading, spacing: 18) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("Get started").font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-                                    Text("Sign in with your Yoink account, or look around with sample data first.")
+                                    Text("Sign in, or try it with sample data.")
                                         .font(.caption).foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -107,6 +112,19 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(AppBackground())
+        .readsVerticalToolbar($verticalToolbar)
+        .toolbar(verticalToolbar ? .visible : .hidden, for: .navigationBar)
+        .toolbar {
+            if verticalToolbar {
+                TipTheDevsToolbarItem(vertical: true) { showTipJar = true }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Continue with email", systemImage: "envelope") {
+                        session.error = nil; session.awaitingCode = false; emailSheet = true
+                    }
+                    Button("Look around", systemImage: "sparkles") { session.demo() }
+                }
+            }
+        }
         .sheet(isPresented: $emailSheet) { EmailView() }
         .sheet(isPresented: $showTipJar) { TipJarView(store: .shared) }
     }
@@ -120,7 +138,7 @@ struct WelcomeView: View {
                 .accessibilityHidden(true)
             Text("Split").font(.splitDisplay(27)).foregroundStyle(Palette.ink)
             Spacer(minLength: 8)
-            TipTheDevsButton { showTipJar = true }
+            if !verticalToolbar { TipTheDevsButton { showTipJar = true } }
         }
     }
 
@@ -131,7 +149,7 @@ struct WelcomeView: View {
                     .font(.splitDisplay(36))
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Track who paid, who owes, and who is square. Every Splitwise feature you use, plus free currency conversion — no ads and no Pro tier.")
+                Text("Who paid, who owes, who’s square. Free, with no ads.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -152,11 +170,8 @@ struct WelcomeView: View {
                     .foregroundStyle(Palette.lime.opacity(0.60))
             }
             HStack(alignment: .firstTextBaseline) {
-                Text("ARS 52,000.00")
-                    .font(.splitAmount(26))
+                MoneyText(minor: 5_200_000, currency: "ARS", size: 32)
                     .foregroundStyle(Palette.lime)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
                 Text("you’re owed")
                     .font(.caption)
                     .foregroundStyle(Palette.lime.opacity(0.65))
@@ -212,9 +227,11 @@ struct WelcomeView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Palette.ink)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { emailButton; demoButton }
-                VStack(spacing: 8) { emailButton; demoButton }
+            if !verticalToolbar {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { emailButton; demoButton }
+                    VStack(spacing: 8) { emailButton; demoButton }
+                }
             }
             if session.working { ProgressView() }
         }
@@ -253,8 +270,8 @@ struct WelcomeView: View {
                     feature("person.3", "Groups and one-to-one tabs", "Trips, homes, couples and roommates — all in one ledger.")
                     feature("receipt", "Receipts, notes and comments", "Split items, claims and the story behind each expense.")
                     feature("chart.bar.xaxis", "Insights and search", "The features other apps charge for are simply here.")
-                    feature("dollarsign.arrow.circlepath", "Free currency conversion", "Rates for the expense date, totals in your home currency, and your own rate for the blue dollar.")
-                    feature("arrow.down.doc", "Import from Splitwise", "Bring every group with its expenses, payments and people, checked to the cent.")
+                    feature("dollarsign.arrow.circlepath", "Free currency conversion", "Rates for the day you paid.")
+                    feature("arrow.down.doc", "Import from Splitwise", "Every group, to the cent.")
                 }
             }
         }
@@ -273,7 +290,7 @@ struct WelcomeView: View {
                 Text("Free. Every feature.")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink)
-                Text("No ads, no Pro tier, no card. Split is free because the ledger should be.")
+                Text("No ads, no Pro tier, no card.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -375,7 +392,7 @@ struct EmailView: View {
                             SecureField("Password · 15+ characters", text: $password)
                                 .accessibilityIdentifier("signup-password")
                                 .textContentType(.newPassword)
-                            Text("Your Yoink account needs a password at signup. Next time, just use an email code.")
+                            Text("Only needed once. Next time, use a code.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

@@ -19,8 +19,8 @@ struct MemberEditor: View {
             Form {
                 Group {
                 Picker("Member type", selection:$placeholder) {
-                    Text("Split user").tag(false)
-                    Text("Placeholder").tag(true)
+                    Text("On Split").tag(false)
+                    Text("Not on Split yet").tag(true)
                 }.pickerStyle(.segmented)
                 if placeholder {
                     Section {
@@ -28,9 +28,9 @@ struct MemberEditor: View {
                         TextField("Email (optional)", text:$email).textContentType(.emailAddress)
                             .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("Phone (optional)", text:$phone).textContentType(.telephoneNumber).keyboardType(.phonePad)
-                    } footer: { Text("Include them in expenses now. They can claim their history with a personal invite or a matching verified email.") }
+                    } footer: { Text("Add them now. They can claim it later with an invite.") }
                 } else {
-                    Section("Friends and shared group members") {
+                    Section("People you know") {
                         if let results {
                             if results.isEmpty {
                                 Text("No available accounts").foregroundStyle(.secondary)
@@ -38,7 +38,12 @@ struct MemberEditor: View {
                             }
                             ForEach(results) { user in
                                 Button { add(MemberDraft(name: user.name, userID: user.userID)) } label: {
-                                    HStack { Avatar(name: user.name); Text(user.name); Spacer(); Image(systemName: "plus.circle") }
+                                    HStack(spacing: Spacing.s) {
+                                        Avatar(name: user.name, size: 36)
+                                        Text(user.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                                        Spacer()
+                                        Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Palette.evergreen)
+                                    }
                                 }
                                 .accessibilityLabel("Add " + user.name)
                             }
@@ -102,7 +107,7 @@ struct JoinGroupView: View {
                     }
                     .buttonBorderShape(.capsule)
                     .tint(Palette.evergreen)
-                } footer: { Text("Ask someone in the group to share an invitation from the Members tab, then paste the code or link here.") }
+                } footer: { Text("Paste the invite link or code you were sent.") }
                 if let error { ErrorText(text:error) }
                 if working { ProgressView("Joining…") }
                 }

@@ -128,7 +128,7 @@ struct EntryDetails: View {
         guard let date = ISO8601DateFormatter().date(from: entry.createdAt) else {
             return String(entry.createdAt.prefix(10))
         }
-        return date.formatted(.dateTime.month(.wide).day().year())
+        return date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
     var body: some View {
@@ -174,7 +174,7 @@ struct EntryDetails: View {
                                 HStack {
                                     Text(item.title)
                                     Spacer()
-                                    Text(Money.text(item.gross, entry.currency)).monospacedDigit()
+                                    Text(Money.display(item.gross, entry.currency)).monospacedDigit()
                                 }
                             }
                         }
@@ -276,56 +276,83 @@ struct EntryDetails: View {
     // MARK: - Hero
 
     @ViewBuilder private var breakdown: some View {
-        payerCard
+        // The hero already names a single payer.
+        if entry.allPayers.count > 1 { payerCard }
         splitCard
+    }
+
+    @ViewBuilder private var heroAmount: some View {
+        if let home = fx.homeEntry(entry) {
+            MoneyText(minor: home.amount, currency: fx.home, size: 44, approximate: fx.isEstimated(entry))
+                .foregroundStyle(entry.isRefund ? Palette.positive : Palette.ink)
+        } else {
+            EntryAmount(entry: entry, size: 34)
+        }
+    }
+
+    private var heroFacts: some View {
+        let original = entry.currency != fx.home
+            ? "\(entry.exchange?.statementAmount == nil ? "Charged" : "Originally") \(Money.display(entry.amount, entry.currency))" : nil
+        return HStack(spacing: 8) {
+            Text([original, dateText, liveGroup.phase(for: entry)?.title].compactMap { $0 }.joined(separator: " · "))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 8)
+            countBadges
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+    }
+
+    private var payerLine: some View {
+        HStack(spacing: 10) {
+            Avatar(name: personName(entry.paidBy), size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(paidByText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Palette.ink)
+                if entry.allPayers.count > 1 {
+                    Text("\(fx.entryText(entry, amount: entry.amount)) total")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 6)
+            netBadge
+        }
     }
 
     private var hero: some View {
         Card(padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     EntryBadge(title: entry.title, category: entry.category, size: 48)
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(entry.kind == "settlement" ? "Payment" : entry.isRefund ? (entry.refundOf == nil ? "Credit" : "Refund") : (entry.category ?? "Expense"))
                             .font(.splitEyebrow)
                             .foregroundStyle(.secondary)
                         Text(entry.title)
                             .font(.splitDisplay(23, weight: .semibold))
                             .foregroundStyle(Palette.ink)
+                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 0)
                 }
-                EntryAmount(entry: entry, size: 34)
-                if entry.currency != fx.home {
-                    Text("\(entry.exchange?.statementAmount == nil ? "Charged" : "Original amount") \(Money.text(entry.amount, entry.currency))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                HStack(alignment: .center, spacing: 8) {
-                    Label(dateText, systemImage: "calendar")
-                    Spacer(minLength: 8)
-                    countBadges
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                if let phase = liveGroup.phase(for: entry) {
-                    Text(phase.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                Rectangle().fill(Palette.line).frame(height: 1)
-                HStack(spacing: 10) {
-                    Avatar(name: personName(entry.paidBy), size: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(paidByText)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Palette.ink)
-                        if entry.allPayers.count > 1 {
-                            Text("\(fx.entryText(entry, amount: entry.amount)) total")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: Spacing.xl) {
+                        VStack(alignment: .leading, spacing: 6) { heroAmount; heroFacts }
+                            .fixedSize()
+                        payerLine
+                            .padding(14)
+                            .background(Palette.raised.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .frame(minWidth: 300)
                     }
-                    Spacer(minLength: 6)
-                    netBadge
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) { heroAmount; heroFacts }
+                        Rectangle().fill(Palette.line).frame(height: 1)
+                        payerLine
+                    }
                 }
             }
         }
@@ -357,7 +384,7 @@ struct EntryDetails: View {
         } else if entry.isRefund, let me {
             let (net, netText) = fx.entryNet(entry, for: me.id)
             Text(net > 0 ? "You get back \(netText)"
-                 : net < 0 ? "You owe \(netText) · \(entry.refundOf == nil ? "credit you’re giving" : "refund you received for others")" : "Not involved")
+                 : net < 0 ? "You owe \(netText)" : "Not involved")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(net > 0 ? Palette.positive : net < 0 ? Palette.negative : Palette.muted)
                 .multilineTextAlignment(.trailing)
@@ -393,7 +420,7 @@ struct EntryDetails: View {
                 if let me {
                     let net = Ledger.net(entry.settling, for: me.id)
                     if net != 0 {
-                        Text("Without it, your balance in this group changes by \(Money.text(-net, entry.settling.currency, signed: true)).")
+                        Text("Your balance changes by \(Money.display(-net, entry.settling.currency, signed: true)).")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -430,7 +457,7 @@ struct EntryDetails: View {
                         HStack {
                             Text(original.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                             Spacer()
-                            Text(Money.text(original.amount, original.currency)).font(.splitAmount(15))
+                            Text(Money.display(original.amount, original.currency)).font(.splitAmount(15))
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                         }
                         .frame(minHeight: 40)
@@ -439,7 +466,7 @@ struct EntryDetails: View {
                     .buttonStyle(.plain)
                 } else {
                     Text(entry.refundOf == nil
-                         ? "Gives money back without an original expense. The credited people’s balances go up."
+                         ? "Money back with no original expense."
                          : "The original expense is no longer available.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -452,7 +479,7 @@ struct EntryDetails: View {
         return Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "Refunds",
-                              subtitle: "\(Money.text(refunded, entry.currency)) refunded · \(Money.text(Refunds.remaining(of: entry, refunds: refunds), entry.currency)) left",
+                              subtitle: "\(Money.display(refunded, entry.currency)) refunded · \(Money.display(Refunds.remaining(of: entry, refunds: refunds), entry.currency)) left",
                               actionTitle: canRefund && !entry.isPending ? "Add" : nil,
                               action: { refunding = true })
                 ForEach(refunds) { refund in
@@ -460,7 +487,7 @@ struct EntryDetails: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(refund.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
-                                Text(refund.splits.map { "\(displayName($0.memberID)) \(Money.text($0.amount, refund.currency))" }.joined(separator: ", "))
+                                Text(refund.splits.map { "\(displayName($0.memberID)) \(Money.display($0.amount, refund.currency))" }.joined(separator: ", "))
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                 if refund.isPending { PendingBadge(note: refund.pendingNote) }
                             }
@@ -504,7 +531,7 @@ struct EntryDetails: View {
                     AmountText(minor: settled.amount, currency: settled.currency, size: 22)
                 }
                 if entry.exchange?.statementAmount != nil {
-                    LabeledContent("Original amount", value: Money.text(entry.amount, entry.currency))
+                    LabeledContent("Original amount", value: Money.display(entry.amount, entry.currency))
                         .font(.subheadline)
                 }
                 if let exchange = entry.exchange {
@@ -526,7 +553,7 @@ struct EntryDetails: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 if ids.isEmpty {
-                    SectionHeader(title: "Receipts", subtitle: "No photos yet")
+                    SectionHeader(title: "Receipts")
                 } else {
                     ReceiptGallery(entry: entry.id, ids: ids) { presentation in
                         gallery = presentation

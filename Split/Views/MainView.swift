@@ -10,8 +10,19 @@ struct MainView: View {
     @State private var tab: AppTab = .home
     @Environment(\.horizontalSizeClass) private var size
 
+    /// Activity is hidden at compact width. The selection handed to the tab
+    /// view must never name a hidden tab, even for the one render in which the
+    /// device folds, or UIKit asserts. Keeping `tab` itself lets unfolding
+    /// return to Activity.
+    private var selection: Binding<AppTab> {
+        Binding(
+            get: { size == .compact && tab == .activity ? .home : tab },
+            set: { tab = $0 }
+        )
+    }
+
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: selection) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 DashboardView()
             }
@@ -37,9 +48,6 @@ struct MainView: View {
             }
         }
         .tint(Palette.evergreen)
-        .onChange(of: size) { _, size in
-            if size == .compact && tab == .activity { tab = .home }
-        }
         .onChange(of: store.joinedGroupID) { _, id in
             if id != nil { tab = .groups }
         }

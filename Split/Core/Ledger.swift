@@ -7,6 +7,8 @@ struct Person: Codable, Identifiable, Equatable {
     var name: String
     var email: String?
     var phone: String?
+    /// "preset:<colour>", an https URL or a small data: image; nil shows initials.
+    var avatarURL: String?
     var payment:[String:String]?
     var paymentMethods: [PaymentMethod]?
     var paymentOverride: [PaymentMethod]?
@@ -195,6 +197,8 @@ struct Snapshot: Codable, Equatable {
     var invitationCount: Int?
     /// Whether people search can find this account. The server default is true.
     var discoverable: Bool?
+    /// This account's avatar, for when it belongs to no group yet.
+    var avatarURL: String?
 }
 
 enum SettlementResponse: String {
@@ -274,6 +278,21 @@ enum Money {
         formatter.currencyCode = currency; formatter.currencySymbol = currency + " "
         formatter.minimumFractionDigits = 2; formatter.maximumFractionDigits = 2
         return formatter.string(from: NSDecimalNumber(decimal: Decimal(minor) / 100)) ?? "\(currency) 0.00"
+    }
+    /// On-screen form with the currency's symbol ("$1,698.13", "R$ 40.00").
+    /// Exports and shared text keep `text`, which always names the code.
+    static func display(_ minor: Int64, _ currency: String) -> String {
+        let formatter = NumberFormatter(); formatter.numberStyle = .currency
+        formatter.locale = Locale(identifier: "en_US"); formatter.currencyCode = currency
+        let symbol = formatter.currencySymbol ?? currency
+        formatter.currencySymbol = symbol.count > 1 && !symbol.hasSuffix("$") ? symbol + " " : symbol
+        formatter.minimumFractionDigits = 2; formatter.maximumFractionDigits = 2
+        formatter.negativePrefix = "−" + (formatter.currencySymbol ?? "")
+        return formatter.string(from: NSDecimalNumber(decimal: Decimal(minor) / 100)) ?? text(minor, currency)
+    }
+    static func display(_ minor: Int64, _ currency: String, signed: Bool) -> String {
+        guard signed, minor != 0 else { return display(minor, currency) }
+        return (minor > 0 ? "+" : "−") + display(abs(minor), currency)
     }
     static func text(_ minor: Int64, _ currency: String, signed: Bool) -> String {
         guard signed, minor != 0 else { return text(minor, currency) }

@@ -48,7 +48,7 @@ struct GroupPDFExportView: View {
             } header: {
                 Text("Spending breakdowns")
             } footer: {
-                Text("Breakdowns use the recorded currencies. The person breakdown shows how much each person paid and their share. Consumption lists what each person had, with receipt items split into item price, tax and tip.")
+                Text("Amounts stay in their recorded currencies.")
             }
             Section {
                 Button("Export PDF", systemImage: "square.and.arrow.up", action: export)

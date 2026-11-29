@@ -80,18 +80,10 @@ struct CommentsView: View {
             .padding(.vertical, compact ? 6 : 10)
         } else if comments.isEmpty {
             if error == nil || loaded {
-                if compact {
-                    Text("No comments yet. Start the conversation.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                } else {
-                    EmptyPanel(
-                        title: "No comments yet",
-                        message: "Say something useful, funny, or appreciative. Everyone in the group can read it.",
-                        symbol: "bubble.left"
-                    )
-                }
+                Text("No comments yet. Everyone in the group can read them.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
             }
         } else {
             VStack(spacing: 0) {

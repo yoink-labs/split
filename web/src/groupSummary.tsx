@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { categoryMeta } from "./categories";
 import { useLedger } from "./context";
+import { instantText } from "./dates";
 import {
   allocate,
   balances,
@@ -13,6 +14,7 @@ import {
   entryItems,
   breakdown,
   consumptionReport,
+  dateText,
   entryPayers,
   groupTransfers,
   money,
@@ -63,12 +65,6 @@ const sumBy = (parts: Part[], id: string) =>
   parts.filter((p) => p.memberID === id).reduce((s, p) => s + p.amount, 0);
 const rateSource = (r: { date: string; source: string }) => sourceLabel(r as Parameters<typeof sourceLabel>[0]);
 const kindLabel = (g: Group) => (g.kind === "trip" ? "Trip" : g.kind === "home" ? "Long-term group" : "Friends");
-
-/** The ledger's recorded day (the date part of `createdAt`), never shifted by time zone. */
-function recordedDay(stamp: string) {
-  const [y, m, d] = stamp.slice(0, 10).split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-}
 
 /** Exact per-currency amounts, e.g. "EUR 40.00 · USD 12.50". */
 const perCurrency = (amounts: Record<string, number>, signed = false) =>
@@ -309,7 +305,7 @@ export function GroupSummary() {
 
   const transfers = codes.flatMap((c) => groupTransfers(g, balances(entries, c)).map((t) => ({ ...t, currency: c })));
   const range = g.kind === "trip" ? tripRangeText(g.startDate, g.endDate) : "";
-  const generated = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const generated = instantText(Date.now());
   const person: PersonLabel = (id) => {
     const name = g.members.find((member) => member.id === id)?.name ?? "Former member";
     return id === personal?.id ? <mark className="sum-self">{name}</mark> : name;
@@ -452,7 +448,7 @@ export function GroupSummary() {
                 const m = entryMoney(e, projected.get(e.id) ?? null, home, format);
                 return (
                   <tr key={e.id} className={e.handled ? "handled" : undefined}>
-                    <td className="sum-date">{recordedDay(e.createdAt)}</td>
+                    <td className="sum-date">{dateText(e.createdAt)}</td>
                     <td>{peopleList(entryPayers(e), person)}</td>
                     <td>{peopleList(e.splits, person)}</td>
                     <td className="r">
@@ -594,7 +590,7 @@ export function GroupSummary() {
                     return (
                       <Fragment key={e.id}>
                         <tr className={e.handled ? "handled" : undefined}>
-                          <td className="sum-date">{recordedDay(e.createdAt)}</td>
+                          <td className="sum-date">{dateText(e.createdAt)}</td>
                           <td>
                             {e.title}
                             <span className="sum-orig">
@@ -801,7 +797,7 @@ function EntryHead({ person, e, home, projected, format }: EntryProps) {
   const refund = e.kind === "refund";
   return (
     <div className="sum-entry-head">
-      <div className="sum-date">{recordedDay(e.createdAt)}</div>
+      <div className="sum-date">{dateText(e.createdAt)}</div>
       <div className="sum-entry-title">
         <b>{payment ? <>Payment: {peopleList(payers, person)} → {peopleList(e.splits, person)}</> : e.title}</b>
         <span className="sum-entry-sub">
@@ -1064,7 +1060,7 @@ function ConsumptionSection({ g, expenses, projected, home, format, person, only
                         <td>
                           <span className="sum-indent">
                             {l.itemID ? <>{e.title} › {l.title}</> : e.title}
-                            <span className="sum-orig">{recordedDay(e.createdAt)}{e.bill ? " · Itemized" : " · Share of expense"}{e.handled && " · Already handled"}</span>
+                            <span className="sum-orig">{dateText(e.createdAt)}{e.bill ? " · Itemized" : " · Share of expense"}{e.handled && " · Already handled"}</span>
                           </span>
                         </td>
                         {PART_COLUMNS.map(({ key }) => <td className="r" key={key}>{amount([l], key)}</td>)}

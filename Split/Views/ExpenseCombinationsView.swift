@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExpenseCombinationsView: View {
+    @Environment(\.timeZone) private var timeZone
     let group: ExpenseGroup
     @EnvironmentObject private var store: ExpenseStore
     @Environment(\.dismiss) private var dismiss
@@ -143,7 +144,7 @@ struct ExpenseCombinationsView: View {
                 ForEach(history) { event in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(event.action == "combine" ? "Combined \(event.count) expenses" : "Restored \(event.count) expenses")
-                        Text(event.title + " · " + String(event.at.prefix(10)))
+                        Text(event.title + " · " + ViewerDate.timestamp(event.at, in: timeZone))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

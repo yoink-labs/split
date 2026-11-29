@@ -22,6 +22,12 @@ struct AddExpenseView: View {
     @State private var currency = ""
     @State private var purchaseDate = Date()
     @State private var category = ""
+    @State private var categorySearch = ""
+    @State private var showCategories = false
+    @State private var addingCategory = false
+    @State private var savingCategory = false
+    @State private var newCategory = ""
+    @State private var categoryError: String?
     @State private var phase: TripPhase?
     /// Set while the category came from a recognised merchant rather than the user.
     @State private var autoCategory = false
@@ -84,8 +90,8 @@ struct AddExpenseView: View {
     }
     private var showExchange: Bool { !currency.isEmpty && currency != settlementCurrency }
     private var retainsOriginalDate: Bool {
-        guard let original, let previous = ISO8601DateFormatter().date(from: original.createdAt) else { return false }
-        return Calendar.current.isDate(previous, inSameDayAs: purchaseDate)
+        guard let original else { return false }
+        return original.createdAt.prefix(10) == quoteDate
     }
 
     private var quoteDate: String {
@@ -152,14 +158,59 @@ struct AddExpenseView: View {
         guard let original, !store.isDemo else { return false }
         return original.kind == "expense" && original.bill == nil && original.exchange == nil && !spreading
     }
-    private var categoryOptions: [CategoryMeta] {
-        var options = CategoryMeta.grid
-        if !category.isEmpty, category.caseInsensitiveCompare("General") != .orderedSame,
-           !options.contains(where: { $0.name.caseInsensitiveCompare(category) == .orderedSame }) {
-            options.append(CategoryMeta.named(category))
-        }
-        return options
+    private var archivedCategoryKeys: Set<String> {
+        Set((current.categories ?? []).filter(\.archived).map { GroupCategory.key($0.path) })
     }
+
+    private var categoryOptions: [CategoryMeta] {
+        let shared = (current.categories ?? []).filter { !$0.archived }.map(\.path)
+        let history = store.entries(in: current).filter { $0.kind != "settlement" }.compactMap(\.category)
+        let names = CategoryMeta.grid.map(\.name) + AnalyticsCategory.web.map(\.id)
+            + GroupCategory.financeDefaults + shared + history
+        let selectedKey = GroupCategory.key(category)
+        var seen: Set<String> = ["general", ""]
+        let choices = names.compactMap { name -> CategoryMeta? in
+            let key = GroupCategory.key(name)
+            guard !archivedCategoryKeys.contains(key), seen.insert(key).inserted else { return nil }
+            return CategoryMeta.named(key == selectedKey ? category : name)
+        }
+        if !seen.contains(selectedKey) { return choices + [CategoryMeta.named(category)] }
+        return choices
+    }
+
+    private func createCategory() async {
+        let path = newCategory.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let key = GroupCategory.key(path)
+        guard !path.isEmpty, path.utf16.count <= GroupCategory.limit,
+              path.rangeOfCharacter(from: .controlCharacters) == nil else {
+            categoryError = "Use 1 to 120 characters without line breaks."
+            return
+        }
+        guard !archivedCategoryKeys.contains(key) else {
+            categoryError = "That category is archived."
+            return
+        }
+        savingCategory = true
+        defer { savingCategory = false }
+        do {
+            if key == "general" {
+                category = ""
+            } else if let known = categoryOptions.first(where: { GroupCategory.key($0.name) == key }) {
+                category = known.name
+            } else {
+                try await store.addCategory(path, to: current.id)
+                category = path
+            }
+            autoCategory = false
+            addingCategory = false
+            showCategories = false
+            newCategory = ""
+            categoryError = nil
+        } catch {
+            categoryError = error.localizedDescription
+        }
+    }
+
     private var liveExchange: Exchange? {
         try? resolvedExchange()
     }
@@ -1018,11 +1069,35 @@ struct AddExpenseView: View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Category", subtitle: category.isEmpty ? "General" : category)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], alignment: .leading, spacing: 8) {
-                    categoryButton(CategoryMeta.all[0], clearing: true)
-                    ForEach(categoryOptions) { meta in
-                        categoryButton(meta, clearing: false)
+                DisclosureGroup("Choose category", isExpanded: $showCategories) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("Search categories", text: $categorySearch)
+                            .textFieldStyle(.roundedBorder)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], alignment: .leading, spacing: 8) {
+                            if categorySearch.isEmpty || "General".localizedCaseInsensitiveContains(categorySearch) {
+                                categoryButton(CategoryMeta.all[0], clearing: true)
+                            }
+                            ForEach(categoryOptions.filter {
+                                categorySearch.isEmpty || $0.name.localizedCaseInsensitiveContains(categorySearch)
+                            }) { meta in
+                                categoryButton(meta, clearing: false)
+                            }
+                        }
                     }
+                }
+                Button(addingCategory ? "Cancel new category" : "New category") {
+                    addingCategory.toggle()
+                    categoryError = nil
+                }
+                .disabled(savingCategory)
+                if addingCategory {
+                    TextField("Category name", text: $newCategory)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Add category") { Task { await createCategory() } }
+                        .disabled(savingCategory)
+                }
+                if let categoryError {
+                    Text(categoryError).font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
@@ -1034,6 +1109,8 @@ struct AddExpenseView: View {
             : category.caseInsensitiveCompare(meta.name) == .orderedSame
         return Button {
             category = clearing ? "" : meta.name
+            showCategories = false
+            categorySearch = ""
             autoCategory = false
             error = nil
         } label: {
@@ -1285,10 +1362,11 @@ struct AddExpenseView: View {
         let created: String
         if let original, retainsOriginalDate {
             created = original.createdAt
-        } else if currency != settlementCurrency || current.kind == "trip" {
-            created = quoteDate + "T12:00:00Z"
         } else {
-            created = ISO8601DateFormatter().string(from: purchaseDate)
+            let instant = ISO8601DateFormatter().string(from: purchaseDate)
+            // Keep the selected civil date in the stored date part used by the ledger.
+            created = currency != settlementCurrency || current.kind == "trip" || instant.prefix(10) != quoteDate
+                ? quoteDate + "T12:00:00Z" : instant
         }
 
         var entry = LedgerEntry(
@@ -1448,7 +1526,7 @@ struct AddExpenseView: View {
 
         if let original {
             entryID = original.id
-            purchaseDate = ISO8601DateFormatter().date(from: original.createdAt) ?? Date()
+            purchaseDate = Exchange.date(fromDay: String(original.createdAt.prefix(10))) ?? Date()
             payers = original.allPayers
             payerText = Dictionary(uniqueKeysWithValues: original.allPayers.map { ($0.memberID, Money.input($0.amount)) })
             if currency != settlementCurrency, let exchange = original.exchange, exchange.target == settlementCurrency {

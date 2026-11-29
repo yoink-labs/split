@@ -1807,6 +1807,7 @@ tr.sum-subhead .sum-main { font-weight: 700; }
 .expense-save span, .expense-save strong { display: block; }
 .expense-save span { font-size: 11px; color: var(--muted); }
 .expense-save strong { font-size: 19px; letter-spacing: -.025em; }
+.expense-category-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .expense-save .btn { min-height: 39px; flex-shrink: 0; }
 
 .workspace-loading { min-height: 100dvh; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }

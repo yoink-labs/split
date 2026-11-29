@@ -1,3 +1,4 @@
+import { localDay } from "./dates";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
 import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -168,14 +169,16 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
         const [, groupID, query] = history;
         const filter = new URLSearchParams(query);
         const actor = data.groups.find(group => group.id === groupID)?.members.find(m => m.userID === DEMO_USER);
-        const events = [...combinationsRef.current.values()].filter(record => record.groupID === groupID)
+        const sampleExpense = initial.snapshot.entries.find(entry => entry.id === "demo-airbnb-stay");
+        const sample = sampleExpense && sampleExpense.groupID === groupID ? [{
+          id: "demo-airbnb-added", timestamp: "2026-11-21T00:30:00.000Z", actorName: actor?.name,
+          actor: DEMO_USER, type: "expense", entity: sampleExpense.id, expense: sampleExpense.id,
+          action: "add", title: sampleExpense.title, changes: {},
+        }] : [];
+        const combined = [...combinationsRef.current.values()].filter(record => record.groupID === groupID)
           .flatMap(record => record.events.flatMap(event => {
             const source = record.originals.find(entry => entry.id === filter.get("expense"));
             if (filter.has("expense") && !source && filter.get("expense") !== event.entryID) return [];
-            const day = event.at.slice(0, 10);
-            if ((filter.has("member") && filter.get("member") !== actor?.id) ||
-                (filter.has("type") && filter.get("type") !== "expense") ||
-                day < (filter.get("from") || "") || day > (filter.get("to") || "9999-12-31")) return [];
             const sources = record.originals.map(entry => entry.id);
             const undo = event.action === "uncombine";
             return [{
@@ -184,7 +187,17 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
               action: undo ? "undo-combine" : "combine", title: source?.title ?? event.title,
               changes: { sources: { before: undo ? sources : null, after: undo ? null : sources } },
             }];
-          })).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+          }));
+        const events = [...sample, ...combined].filter(event => {
+          const time = Date.parse(event.timestamp);
+          const day = event.timestamp.slice(0, 10);
+          const since = filter.get("since"), until = filter.get("until");
+          return (!filter.has("expense") || filter.get("expense") === event.expense || filter.get("expense") === event.entity) &&
+            day >= (filter.get("from") || "") && day <= (filter.get("to") || "9999-12-31") &&
+            (!filter.has("member") || filter.get("member") === actor?.id) &&
+            (!filter.has("type") || filter.get("type") === event.type) &&
+            (!since || time >= Date.parse(since)) && (!until || time < Date.parse(until));
+        }).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
         return { events, next: null } as T;
       }
 
@@ -453,6 +466,20 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
       if (path === "/v1/groups" && body) {
         const b = body as Group;
         setData((prev) => ({ ...prev, groups: [{ ...b, canDelete: true, members: b.members.map((m) => m.userID === DEMO_USER ? { ...m, paymentMethods: prev.paymentMethods } : m) }, ...prev.groups] }));
+        return { ok: true } as T;
+      }
+
+      const categoryRoute = path.match(/^\/v1\/groups\/([\w-]+)\/categories$/);
+      if (categoryRoute && body) {
+        const { categories } = body as { categories: NonNullable<Group["categories"]> };
+        setData(prev => ({
+          ...prev,
+          groups: prev.groups.map(group => group.id === categoryRoute[1] ? {
+            ...group,
+            categories: [...new Map([...(group.categories ?? []), ...categories].map(row =>
+              [row.path.toLowerCase(), row])).values()],
+          } : group),
+        }));
         return { ok: true } as T;
       }
 
@@ -1050,12 +1077,33 @@ function Ledger({ user }: { user: string }) {
   );
 }
 
+// Browsers expose the system zone but have no timezone-change event. Refresh
+// visible date labels when the clock changes day or the device changes zone.
+function viewerClockKey() {
+  const now = new Date();
+  return [Intl.DateTimeFormat().resolvedOptions().timeZone, now.getTimezoneOffset(), localDay(now)].join("|");
+}
+
 function App() {
   const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   const wantsDemo = new URLSearchParams(location.search).get("demo") === "1" || (isLocal && new URLSearchParams(location.search).get("demo") !== "0");
   const [demo, setDemo] = useState(wantsDemo);
   const [ready, setReady] = useState(wantsDemo);
   const [user, setUser] = useState("");
+  const [, setViewerClock] = useState(viewerClockKey);
+
+  useEffect(() => {
+    const refreshClock = () => setViewerClock(viewerClockKey());
+    const timer = window.setInterval(refreshClock, 30_000);
+    window.addEventListener("focus", refreshClock);
+    document.addEventListener("visibilitychange", refreshClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshClock);
+      document.removeEventListener("visibilitychange", refreshClock);
+    };
+  }, []);
+
 
   useEffect(() => {
     if (demo) return;

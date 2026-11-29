@@ -226,6 +226,21 @@ private struct ActiveInviteResponse: Decodable {
         return result
     }
 
+    func addCategory(_ path: String, to groupID: String) async throws {
+        if isDemo {
+            var next = state
+            guard let index = next.snapshot.groups.firstIndex(where: { $0.id == groupID }) else {
+                throw LedgerError.invalid("Group unavailable.")
+            }
+            var categories = next.snapshot.groups[index].categories ?? []
+            categories.append(GroupCategory(path: path, archived: false))
+            next.snapshot.groups[index].categories = categories
+            try persist(next)
+            return
+        }
+        _ = try await groupAction(groupID, "categories", ["categories": [["path": path, "archived": false]]])
+    }
+
     func groupAction(_ group:String,_ action:String,_ values:[String:Any]) async throws -> Data {
         guard !isDemo else { throw LedgerError.invalid("Sign in to change shared group settings.") }
         let result=try await post("/v1/groups/"+group+"/"+action,JSONSerialization.data(withJSONObject:values))

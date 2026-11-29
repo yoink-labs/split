@@ -1,3 +1,4 @@
+import { civilDateText, recordedDay } from "./dates";
 import type { PaymentMethod } from '../../worker/src/paymentTypes';
 export type { PaymentMethod } from '../../worker/src/paymentTypes';
 import type { Entry } from "../../worker/src/ledger";
@@ -68,6 +69,7 @@ export interface Group {
   members: Person[];
   defaultWeights?: Record<string, number>;
   tripRates?: Record<string, number>;
+  categories?: import("../../worker/src/ledger").GroupCategory[];
 }
 
 export interface Snapshot {
@@ -219,11 +221,7 @@ export const moneyCompact = (amount: number, currency: string) => {
 };
 
 export const dateText = (stamp: string) =>
-  new Date(stamp).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  civilDateText(recordedDay(stamp), { year: "numeric", month: "short", day: "numeric" });
 
 export const dayHeading = (isoDay: string) => {
   const [y, m, d] = isoDay.split("-").map(Number);
@@ -446,11 +444,11 @@ export async function receiptPhoto(file: File) {
 }
 
 export const shortDate = (stamp: string) => {
-  const d = new Date(stamp);
-  return d.toLocaleDateString(undefined, {
+  const day = recordedDay(stamp);
+  return civilDateText(day, {
     month: "short",
     day: "numeric",
-    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+    ...(Number(day.slice(0, 4)) === new Date().getFullYear() ? {} : { year: "numeric" }),
   });
 };
 

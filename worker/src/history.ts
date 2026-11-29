@@ -103,6 +103,21 @@ export async function readHistory(db: D1Database, group: string, user: string, q
   if (from && to && from > to) throw new InputError('End date must be on or after the start date.');
   if (from) { where.push('timestamp>=?'); args.push(from); }
   if (to) { where.push('timestamp<?'); args.push(to + 'T24:00:00'); }
+  // Viewer clients convert their civil days to UTC bounds. The original
+  // from/to filters retain their UTC-day semantics for existing API callers.
+  const instant = (key: string) => {
+    const value = query.get(key);
+    if (value === null) return null;
+    const date = new Date(value);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
+      || !Number.isFinite(+date) || date.toISOString() !== value) throw new InputError('Invalid history time bound.');
+    return value;
+  };
+  const since = instant('since');
+  const until = instant('until');
+  if (since && until && since > until) throw new InputError('End time must be on or after the start time.');
+  if (since) { where.push('timestamp>=?'); args.push(since); }
+  if (until) { where.push('timestamp<?'); args.push(until); }
   const cursor = query.get('before');
   if (cursor !== null) {
     if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(Number(cursor))) throw new InputError('Invalid history cursor.');

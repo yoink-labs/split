@@ -22,6 +22,7 @@ export interface Payer { memberID: string; amount: number }
 /** kind 'refund': paidBy received the money back (from a vendor, or holds it for a credit) and splits are the credits
  * owed to each person. Its balance effect is the mirror image of an expense. refundOf links the original expense. */
 export type EntryKind = 'expense' | 'settlement' | 'refund';
+export type GroupCategory = { path: string; archived: boolean };
 export interface Entry { phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
 export class InputError extends Error {}
 export function allocate(total: number, weights: number[], maximumTotal = 100_000_000_000): number[] {
@@ -115,7 +116,7 @@ export function validateEntry(value: unknown, memberIDs: string[], previous?:Bil
   }
   if(e.exchange!=null) extras.exchange=readExchange(e);
   if(e.category!=null) {
-    if(e.kind==='settlement' || typeof e.category!=='string' || !e.category.trim() || e.category.length>50) throw new InputError('Choose a valid category.');
+    if(e.kind==='settlement' || typeof e.category!=='string' || !e.category.trim() || e.category.length>120) throw new InputError('Choose a valid category.');
     extras.category=e.category.trim();
   }
   if(e.bill!=null) {

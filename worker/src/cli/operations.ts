@@ -567,9 +567,14 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     if (before && !before.editable && !(name === 'expenses_edit' && (await ledger<{canResolve:boolean}>(`/v1/entries/${before.id}/dispute`)).canResolve))
       throw new HTTPError(404,'Your expense was not found.');
     if (!before) throw new HTTPError(404,'Your expense was not found.');
-    if (before.kind === 'settlement' || (before.kind === 'refund' && name === 'expenses_edit')) throw new InputError(before.kind === 'refund' ? 'Delete the refund and record it again to change it.' : 'Select an expense.');
     const resolving = snapshot.disputes?.some(d => d.entryID === before.id);
-    const after = name === 'expenses_edit' ? makeExpense(resolving ? {...a,pending:false} : a, group, before) : null;
+    const categoryOnly = name === 'expenses_edit' && a.category !== undefined && !resolving &&
+      Object.keys(a).every(key => ['group','expense','category','reason','yes','revision'].includes(key));
+    if (before.kind === 'settlement' || (before.kind === 'refund' && name === 'expenses_edit' && !categoryOnly))
+      throw new InputError(before.kind === 'refund' ? 'Only the category can be edited on a refund.' : 'Select an expense.');
+    const after = name !== 'expenses_edit' ? null : categoryOnly
+      ? {...before,category:a.category!.trim()}
+      : makeExpense(resolving ? {...a,pending:false} : a, group, before);
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([name,before,after,a.reason ?? null,...(a.disputeReply !== undefined ? [a.disputeReply] : [])])));
     const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
     // Keep the stored representation in the revision, and present nights and member names as in expenses_show.

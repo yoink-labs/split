@@ -224,6 +224,14 @@ function describeBalance(raw) {
     ].join('\n');
   }).join('\n\n');
 }
+function localTimestamp(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
+  const stamp = new Date(value);
+  return Number.isFinite(+stamp) ? stamp.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }) : value;
+}
+
 const print = (value, compact) => console.log(JSON.stringify(value, null, compact ? undefined : 2));
 
 async function csvFile(path) {
@@ -324,9 +332,9 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'import_splitwise') delete values.yes;
     const guided = io.interactive && !compact;
     for (const [key,value] of Object.entries(values)) {
-      const { type, enum: allowed } = tool.inputSchema.properties[key];
-      if (key === 'category' && !allowed.includes(value)) {
-        throw new Error('--category must be one of: ' + allowed.join(', ') + '.');
+      const { type, maxLength, pattern } = tool.inputSchema.properties[key];
+      if (key === 'category' && (value.length > maxLength || !new RegExp(pattern).test(value))) {
+        throw new Error('--category must contain 1 to 120 characters without line breaks.');
       }
       if (type === 'array' || type === 'object') {
         const expected = '--' + key + ' requires a JSON ' + type + '.';
@@ -469,11 +477,15 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'history' && !compact) {
       if (!result.events.length) return console.log('No changes recorded.');
       for (const event of clean(result.events)) {
-        console.log(event.timestamp + '  ' + (event.actorName ?? event.actor ?? 'Unknown actor') + '  ' +
+        console.log(localTimestamp(event.timestamp) + '  ' + (event.actorName ?? event.actor ?? 'Unknown actor') + '  ' +
           event.action + ' ' + event.type + ' · ' + (event.title ?? event.entity));
         for (const [field, { before, after }] of Object.entries(event.changes)) {
           const format = (value, side) => {
             if (field === 'phase') return value == null ? 'Automatic' : phaseLabels[value] ?? value;
+            if (typeof value === 'string') {
+              if (['createdAt', 'startDate', 'endDate'].includes(field)) return value.slice(0, 10);
+              if (['archivedAt', 'removedAt', 'reportedAt', 'resolvedAt'].includes(field)) return localTimestamp(value);
+            }
             if (field === 'kind' && kindLabels[value]) return kindLabels[value];
             const currencyField = field === 'chargedAmount' ? 'chargedCurrency' : 'currency';
             const currency = event.changes[currencyField]?.[side] ?? event[currencyField];

@@ -4,7 +4,8 @@ import { readStay, spreadLength, type Portion, type StayDates } from "../../work
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Form, useLedger, value } from "./context";
-import { CATEGORIES, categoryMeta } from "./categories";
+import { CATEGORY_LIMIT, EXPENSE_CATEGORY_NAMES, categoryKey, categoryMeta } from "./categories";
+import type { GroupCategory } from "../../worker/src/ledger";
 import { Picker } from "./picker";
 import { Avatar, CategoryIcon } from "./ui";
 import {
@@ -31,6 +32,24 @@ export function ExpenseForm() {
   if (!g) return <p>Group unavailable.</p>;
   if (eid && !existing) return <p>Expense unavailable.</p>;
   return <Composer key={g.id + (existing?.id ?? "new")} g={g} existing={existing} />;
+}
+
+function financeCategoryRows(input: unknown): GroupCategory[] {
+  const result = input as { command?: unknown; data?: { categories?: unknown } } | null;
+  if (result?.command !== "categories" || !Array.isArray(result.data?.categories)) {
+    throw new Error("Choose the JSON output of fin --json categories --all.");
+  }
+  function read(row: { name?: unknown; archived?: unknown }, parent?: GroupCategory): GroupCategory {
+    if (typeof row?.name !== "string" || !row.name.trim() || typeof row.archived !== "boolean") {
+      throw new Error("The Finance file contains an invalid category.");
+    }
+    return { path: parent ? parent.path + " › " + row.name.trim() : row.name.trim(), archived: row.archived || Boolean(parent?.archived) };
+  }
+  return result.data.categories.flatMap(root => {
+    const parent = read(root);
+    if (!Array.isArray(root.children)) throw new Error("The Finance file contains an invalid category tree.");
+    return [parent, ...root.children.map((child: Parameters<typeof read>[0]) => read(child, parent))];
+  });
 }
 
 function Composer({ g, existing }: { g: Group; existing?: Expense }) {
@@ -154,7 +173,71 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   useRates([currency], homeMoney.home);
   const [amountText, setAmountText] = useState(existing ? (existing.amount / 100).toFixed(2) : "");
   const [phase, setPhase] = useState(existing?.phase ?? "");
-  const [category, setCategory] = useState(existing?.category ?? "Dining");
+  const [category, setCategory] = useState(existing ? existing.category ?? "" : "Dining");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [categoryDraft, setCategoryDraft] = useState("");
+  const [categoryError, setCategoryError] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
+  const categoryFile = useRef<HTMLInputElement>(null);
+  const canSaveCategory = g.members.some(member => member.userID === user && !member.removed);
+  const archivedCategories = new Set(g.categories?.filter(row => row.archived).map(row => categoryKey(row.path)));
+  const categoryNames = new Map<string, string>();
+  for (const name of [
+    ...EXPENSE_CATEGORY_NAMES,
+    ...g.categories?.filter(row => !row.archived).map(row => row.path) ?? [],
+    ...data.entries.filter(entry => entry.groupID === g.id && entry.kind !== "settlement").map(entry => entry.category),
+  ]) {
+    if (name && !archivedCategories.has(categoryKey(name)) && !categoryNames.has(categoryKey(name))) {
+      categoryNames.set(categoryKey(name), name);
+    }
+  }
+  if (category) categoryNames.set(categoryKey(category), category);
+  async function updateCategories(rows: GroupCategory[], selected?: string) {
+    setSavingCategory(true);
+    setCategoryError("");
+    try {
+      await save(`/v1/groups/${g.id}/categories`, { categories: rows });
+      if (selected) {
+        setCategory(selected);
+        setCategoryDraft("");
+        setAddingCategory(false);
+      }
+      return true;
+    } catch (error) {
+      setCategoryError(error instanceof Error ? error.message : "Could not save categories.");
+      return false;
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+  async function addCategory() {
+    const path = categoryDraft.trim().normalize("NFC");
+    if (!path || archivedCategories.has(categoryKey(path))) {
+      setCategoryError(path ? "That category is archived." : "Enter a category name.");
+      return;
+    }
+    const known = categoryNames.get(categoryKey(path)) ??
+      EXPENSE_CATEGORY_NAMES.find(name => categoryKey(categoryMeta(name).label) === categoryKey(path));
+    if (known) {
+      setCategory(known);
+      setCategoryDraft("");
+      setAddingCategory(false);
+      setCategoryError("");
+      return;
+    }
+    await updateCategories([{ path, archived: false }], path);
+  }
+  async function importCategories(file: File) {
+    setCategoryError("");
+    try {
+      if (file.size > 65536) throw new Error("Choose a Finance category export under 64 KB.");
+      const rows = financeCategoryRows(JSON.parse(await file.text()));
+      if (await updateCategories(rows)) setCategoryError(`Imported ${rows.length} categories into this group.`);
+    } catch (error) {
+      setCategoryError(error instanceof Error ? error.message : "Could not read the category file.");
+    }
+  }
+
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [extrasOpen, setExtrasOpen] = useState(Boolean(existing?.notes || existing?.handled || existing?.pending || query.has("receipt")));
   const settlementCurrency = existing?.exchange?.target ?? (currency === existing?.currency ? existing.currency : g.currency);
@@ -403,9 +486,37 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
               <div className="field">
                 <span>Category</span>
                 <Picker label="Category" value={category} onChange={setCategory} search
-                  options={[...new Set([...CATEGORIES.map((c) => c.id), category])].map((id) => ({
-                    value: id, label: categoryMeta(id).label, icon: <CategoryIcon category={id} />,
-                  }))} />
+                  options={[{ value: "", label: "Uncategorized" }, ...[...categoryNames.values()].map((id) => ({
+                    value: id, label: categoryMeta(id).id === id ? categoryMeta(id).label : id,
+                    icon: <CategoryIcon category={id} />,
+                  }))]} />
+                {canSaveCategory && <>
+                  <div className="expense-category-actions">
+                    <button className="btn" type="button" onClick={() => { setAddingCategory(!addingCategory); setCategoryError(""); }}>
+                      {addingCategory ? "Cancel new category" : "New category"}
+                    </button>
+                    <button className="btn" type="button" disabled={savingCategory} onClick={() => categoryFile.current?.click()}>
+                      Import Finance categories
+                    </button>
+                    <input ref={categoryFile} type="file" hidden aria-label="Finance category JSON" accept=".json,application/json"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void importCategories(file);
+                      }} />
+                  </div>
+                  {addingCategory && <>
+                    <label className="field">
+                      Category name
+                      <input autoFocus maxLength={CATEGORY_LIMIT} value={categoryDraft} onChange={e => setCategoryDraft(e.target.value)}
+                        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (!savingCategory) void addCategory(); } }} />
+                    </label>
+                    <div>
+                      <button className="btn" type="button" disabled={savingCategory} onClick={() => void addCategory()}>Add category</button>
+                    </div>
+                  </>}
+                  {categoryError && <small role="status">{categoryError}</small>}
+                </>}
               </div>
               <label className="field">
                 Date

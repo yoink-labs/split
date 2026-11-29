@@ -6,6 +6,7 @@ struct PendingSettlementsView: View {
     @EnvironmentObject private var store: ExpenseStore
     @State private var busy = false
     @State private var error: String?
+    @State private var denying: LedgerEntry?
 
     private var payments: [LedgerEntry] {
         store.pendingSettlements.filter { groupID == nil || $0.groupID == groupID }
@@ -19,7 +20,7 @@ struct PendingSettlementsView: View {
         if !payments.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Payments awaiting approval", subtitle: "Balances update after the recipient confirms.")
+                    SectionHeader(title: "Payments awaiting receipt confirmation", subtitle: "These payments already count toward balances. A denial reverses the payment.")
                     ForEach(payments) { payment in
                         if let group = store.group(payment.groupID) {
                             paymentRow(payment, group: group)
@@ -29,11 +30,18 @@ struct PendingSettlementsView: View {
                     if let error { InlineError(text: error) }
                 }
             }
+            .alert("Deny receipt and reverse this payment?", isPresented: Binding(
+                get: { denying != nil },
+                set: { if !$0 { denying = nil } }
+            ), presenting: denying) { payment in
+                Button("Deny receipt", role: .destructive) { submit(.decline, payment) }
+                Button("Cancel", role: .cancel) {}
+            }
         }
         if !unsentPayments.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionHeader(title: "Unsent older payments", subtitle: "Ask the payer to request approval for these payments.")
+                    SectionHeader(title: "Unsent older payments", subtitle: "Report these payments to add them to group balances.")
                     ForEach(unsentPayments) { payment in
                         let group = store.group(payment.groupID)
                         let payer = group?.members.first { $0.id == payment.paidBy }?.name ?? "Payer"
@@ -49,9 +57,9 @@ struct PendingSettlementsView: View {
     private func paymentRow(_ payment: LedgerEntry, group: ExpenseGroup) -> some View {
         let payer = group.members.first { $0.id == payment.paidBy }
         let recipient = group.members.first { $0.id == payment.splits.first?.memberID }
-        let incoming = recipient?.userID == store.currentUserID && recipient?.userID != nil
+        let incoming = recipient?.userID == store.currentUserID && recipient?.userID != nil && recipient?.removed != true
         return VStack(alignment: .leading, spacing: 8) {
-            Text(incoming ? "\(payer?.name ?? "A member") paid you" : "You paid \(recipient?.name ?? "a member")")
+            Text("\(payer?.name ?? "A member") paid \(incoming ? "you" : recipient?.name ?? "a member")")
                 .font(.subheadline.weight(.semibold))
             Text(fx.entryText(payment))
                 .font(.title3.weight(.semibold).monospacedDigit())
@@ -59,23 +67,20 @@ struct PendingSettlementsView: View {
                 Text("Payment sent as \(Money.text(payment.amount, payment.currency))")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text([groupID == nil ? group.name : nil, LedgerDate.short(payment.createdAt)].compactMap { $0 }.joined(separator: " · "))
+            let reporter = group.members.first { $0.id == payment.reporterMemberID }
+            Text([groupID == nil ? group.name : nil, LedgerDate.short(payment.reportedAt ?? payment.createdAt),
+                  reporter.map { "Reported by \($0.name)" }].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let note = payment.notes { Text(note).font(.subheadline) }
             if incoming {
                 ActionBar {
                     SplitActionButton(title: "Confirm received", symbol: "checkmark", prominent: true) { submit(.approve, payment) }
-                    SplitActionButton(title: "Decline", symbol: "xmark") { submit(.decline, payment) }
+                    SplitActionButton(title: "Deny receipt", symbol: "xmark") { denying = payment }
                 }
                 .disabled(busy)
-            } else {
-                if recipient?.userID == nil {
-                    Text("Waiting for the recipient to join").font(.caption).foregroundStyle(.secondary)
-                }
-                Button("Cancel request", role: .destructive) { submit(.cancel, payment) }
-                    .frame(minHeight: HitTarget.minimum)
-                    .disabled(busy)
+            } else if recipient?.userID == nil {
+                Text("Waiting for the recipient to join").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

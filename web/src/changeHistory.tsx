@@ -75,6 +75,12 @@ function format(field: string, side: "before" | "after", event: Event, group: Gr
   }
   if (["paidBy", "canonicalMember"].includes(field)) return name(value);
   if (field === "linkedAccount") return group.members.find(member => member.userID === value)?.name ?? "Linked account";
+  if (field === "status" && event.type === "settlement") {
+    const paymentStatuses: Record<string, string> = {
+      pending: "Awaiting receipt confirmation", approved: "Confirmed", declined: "Denied", cancelled: "Canceled",
+    };
+    return paymentStatuses[String(value)] ?? String(value);
+  }
   if (field === "handled") return value ? "Handled" : "Open";
   if (field === "createdAt" && typeof value === "string" && Number.isFinite(Date.parse(value))) return shortDate.format(new Date(value));
   if (field === "participants" && Array.isArray(value)) return value.map(name).join(", ") || "None";
@@ -127,6 +133,11 @@ function sentence(event: Event, item: ReactNode, group: Group): {text:ReactNode;
     if (changed("chargedAmount")) return {text:<>changed the card charge on {item}</>,primary:"chargedAmount"};
     if (changed("category")) return {text:<>changed the category on {item}</>,primary:"category"};
     if (event.changes.splits) return {text:<>changed the split on {item}</>,primary:"splits"};
+  }
+  if (event.type === "settlement") {
+    if (event.action === "record") return {text:<>reported {item}</>};
+    if (event.action === "approve") return {text:<>confirmed receipt of {item}</>};
+    if (event.action === "decline") return {text:<>denied receipt of {item}</>};
   }
   switch (event.action) {
     case "handled": return {text:event.changes.handled?.after ? <>marked {item} as paid outside Split</> : <>reopened {item} for settlement</>};

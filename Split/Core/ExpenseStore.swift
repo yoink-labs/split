@@ -694,7 +694,14 @@ private struct ActiveInviteResponse: Decodable {
     func requestSettlement(_ entry: LedgerEntry) async throws {
         if demo {
             var next = state
-            next.snapshot.settlementRequests = [entry] + pendingSettlements.filter { $0.id != entry.id }
+            guard !next.snapshot.entries.contains(where: { $0.id == entry.id }) else { return }
+            var payment = entry
+            payment.editable = false
+            payment.paymentStatus = "pending"
+            payment.reportedAt = ISO8601DateFormatter().string(from: .now)
+            payment.reporterMemberID = group(entry.groupID)?.members.first { $0.userID == currentUserID }?.id
+            next.snapshot.entries.append(payment)
+            next.snapshot.settlementRequests = [payment] + pendingSettlements
             try persist(next)
             return
         }
@@ -707,7 +714,13 @@ private struct ActiveInviteResponse: Decodable {
         if demo {
             var next = state
             next.snapshot.settlementRequests?.removeAll { $0.id == entry.id }
-            if response == .approve { next.snapshot.entries.append(entry) }
+            if response == .approve {
+                if let index = next.snapshot.entries.firstIndex(where: { $0.id == entry.id }) {
+                    next.snapshot.entries[index].paymentStatus = "approved"
+                }
+            } else {
+                next.snapshot.entries.removeAll { $0.id == entry.id }
+            }
             try persist(next)
             return
         }

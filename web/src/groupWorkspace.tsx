@@ -434,8 +434,8 @@ function groupConfirmed(confirmedOnly: Record<string, number>, from: string, to:
 
 function SettlePaymentForm({
   g,
-  from,
-  to,
+  from: suggestedFrom,
+  to: suggestedTo,
   amount: owed,
   currency: owedIn,
   open,
@@ -443,19 +443,22 @@ function SettlePaymentForm({
   onDone,
 }: {
   g: Group;
-  from: string;
-  to: string;
-  amount: number;
+  from?: string;
+  to?: string;
+  amount?: number;
   currency: string;
   open: string[];
   pending: number;
   onDone: () => void;
 }) {
-  const { save } = useLedger();
+  const { save, user } = useLedger();
+  const people = g.members.filter((m) => !m.removed);
+  const [from, setFrom] = useState(suggestedFrom ?? people.find((m) => m.userID === user)?.id ?? "");
+  const [to, setTo] = useState(suggestedTo ?? "");
   const [currency, setCurrency] = useState(owedIn);
   const homeMoney = useHomeMoney();
   useRates([currency], homeMoney.home);
-  const [text, setText] = useState((owed / 100).toFixed(2));
+  const [text, setText] = useState(owed === undefined ? "" : (owed / 100).toFixed(2));
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const [day] = useState(() => stamp());
   const [paymentID] = useState(() => crypto.randomUUID());
@@ -471,11 +474,12 @@ function SettlePaymentForm({
   return (
     <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
       <Form
-        label="Request approval"
+        label="Report payment"
         submit={async () => {
+          if (!from || !to || from === to) throw new Error("Choose two different group members.");
           const amount = minor(text);
           if (amount <= 0) throw new Error("Enter a payment greater than zero.");
-          if (currency === owedIn && amount > owed)
+          if (owed !== undefined && currency === owedIn && amount > owed)
             throw new Error("Enter an amount up to the outstanding balance.");
           if (converts && !exchange)
             throw new Error("Wait for the rate, or enter your own rate.");
@@ -496,7 +500,28 @@ function SettlePaymentForm({
           onDone();
         }}
       >
-        <p className="muted">Enter the payment you already made. The recipient confirms it before balances update.</p>
+        <p className="muted">Report a payment that already happened. It counts toward balances immediately. The recipient can confirm receipt or deny it.</p>
+        {!suggestedFrom && (
+          <div className="form-row">
+            <label className="field">
+              Paid by
+              <select value={from} onChange={(e) => {
+                setFrom(e.target.value);
+                if (e.target.value === to) setTo("");
+              }} required>
+                <option value="">Choose payer</option>
+                {people.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              Paid to
+              <select value={to} onChange={(e) => setTo(e.target.value)} required>
+                <option value="">Choose recipient</option>
+                {people.filter((m) => m.id !== from).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
         {pending > 0 && (
           <p className="pending-warning" role="alert">
             <span className="tag tag-pending">Pending</span> {pending} {pending === 1 ? "entry" : "entries"} in {owedIn} may still change. Settling now uses the balance that includes {pending === 1 ? "it" : "them"}.
@@ -520,6 +545,7 @@ function SettlePaymentForm({
               setExchange(null);
               setCurrency(c);
               const q = c === owedIn ? null : fx.rate(owedIn, c);
+              if (owed === undefined) return;
               setText(c === owedIn ? (owed / 100).toFixed(2) : q ? (convert(owed, q.rateE8) / 100).toFixed(2) : "");
               if (c !== owedIn) void fx.latest(owedIn, c);
             }}
@@ -780,6 +806,16 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
       {tab === "settle" && (
         <div className="form-stack" style={{ gap: 20 }}>
           <PendingPayments group={g} />
+          {me && !me.removed && g.members.filter((m) => !m.removed).length >= 2 && (
+            <section className="card card-pad">
+              <button type="button" className="btn btn-primary" aria-expanded={settlingKey === "report"}
+                onClick={() => setSettlingKey(settlingKey === "report" ? null : "report")}>
+                {settlingKey === "report" ? "Close payment form" : "Report a payment"}
+              </button>
+              {settlingKey === "report" && <SettlePaymentForm g={g} currency={g.currency}
+                open={codes} pending={0} onDone={() => setSettlingKey(null)} />}
+            </section>
+          )}
           {codes.map((currency) => {
             const transfers = suggestions.filter((transfer) => transfer.currency === currency);
             const pendingHere = pendingView(converted, currency);
@@ -841,7 +877,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                                   aria-expanded={isOpen}
                                   onClick={() => setSettlingKey(isOpen ? null : key)}
                                 >
-                                  {isOpen ? "Close" : "Request approval"}
+                                  {isOpen ? "Close" : "Report payment"}
                                 </button>
                               )}
                             </div>
@@ -887,7 +923,10 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                       <strong>
                         {memberName(g, e.paidBy)} → {memberName(g, e.splits[0]?.memberID ?? "")}
                       </strong>
-                      <div className="muted" style={{ fontSize: 12 }}>{dateText(e.createdAt)}</div>
+                      <div className="muted" style={{ fontSize: 12 }}>{dateText(e.createdAt)}
+                        {e.paymentStatus === "pending" && " · Awaiting receipt confirmation"}
+                        {e.paymentStatus === "approved" && " · Receipt confirmed"}
+                      </div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <b className="num pos">{homeMoney.entry(e)}</b>

@@ -21,7 +21,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { currencies, entryPayers, InputError, validID, validateEntry, type Entry } from './ledger';
 import { importSplitwise } from './splitwiseImport';
 import { groupAliases, hasRefunds, pendingRoute, refundedExpenseGuard, refundGuard } from './refunds';
-import { pendingSettlements, recordSettlement, respondToSettlement } from './settlements';
+import { recordSettlement, respondToSettlement } from './settlements';
 import { deliverDigests, emailGroupInvite, emailLinkRoute, notifyActivity, preferencesRoute, type ActivityEvent } from './notifications';
 import { renderSignInReminder } from './emailTemplate';
 const jwks = createRemoteJWKSet(new URL('https://clerk.yoinklabs.dev/.well-known/jwks.json'));
@@ -170,35 +170,48 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
             ...(avatarURL?{avatarURL}:{})};
         })};
     });
-    type SnapshotEntryRow={payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number};
+    type SnapshotEntryRow={payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number;paymentStatus:string|null;reportedAt:string|null;reporterMemberID:string|null};
     let entries: SnapshotEntryRow[];
     try {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,CASE WHEN s.status='approved' AND NOT EXISTS (
+          SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
+            AND h.type='settlement' AND h.action='approve'
+        ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
         (SELECT json_group_array(id) FROM expense_receipts WHERE entry_id=e.id) AS photos,
         (SELECT count(*) FROM entry_comments c WHERE c.entry_id=e.id) AS commentCount,
         (SELECT count(*) FROM entry_reactions r WHERE r.entry_id=e.id) AS likeCount,
         EXISTS(SELECT 1 FROM entry_reactions v WHERE v.entry_id=e.id AND v.user_id=?) AS likedByMe
         FROM entries e JOIN members m ON m.group_id=e.group_id
+        LEFT JOIN settlement_requests s ON s.id=e.id
+        LEFT JOIN members reporter ON reporter.group_id=s.group_id AND reporter.user_id=s.author
         WHERE m.user_id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries) ORDER BY e.created_at DESC LIMIT 5001`)
         .bind(userID,userID).all<SnapshotEntryRow>()).results;
     } catch {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,CASE WHEN s.status='approved' AND NOT EXISTS (
+          SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
+            AND h.type='settlement' AND h.action='approve'
+        ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
         (SELECT json_group_array(id) FROM expense_receipts WHERE entry_id=e.id) AS photos,
         0 AS commentCount,0 AS likeCount,0 AS likedByMe
         FROM entries e JOIN members m ON m.group_id=e.group_id
+        LEFT JOIN settlement_requests s ON s.id=e.id
+        LEFT JOIN members reporter ON reporter.group_id=s.group_id AND reporter.user_id=s.author
         WHERE m.user_id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries) ORDER BY e.created_at DESC LIMIT 5001`)
         .bind(userID).all<SnapshotEntryRow>()).results;
     }
     if(entries.length>5000)throw new HTTPError(409,'This beta supports up to 5,000 entries. Export support is coming.');
-    const settlementRequests=(await pendingSettlements(env.DB,userID))
-      .map(row => resolveEntry(JSON.parse(row.payload),aliases));
+    const resolvedEntries=entries.map(e=>{
+      const entry=resolveEntry(JSON.parse(e.payload),aliases);
+      return {...entry,recurrence:e.recurrence,receiptIDs:JSON.parse(e.photos),
+        editable:e.author===userID && !entry.combinedCount && !e.paymentStatus,
+        commentCount:Number(e.commentCount),likeCount:Number(e.likeCount),likedByMe:Boolean(e.likedByMe),
+        ...(e.paymentStatus ? {paymentStatus:e.paymentStatus,reportedAt:e.reportedAt,reporterMemberID:e.reporterMemberID} : {})};
+    });
+    const activeGroups=new Set(all.filter(g=>g.members.some(m=>m.userID===userID && !m.removed)).map(g=>g.id));
+    const settlementRequests=resolvedEntries.filter(e=>e.paymentStatus==='pending' && activeGroups.has(e.groupID));
     const profilePayment=await env.DB.prepare('SELECT details,share_with_friends FROM account_payment_profiles WHERE user_id=?').bind(userID).first<{details:string;share_with_friends:number}>();
     const [pendingInvitations,discoverable,disputes]=await Promise.all([invitations(env.DB,userID),isDiscoverable(env.DB,userID),openDisputes(env.DB,userID)]);
-    return json({userID,...(disputes.length ? {disputes} : {}),paymentMethods:paymentMethods(profilePayment?.details)??[],sharePaymentWithFriends:profilePayment?.share_with_friends===1,settlementRequests,invitationCount:pendingInvitations.length,discoverable,...(avatarURL ? {avatarURL} : {}),groups:all,entries:entries.map(e=>{
-      const entry=resolveEntry(JSON.parse(e.payload),aliases);
-      return {...entry,recurrence:e.recurrence,receiptIDs:JSON.parse(e.photos),editable:e.author===userID && !entry.combinedCount,
-        commentCount:Number(e.commentCount),likeCount:Number(e.likeCount),likedByMe:Boolean(e.likedByMe)};
-    })});
+    return json({userID,...(disputes.length ? {disputes} : {}),paymentMethods:paymentMethods(profilePayment?.details)??[],sharePaymentWithFriends:profilePayment?.share_with_friends===1,settlementRequests,invitationCount:pendingInvitations.length,discoverable,...(avatarURL ? {avatarURL} : {}),groups:all,entries:resolvedEntries});
   }
   if(path==='/v1/import/splitwise' && request.method==='POST') return importSplitwise(env.DB,userID,await body(request,2_000_000));
   if(path==='/v1/groups' && request.method==='POST') {
@@ -231,18 +244,16 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     await env.DB.batch(inserts);
     return json({ok:true},201);
   }
-  const settlementResponse=path.match(/^\/v1\/settlements\/([\w-]+)\/(approve|decline|cancel)$/);
+  const settlementResponse=path.match(/^\/v1\/settlements\/([\w-]+)\/(approve|decline)$/);
   if(settlementResponse && request.method==='POST') {
     const [,id,action]=settlementResponse;
-    if(action==='approve' || action==='decline' || action==='cancel') {
-      const response=await respondToSettlement(env.DB,id,action,userID);
-      if(action!=='cancel') {
-        const row=await env.DB.prepare('SELECT group_id,payer_id,payload FROM settlement_requests WHERE id=?').bind(id).first<{group_id:string;payer_id:string;payload:string}>();
-        if(row) {
-          const e=JSON.parse(row.payload);
-          await notifyActivity(env,{groupID:row.group_id,kind:'payments',refID:id+':'+action,actorUserID:userID,
-            recipients:[{memberID:row.payer_id,variant:action==='approve'?'confirmed':'declined'}],amount:e.amount,currency:e.currency});
-        }
+    if(action==='approve' || action==='decline') {
+      const response=await respondToSettlement(env.DB,id,action,userID,new URL(request.url).searchParams.get('group'));
+      const row=await env.DB.prepare('SELECT group_id,payer_id,payload FROM settlement_requests WHERE id=?').bind(id).first<{group_id:string;payer_id:string;payload:string}>();
+      if(row) {
+        const e=JSON.parse(row.payload);
+        await notifyActivity(env,{groupID:row.group_id,kind:'payments',refID:id+':'+action,actorUserID:userID,
+          recipients:[{memberID:row.payer_id,variant:action==='approve'?'confirmed':'declined'}],amount:e.amount,currency:e.currency});
       }
       return response;
     }
@@ -258,15 +269,11 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     if(e.exchange && e.exchange.target!==await env.DB.prepare('SELECT currency FROM groups WHERE id=?').bind(e.groupID).first('currency')) throw new InputError('Use the group settlement currency.');
     if(e.kind==='settlement') {
       if(b.photos!==undefined) throw new InputError('Attach receipt photos to an expense.');
+      await requireActiveMember(env,e.groupID,userID);
       const response=await recordSettlement(env.DB,e,userID);
       const {status}=await response.clone().json<{status:string}>();
-      const payer=await env.DB.prepare('SELECT user_id FROM members WHERE id=? AND group_id=?').bind(e.paidBy,e.groupID).first<string>('user_id');
-      const recipient=e.splits[0].memberID, recordedByPayer=payer===userID;
-      // A pending payment asks the recipient to confirm it; a confirmed one tells the other side.
-      await notifyActivity(env,status==='pending'
-        ? {groupID:e.groupID,kind:'settleRequests',refID:e.id,actorUserID:userID,recipients:[{memberID:recipient}],amount:e.amount,currency:e.currency}
-        : {groupID:e.groupID,kind:'payments',refID:e.id,actorUserID:userID,amount:e.amount,currency:e.currency,
-          recipients:[recordedByPayer?{memberID:recipient,variant:'paidYou'}:{memberID:e.paidBy,variant:'receivedYours'}]});
+      if(status==='pending') await notifyActivity(env,{groupID:e.groupID,kind:'settleRequests',refID:e.id,
+        actorUserID:userID,recipients:[{memberID:e.splits[0].memberID}],amount:e.amount,currency:e.currency});
       return response;
     }
     const prior=e.kind==='refund' && e.refundOf ? await env.DB.prepare('SELECT author,payload FROM entries WHERE id=?').bind(e.id).first<{author:string;payload:string}>() : null;
@@ -348,6 +355,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     if(old.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
     const deleted=await env.DB.prepare('SELECT entry_id FROM deleted_entries WHERE entry_id=?').bind(revise[1]).first();
     const deleting=revise[2]==='delete';
+    if(deleting && old.kind==='settlement' && await env.DB.prepare('SELECT 1 FROM settlement_requests WHERE id=?').bind(revise[1]).first())
+      throw new HTTPError(403,'Only the recipient can deny a reported payment.');
     const disputeID=dispute?.disputeID;
     if(disputeID && deleting) throw new HTTPError(409,'Resolve this dispute before deleting the expense.');
     if(disputeID && saved.author!==userID && b.photos!==undefined)

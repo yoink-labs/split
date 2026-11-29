@@ -546,7 +546,7 @@ struct EntryRow: View {
         ZStack(alignment: .bottomTrailing) {
             EntryBadge(title: entry.title, category: entry.category, size: 40)
             if entry.isSettlement {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: entry.paymentStatus == "pending" ? "clock.fill" : "checkmark.circle.fill")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Palette.paper, Palette.evergreen)
                     .offset(x: 3, y: 3)
@@ -580,6 +580,7 @@ struct EntryRow: View {
             : entry.isRefund ? (entry.refundOf == nil ? "Credit from \(name(entry.paidBy))" : "Refund to \(name(entry.paidBy))")
             : "\(name(entry.paidBy)) paid"
         var parts = [who]
+        if let paymentStatus = entry.paymentReceiptStatus { parts.append(paymentStatus) }
         if showDate { parts.append(LedgerDate.short(entry.createdAt)) }
         if showGroup { parts.append(group.name) }
         return Text(parts.joined(separator: " · "))

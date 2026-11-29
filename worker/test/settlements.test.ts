@@ -30,25 +30,39 @@ async function setup(registeredRecipient: boolean) {
 }
 
 async function snapshot(user: string) {
-  return (await call(user,'/v1/snapshot')).json<{entries:Entry[];settlementRequests:Entry[]}>();
+  return (await call(user,'/v1/snapshot')).json<{entries:Entry[];settlementRequests:(Entry & {reportedAt:string;reporterMemberID:string;paymentStatus:string})[]}>();
 }
 
 const decision = (action: string) => '/v1/settlements/' + payment.id + '/' + action;
 
-it('keeps a new payment out of balances until its recipient approves it, exactly once', async () => {
+it('applies a third-party report immediately and records acknowledgment exactly once', async () => {
   await setup(true);
-  await expect(call('observer-user','/v1/settlements',payment)).rejects.toMatchObject({status:403});
-  for (let attempt = 0; attempt < 2; attempt++) {
-    expect(await (await call('payer-user',attempt === 0 ? '/v1/settlements' : '/v1/entries',payment)).json()).toMatchObject({status:'pending'});
+  await expect(call('outsider','/v1/settlements',payment)).rejects.toMatchObject({status:403});
+  await expect(call('observer-user','/v1/settlements',{...payment,splits:[{memberID:payer,amount:1201}]}))
+    .rejects.toThrow('two different people');
+  const reports = await Promise.all([
+    call('observer-user','/v1/settlements',payment),
+    call('observer-user','/v1/entries',payment),
+  ]);
+  for (const response of reports) expect(await response.json()).toMatchObject({status:'pending'});
+  for (const user of ['payer-user','recipient-user','observer-user']) {
+    const data = await snapshot(user);
+    expect(data.settlementRequests).toEqual([expect.objectContaining({
+      ...payment, paymentStatus:'pending', reporterMemberID:'observer-seat', reportedAt:expect.any(String)
+    })]);
+    expect(data.entries).toHaveLength(1);
+    expect(balances(data.entries,'USD')).toEqual({[payer]:1201,[recipient]:-1201});
+    expect(balances(data.entries,'USD',{includePending:false})).toEqual({[payer]:1201,[recipient]:-1201});
   }
-  expect((await snapshot('payer-user')).settlementRequests).toEqual([payment]);
-  expect((await snapshot('recipient-user')).settlementRequests).toEqual([payment]);
-  expect((await snapshot('observer-user')).settlementRequests).toEqual([]);
-  expect(balances((await snapshot('payer-user')).entries,'USD')).toEqual({});
+  expect(await snapshot('outsider')).toMatchObject({settlementRequests:[],entries:[]});
   for (const user of ['payer-user','observer-user','outsider']) {
-    await expect(call(user,decision('approve'),{})).rejects.toMatchObject({status:403});
+    for (const action of ['approve','decline']) {
+      await expect(call(user,decision(action),{})).rejects.toMatchObject({status:403});
+    }
   }
-  await expect(call('recipient-user',decision('cancel'),{})).rejects.toMatchObject({status:403});
+  await expect(call('observer-user','/v1/entries/'+payment.id+'/delete',{})).rejects.toMatchObject({status:403});
+  const alerts = await env.DB.prepare('SELECT user_id,kind FROM email_activity WHERE ref_id=?').bind(payment.id).all();
+  expect(alerts.results).toEqual([{user_id:'recipient-user',kind:'settleRequests'}]);
   const approvals = await Promise.all([
     call('recipient-user',decision('approve'),{}),
     call('recipient-user',decision('approve'),{}),
@@ -56,39 +70,64 @@ it('keeps a new payment out of balances until its recipient approves it, exactly
   expect(approvals.map(r => r.status)).toEqual([200,200]);
   const after = await snapshot('payer-user');
   expect(after.settlementRequests).toEqual([]);
-  expect(after.entries).toHaveLength(1);
+  expect(after.entries).toEqual([expect.objectContaining({id:payment.id,paymentStatus:'approved'})]);
   expect(balances(after.entries,'USD')).toEqual({[payer]:1201,[recipient]:-1201});
   await expect(call('recipient-user',decision('decline'),{})).rejects.toMatchObject({status:409});
-  await expect(call('payer-user','/v1/entries/'+payment.id+'/edit',{original:payment,entry:payment}))
-    .rejects.toThrow('cannot be edited');
+
+  const audit = await env.DB.prepare('SELECT actor,action,timestamp,current FROM change_history WHERE entity=? ORDER BY id')
+    .bind(payment.id).all<{actor:string;action:string;timestamp:string;current:string}>();
+  expect(audit.results.map(row=>[row.actor,row.action])).toEqual([['observer-user','record'],['recipient-user','approve']]);
+  expect(JSON.parse(audit.results[0].current)).toMatchObject({...payment,status:'pending'});
+  expect(Number.isFinite(Date.parse(audit.results[0].timestamp))).toBe(true);
 });
 
-it('authorizes decline and cancellation independently and prevents retries from reopening requests', async () => {
+it('lets a recipient report and deny once, including retrying the original report', async () => {
   await setup(true);
-  await call('payer-user','/v1/entries',payment);
-  expect(await (await call('recipient-user',decision('decline'),{})).json()).toMatchObject({status:'declined'});
-  expect(await (await call('payer-user','/v1/entries',payment)).json()).toMatchObject({status:'declined'});
+  await env.DB.prepare('UPDATE members SET user_id=NULL WHERE id=?').bind(payer).run();
+  const report = () => call('recipient-user','/v1/settlements',payment);
+  expect(await (await report()).json()).toMatchObject({status:'pending'});
+  expect(balances((await snapshot('recipient-user')).entries,'USD')).toEqual({[payer]:1201,[recipient]:-1201});
+  expect(await env.DB.prepare('SELECT user_id FROM email_activity WHERE ref_id=?').bind(payment.id).first('user_id')).toBe('recipient-user');
+  for (const response of await Promise.all([
+    call('recipient-user',decision('decline'),{}),
+    call('recipient-user',decision('decline'),{}),
+  ])) expect(await response.json()).toMatchObject({status:'declined'});
+  expect(await (await report()).json()).toMatchObject({status:'declined'});
+  expect(await snapshot('recipient-user')).toMatchObject({settlementRequests:[],entries:[]});
   await expect(call('recipient-user',decision('approve'),{})).rejects.toMatchObject({status:409});
-  const other = {...payment,id:'payment-5678'};
-  await call('payer-user','/v1/entries',other);
-  expect(await (await call('payer-user','/v1/settlements/payment-5678/cancel',{})).json()).toMatchObject({status:'cancelled'});
-  expect(await snapshot('recipient-user')).toEqual(expect.objectContaining({entries:[],settlementRequests:[]}));
+  expect(await env.DB.prepare("SELECT count(*) FROM change_history WHERE entity=? AND actor=? AND action='decline'")
+    .bind(payment.id,'recipient-user').first('count(*)')).toBe(1);
+  expect(await env.DB.prepare('SELECT count(*) FROM deleted_entries WHERE entry_id=?').bind(payment.id).first('count(*)')).toBe(1);
 });
 
-it.each([false, true])('lets the recipient record a received payment with a claimed payer: %s', async claimedPayer => {
+it('serializes conflicting recipient decisions and preserves historical settled payments', async () => {
   await setup(true);
-  if (!claimedPayer) await env.DB.prepare('UPDATE members SET user_id=NULL WHERE id=?').bind(payer).run();
+  const historical = {...payment,id:'legacy-payment',amount:25,splits:[{memberID:recipient,amount:25}]};
+  await env.DB.prepare('INSERT INTO entries VALUES (?,?,?,?,?)')
+    .bind(historical.id,group,'payer-user',JSON.stringify(historical),historical.createdAt).run();
+  await call('payer-user','/v1/entries',payment);
+  await expect(call('recipient-user',decision('approve')+'?group=other-group',{})).rejects.toMatchObject({status:403});
+  const race = await Promise.allSettled([
+    call('recipient-user',decision('approve'),{}), call('recipient-user',decision('decline'),{}),
+  ]);
+  expect(race.filter(row=>row.status==='fulfilled')).toHaveLength(1);
+  expect(race.find(row=>row.status==='rejected')).toMatchObject({reason:{status:409}});
+  const data = await snapshot('payer-user');
+  const effective = 25 + (race[0].status==='fulfilled' ? 1201 : 0);
+  expect(balances(data.entries,'USD')).toEqual({[payer]:effective,[recipient]:-effective});
+  expect(data.entries.find(row=>row.id===historical.id)).toMatchObject(historical);
+  expect(data.settlementRequests).toEqual([]);
+});
+
+it('rejects reports from archived members and decisions from archived recipients', async () => {
+  await setup(true);
+  await env.DB.prepare('UPDATE members SET removed_at=? WHERE id=?').bind(payment.createdAt,'observer-seat').run();
   await expect(call('observer-user','/v1/settlements',payment)).rejects.toMatchObject({status:403});
-  await expect(call('outsider','/v1/settlements',payment)).rejects.toMatchObject({status:403});
-  const record = () => call('recipient-user','/v1/settlements',payment);
-  for (const response of await Promise.all([record(), record()])) {
-    expect(await response.json()).toMatchObject({status:'approved'});
-  }
-  const after = await snapshot('recipient-user');
-  expect(after.settlementRequests).toEqual([]);
-  expect(after.entries).toHaveLength(1);
-  expect(balances(after.entries,'USD')).toEqual({[payer]:1201,[recipient]:-1201});
-  await expect(call('recipient-user','/v1/settlements',{...payment,title:'Different payment'})).rejects.toMatchObject({status:409});
+  await call('payer-user','/v1/settlements',payment);
+  await env.DB.prepare('UPDATE members SET removed_at=? WHERE id=?').bind(payment.createdAt,recipient).run();
+  await expect(call('recipient-user',decision('approve'),{})).rejects.toMatchObject({status:403});
+  await expect(call('recipient-user',decision('decline'),{})).rejects.toMatchObject({status:403});
+  expect((await snapshot('payer-user')).entries).toEqual([expect.objectContaining({paymentStatus:'pending'})]);
 });
 
 it('lets a claimed placeholder approve from the surviving group seat', async () => {

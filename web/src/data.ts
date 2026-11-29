@@ -27,6 +27,9 @@ export { settlementEntry } from "../../worker/src/exchange";
 
 export type Expense = Entry & {
   editable: boolean;
+  paymentStatus?: "pending" | "approved" | "settled";
+  reportedAt?: string;
+  reporterMemberID?: string | null;
   recurrence?: string | null;
   commentCount?: number;
   likeCount?: number;

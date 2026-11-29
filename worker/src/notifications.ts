@@ -250,8 +250,8 @@ export interface ActivityEvent {
 
 /**
  * Queues an activity update for the next digest. Group seats are resolved to
- * their joined accounts; placeholders, removed members and the actor are
- * skipped. Never throws: a failed notification must not fail the change.
+ * their joined accounts. The actor is included only for payment requests
+ * that still need their explicit confirmation. Never throws: a failed notification must not fail the change.
  * Other features (refunds, credits, pending expenses) call this hook.
  */
 export async function notifyActivity(env: Env, event: ActivityEvent) {
@@ -261,8 +261,8 @@ export async function notifyActivity(env: Env, event: ActivityEvent) {
       FROM json_each(?) j JOIN members m ON m.id=j.value AND m.group_id=?
       LEFT JOIN member_aliases a ON a.member_id=m.id
       JOIN members owner ON owner.id=COALESCE(a.canonical_id,m.id) AND owner.group_id=m.group_id
-      WHERE owner.user_id IS NOT NULL AND owner.removed_at IS NULL AND owner.user_id<>?`)
-      .bind(JSON.stringify(event.recipients.map(r => r.memberID)), event.groupID, event.actorUserID)
+      WHERE owner.user_id IS NOT NULL AND owner.removed_at IS NULL AND (? OR owner.user_id<>?)`)
+      .bind(JSON.stringify(event.recipients.map(r => r.memberID)), event.groupID, event.kind === 'settleRequests' ? 1 : 0, event.actorUserID)
       .all<{ memberID: string; userID: string }>()).results;
     if (!seats.length) return;
     const owners = new Map(seats.map(s => [s.memberID, s.userID]));

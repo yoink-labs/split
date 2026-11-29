@@ -59,38 +59,42 @@ describe('CLI parity', () => {
     expect(await maya.run('groups_list', {})).toEqual([]);
   });
 
-  it('lists pending payments and lets the recipient approve or decline and the payer cancel', async () => {
+  it('reports effective payments and restricts acknowledgment and reversal to the recipient', async () => {
     const alex = runner(await authorize('pay-alex')), maya = runner(await authorize('pay-maya'));
     const observer = runner(await authorize('pay-observer'));
     const { id: group, members: [me] } = await alex.run('groups_create', { name: 'Flat', self: 'Alex', placeholders: ['Maya'] });
     const mayaSeat = (await alex.run('members_list', { group })).find((m: any) => m.name === 'Maya').id;
     await maya.run('join', { invite: (await alex.run('invite', { group, member: mayaSeat })).url });
     await observer.run('join', { invite: (await alex.run('invite', { group })).url });
-    const first = await maya.run('settle_up', { group, from: mayaSeat, to: me.id, amount: '12.50' });
-    const second = await maya.run('settle_up', { group, from: mayaSeat, to: me.id, amount: '3.00' });
-
-    expect(await alex.run('activity', { group })).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: first.id, status: 'pending' }),
-      expect.objectContaining({ id: second.id, status: 'pending' })
+    const first = await observer.run('settle_up', { group, from: mayaSeat, to: me.id, amount: '12.50' });
+    const second = await alex.run('settle_up', { group, from: mayaSeat, to: me.id, amount: '3.00' });
+    const net = async () => (await alex.run('balances', { group })).find((row: any) => row.currency === 'USD').net;
+    expect(await net()).toMatchObject({[mayaSeat]:1550,[me.id]:-1550});
+    expect(await observer.run('activity', { group })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.id, paymentStatus: 'pending' }),
+      expect.objectContaining({ id: second.id, paymentStatus: 'pending' })
     ]));
-    expect(await maya.run('activity', {})).toEqual(await maya.run('activity', { group }));
-    expect(await observer.run('activity', { group })).toEqual([]);
     const forAlex = await alex.run('settlements_pending', { group });
     expect(forAlex).toHaveLength(2);
-    expect(forAlex.find((p: any) => p.id === first.id)).toMatchObject({ amount: 1250, youAre: 'recipient', canDo: ['approve', 'decline'], from: { name: 'Maya' } });
-    expect((await maya.run('settlements_pending', { group }))[0]).toMatchObject({ youAre: 'payer', canDo: ['cancel'] });
+    expect(forAlex.find((p: any) => p.id === first.id)).toMatchObject({
+      amount: 1250, youAre: 'recipient', canDo: ['approve', 'decline'], from: { name: 'Maya' },
+      reporter: {id:expect.any(String)},
+    });
+    expect((await maya.run('settlements_pending', { group }))[0]).toMatchObject({ youAre: 'payer', canDo: [] });
 
-    await expect(maya.run('settlements_respond', { group, settlement: first.id, action: 'approve' })).rejects.toMatchObject({ status: 422 });
-    await expect(alex.run('settlements_respond', { group, settlement: first.id, action: 'cancel' })).rejects.toMatchObject({ status: 422 });
-    expect(await alex.run('settlements_respond', { group, settlement: first.id, action: 'approve' })).toMatchObject({ status: 'approved' });
-    expect(await maya.run('settlements_respond', { group, settlement: second.id, action: 'cancel' })).toMatchObject({ status: 'cancelled' });
+    await expect(maya.run('settlements_respond', { group, settlement: first.id, action: 'approve' })).rejects.toMatchObject({ status: 403 });
+    await expect(observer.run('settlements_respond', { group, settlement: first.id, action: 'decline' })).rejects.toMatchObject({ status: 403 });
+    const confirm = () => alex.run('settlements_respond', { group, settlement: first.id, action: 'approve' });
+    expect(await confirm()).toMatchObject({ status: 'approved' });
+    expect(await confirm()).toMatchObject({ status: 'approved' });
+    expect(await net()).toMatchObject({[mayaSeat]:1550,[me.id]:-1550});
+    const deny = () => alex.run('settlements_respond', { group, settlement: second.id, action: 'decline' });
+    expect(await deny()).toMatchObject({ status: 'declined' });
+    expect(await deny()).toMatchObject({ status: 'declined' });
+    expect(await net()).toMatchObject({[mayaSeat]:1250,[me.id]:-1250});
     expect(await alex.run('settlements_pending', { group })).toEqual([]);
-    await expect(alex.run('settlements_respond', { group, settlement: second.id, action: 'decline' })).rejects.toMatchObject({ status: 404 });
-    const received = await alex.run('settle_up', { group, from: mayaSeat, to: me.id, amount: '85.00' });
-    expect(received).toMatchObject({ status: 'approved', amount: 8500, paidBy: mayaSeat });
     const activity = (await alex.run('activity', { group })).filter((e: any) => e.kind === 'settlement');
-    expect(activity.map((e: any) => e.id).sort()).toEqual([first.id, received.id].sort());
-    expect(activity.every((e: any) => e.status !== 'pending')).toBe(true);
+    expect(activity).toEqual([expect.objectContaining({id:first.id,paymentStatus:'approved'})]);
   });
 
   it('plans a Splitwise import without saving, suggests only unique matches and keeps explicit mappings', async () => {

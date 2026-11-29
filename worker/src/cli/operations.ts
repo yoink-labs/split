@@ -370,7 +370,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const path = name === 'disputes_list' ? '/v1/disputes' : '/v1/disputes/activity';
     return ledger(path + (a.group ? '?group=' + encodeURIComponent(a.group) : ''));
   }
-  const snapshot = await ledger<{groups: Group[]; entries: SnapshotEntry[]; settlementRequests?: Entry[]; paymentMethods?: unknown[]; disputes?: Awaited<ReturnType<typeof openDisputes>>}>('/v1/snapshot');
+  const snapshot = await ledger<{groups: Group[]; entries: SnapshotEntry[]; settlementRequests?: (Entry & { reporterMemberID: string | null; reportedAt: string })[]; paymentMethods?: unknown[]; disputes?: Awaited<ReturnType<typeof openDisputes>>}>('/v1/snapshot');
   if (name === 'profile_payment') {
     if (a.methods === undefined) return { methods: snapshot.paymentMethods ?? [] };
     await ledger('/v1/profile/payment-methods', { methods: a.methods });
@@ -378,10 +378,9 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   }
   if (name === 'activity') {
     if (a.group && !snapshot.groups.some(g => g.id === a.group)) throw new HTTPError(404, 'Group not found.');
-    const pending = (snapshot.settlementRequests ?? []).map(e => ({...e, status:'pending'}));
     const {events} = await ledger<{events: {at:string;groupID:string;[key:string]:unknown}[]}>(
       '/v1/disputes/activity' + (a.group ? '?group=' + encodeURIComponent(a.group) : ''));
-    return [...snapshot.entries, ...pending, ...events.map(event => ({...event, kind:'dispute', createdAt:event.at}))]
+    return [...snapshot.entries, ...events.map(event => ({...event, kind:'dispute', createdAt:event.at}))]
       .filter(e => !a.group || e.groupID === a.group)
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   }
@@ -503,18 +502,21 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       expenses: preview.expenses, settlements: preview.settlements, receipts: preview.receipts });
     return { deleted: true, id: group.id, name: group.name };
   }
-  if (name === 'settlements_pending' || name === 'settlements_respond') {
-    const seat = members.find(m => m.userID === user)?.id;
-    const pending = (snapshot.settlementRequests ?? []).filter(e => e.groupID === group.id).map(e => ({
-      id: e.id, amount: e.amount, currency: e.currency, createdAt: e.createdAt,
-      from: { id: e.paidBy, name: nameOf(e.paidBy) }, to: { id: e.splits[0]?.memberID, name: nameOf(e.splits[0]?.memberID) },
-      youAre: e.paidBy === seat ? 'payer' : 'recipient', canDo: e.paidBy === seat ? ['cancel'] : ['approve', 'decline']
-    }));
-    if (name === 'settlements_pending') return pending;
-    const request = pending.find(p => p.id === a.settlement);
-    if (!request) throw new HTTPError(404, 'Pending payment not found. Run settlements pending.');
-    if (!request.canDo.includes(a.action!)) throw new InputError(request.youAre === 'payer' ? 'You made this payment. You can cancel it.' : 'Approve or decline this payment.');
-    return ledger('/v1/settlements/' + request.id + '/' + a.action, {});
+  if (name === 'settlements_respond')
+    return ledger(`/v1/settlements/${a.settlement}/${a.action}?group=${group.id}`, {});
+  if (name === 'settlements_pending') {
+    const seat = members.find(m => m.userID === user && !m.removed)?.id;
+    return (snapshot.settlementRequests ?? []).filter(e => e.groupID === group.id).map(e => {
+      const recipient = e.splits[0].memberID;
+      const canDo: string[] = [];
+      if (seat === recipient) canDo.push('approve', 'decline');
+      return {
+        id: e.id, status: 'pending', amount: e.amount, currency: e.currency, createdAt: e.createdAt,
+        reportedAt: e.reportedAt, reporter: e.reporterMemberID ? { id: e.reporterMemberID, name: nameOf(e.reporterMemberID) } : null,
+        from: { id: e.paidBy, name: nameOf(e.paidBy) }, to: { id: recipient, name: nameOf(recipient) },
+        youAre: seat === recipient ? 'recipient' : seat === e.paidBy ? 'payer' : 'observer', canDo
+      };
+    });
   }
   if (name === 'groups_leave') {
     if (!a.yes) return { preview: true, action: 'Leave ' + group.name, deletesGroup: members.filter(m => m.userID).length <= 1 };

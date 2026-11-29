@@ -226,10 +226,10 @@ export const tools = [
   op('expenses_edit','Preview changes to your expense, or supply a bill to break a whole expense into items. Review the preview before confirming with yes and revision.', { group, expense, ...allocation, phase: enumeration('Override the trip phase, or use auto to follow the expense date.', ['pre','during','post','auto']), bill: receiptBill, date: day("Expense date."), reason, disputeReply: text('Required reply when resolving a dispute by editing.',2000), ...confirmation }, ['group','expense'], false, true),
   op('expenses_delete','Preview deletion of your expense. Review the preview before confirming with yes and revision.', { group, expense, reason, ...confirmation }, ['group','expense'], false, true),
   op('balances','Show each member’s net balance and suggested settlements, separately by currency, in minor units. Pending expenses count; confirmedNet and pending show the balance without them. Provide a member ID for signed expense, payment and refund lines that add up to their balance.', { group, member }, ['group'], true),
-  op('settlements_pending','List payments waiting for approval in a group, who made them and what you can do.', { group }, ['group'], true),
-  op('settlements_respond','Approve or decline a payment someone recorded to you, or cancel one you recorded. The ID comes from settlements pending.', {
-    group, settlement: id('Pending payment ID.'), action: enumeration('approve or decline as the recipient; cancel as the payer.', ['approve','decline','cancel'])
+  op('settlements_pending','List payments awaiting receipt confirmation, who reported them and what you can do.', { group }, ['group'], true),
+  op('settlements_respond','Confirm receipt or deny a payment addressed to you. The ID comes from settlements pending.', {
+    group, settlement: id('Pending payment ID.'), action: enumeration('approve to confirm receipt, or decline to reverse the payment.', ['approve','decline'])
   }, ['group','settlement','action']),
-  op('settle_up','Request approval for a payment you made, or record a payment you received. The recipient confirms the payment.', { group, from: member, to: member, amount: money, currency }, ['group','from','to','amount']),
-  op('activity','List expenses, settlements and payment requests awaiting your confirmation or sent by you, newest first. Optionally filter by group.', { group }, [], true)
+  op('settle_up','Report a payment between two group members. Balances update immediately. The recipient can acknowledge or reverse the payment.', { group, from: member, to: member, amount: money, currency }, ['group','from','to','amount']),
+  op('activity','List expenses, settlements and pending payment reports, newest first. Optionally filter by group.', { group }, [], true)
 ];

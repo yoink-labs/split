@@ -122,6 +122,14 @@
 .group-spend-panel .overview-card-body { padding: 16px 20px; }
 .group-spend-panel .card-head { border-bottom: 0; padding-bottom: 0; }
 .group-spend-panel .overview-card-body { justify-content: flex-start; }
+.overview-perspective {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 0;
+  font-size: 12px;
+}
+.overview-perspective .picker { min-width: 0; max-width: min(100%, 19rem); }
 .group-spend-layout .txn-head { min-height: 58px; align-items: flex-start; flex-wrap: wrap; }
 .group-spend-layout .txn-head h3, .group-spend-panel :is(.card-head, .analytics-card-head) h3 {
   font-size: 16px;

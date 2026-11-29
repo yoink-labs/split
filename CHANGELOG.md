@@ -10,7 +10,7 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
-- Group Overview and Analytics pair category spending with a responsive transaction ledger. Select a category to filter the list and open a row for its details.
+- Group Overview and Analytics pair category spending with a responsive transaction ledger. Select a category to filter the list, or choose a member to see their share across both tabs without changing your balances.
 
 - Group Analytics remembers the selected member across group tabs and reloads, and carries that member into the full ledger as a transaction filter.
 

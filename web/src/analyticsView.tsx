@@ -52,9 +52,10 @@ function rangeBounds(range: Range, g: Group, custom: { from: string; to: string 
   }
 }
 
-export function GroupAnalytics({ g, entries, onInspect, inspectedID }: {
+export function GroupAnalytics({ g, entries, demo, onInspect, inspectedID }: {
   g: Group;
   entries: Expense[];
+  demo: string | null;
   onInspect: (id: string) => void;
   inspectedID?: string;
 }) {
@@ -113,8 +114,10 @@ export function GroupAnalytics({ g, entries, onInspect, inspectedID }: {
     : drill.kind === "person" ? `${memberName(g, drill.memberID)}’s expenses`
     : drill.kind === "phase" ? tripPhaseLabels[drill.phase]
     : `Paid in ${drill.currency}`;
-  const ledgerLink = `/g/${g.id}?` + new URLSearchParams(drill?.kind === "category"
-    ? { tab: "transactions", cat: drill.id } : { tab: "transactions" });
+  const ledgerParams = new URLSearchParams({ tab: "transactions" });
+  if (drill?.kind === "category") ledgerParams.set("cat", drill.id);
+  if (demo !== null) ledgerParams.set("demo", demo);
+  const ledgerLink = `/g/${g.id}?${ledgerParams}`;
   const largest = data.categories[0];
   const average = data.priced.length ? Math.round(data.total / data.priced.length) : 0;
 

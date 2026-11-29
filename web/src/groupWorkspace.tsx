@@ -561,6 +561,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
   const [query, setQuery] = useSearchParams();
 
   const selectedTab = query.get("tab") ?? "";
+  const categoryParam = query.get("cat")?.trim() ?? "";
   const legacyTransactions = selectedTab === "ledger"
     && (query.get("view") === "transactions" || (!query.has("view") && query.has("cat")));
   const tab = expenseID || legacyTransactions ? "transactions" : selectedTab === "people" ? "members"
@@ -628,13 +629,34 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
   const inspected = entries.find((e) => e.id === (expenseID ?? inspectID));
 
+  function tabParams(next: Tab, extra?: Record<string, string>) {
+    const params = new URLSearchParams({ tab: next, ...extra });
+    const demo = query.get("demo");
+    if (demo !== null) params.set("demo", demo);
+    return params;
+  }
+
   function setTab(next: Tab, extra?: Record<string, string>) {
-    const params = { tab: next, ...extra };
-    if (expenseID) nav(`/g/${g.id}?${new URLSearchParams(params)}`, { replace: true });
+    const params = tabParams(next, extra);
+    if (expenseID) nav(`/g/${g.id}?${params}`, { replace: true });
     else setQuery(params, { replace: true });
   }
 
-  if (expenseID && !inspected) return <p>Expense unavailable. <Link to={`/g/${g.id}?tab=transactions`}>Return to transactions</Link></p>;
+  function transactionParams() {
+    const params = new URLSearchParams(query);
+    if (params.get("tab") === "ledger") params.delete("view");
+    params.set("tab", "transactions");
+    return params;
+  }
+
+  function selectTransactionCategory(category?: string) {
+    const params = transactionParams();
+    if (category) params.set("cat", category);
+    else params.delete("cat");
+    setQuery(params, { replace: true });
+  }
+
+  if (expenseID && !inspected) return <p>Expense unavailable. <Link to={`/g/${g.id}?${transactionParams()}`}>Return to transactions</Link></p>;
 
   function exportCSV() {
     const csv = buildGroupCSV(g, entries);
@@ -690,7 +712,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
       <div className="ws-tabs">
         <nav className="ws-tab-list" aria-label="Group sections">
           {tabs.map(id => <Link className="ws-tab" key={id} aria-current={tab === id ? "page" : undefined}
-            to={`/g/${g.id}?tab=${id}`}>
+            to={`/g/${g.id}?${tabParams(id)}`}>
             {tabNames[id]}
             {id === "transactions" && <span className="ws-tab-badge">{entries.length}</span>}
             {id === "receipts" && openReceiptsCount > 0 && <span className="ws-tab-badge warn">{openReceiptsCount} open</span>}
@@ -811,7 +833,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                     )}
                   </>
                 }
-                viewAll={{ to: `/g/${g.id}?tab=transactions`, label: `View all ${entries.length} in ledger` }}
+                viewAll={{ to: `/g/${g.id}?${tabParams("transactions")}`, label: `View all ${entries.length} in ledger` }}
               />
             </section>
           </div>
@@ -867,15 +889,15 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
       )}
 
       {tab === "analytics" && (
-        <GroupAnalytics g={g} entries={entries} inspectedID={inspected?.id} onInspect={setInspectID} />
+        <GroupAnalytics g={g} entries={entries} demo={query.get("demo")} inspectedID={inspected?.id} onInspect={setInspectID} />
       )}
 
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
           g={g} entries={entries} memberID={me?.id}
           view={tab === "ledger" ? "summary" : "transactions"}
-          category={query.get("cat") ?? ""}
-          onSelectCategory={(cat) => setTab("transactions", cat ? { cat } : undefined)}
+          category={categoryParam ? categoryMeta(categoryParam).id : ""}
+          onSelectCategory={selectTransactionCategory}
           inspectedID={inspected?.id}
           onInspect={setInspectID}
         />
@@ -1039,12 +1061,12 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
           entry={inspected}
           entries={entries}
           onInspect={(id) => {
-            if (expenseID) nav(`/g/${g.id}/e/${id}`, { replace: true });
+            if (expenseID) nav(`/g/${g.id}/e/${id}?${transactionParams()}`, { replace: true });
             else setInspectID(id);
           }}
           onClose={() => {
             setInspectID(null);
-            if (expenseID) setTab("transactions");
+            if (expenseID) nav(`/g/${g.id}?${transactionParams()}`, { replace: true });
           }}
           onOpenReceipt={(id) => {
             setInspectID(null);

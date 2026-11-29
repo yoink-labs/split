@@ -2,15 +2,13 @@ import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { avatarStyleFor, categoryMeta } from "./categories";
-import { entryPayers, memberName, moneyCompact, shortDate, type Expense, type Group } from "./data";
+import { moneyCompact, shortDate, type Expense, type Group } from "./data";
 import { entryIsEstimated, useHomeMoney } from "./homeMoney";
 import { LedgerRows, type LedgerRowData } from "./ledgerRows";
 import { ledgerAmountText } from "./ledgerPresentation";
 import { CategoryIcon } from "./ui";
+import { openItems, transactionPayerNames, transactionTitle } from "./transactionFilters";
 import "./analytics.css";
-
-export const openItems = (entry: Expense) => entry.bill && !entry.bill.closed
-  ? entry.bill.items.filter((item) => !item.memberIDs.length).length : 0;
 
 export interface ExtraColumn {
   header: string;
@@ -50,11 +48,10 @@ function GroupTransactionRows({
     const original = refund && entry.refundOf ? originals.get(entry.refundOf) : undefined;
     const phase = expenseTripPhase(g, entry);
     const open = openItems(entry);
-    const payers = entryPayers(entry).map(({ memberID }) => memberName(g, memberID));
+    const source = transactionPayerNames(g, entry);
     const projected = project(entry);
     const multiplier = refund ? 1 : -1;
     const foreign = entry.currency !== home || entryIsEstimated(entry, home);
-    const source = payers.join(", ");
     const annotations = [
       phase && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
       original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
@@ -68,9 +65,9 @@ function GroupTransactionRows({
     ].filter(Boolean);
     return {
       entry,
-      description: payment ? `Payment to ${entry.splits.map((split) => memberName(g, split.memberID)).join(", ")}` : entry.title,
+      description: transactionTitle(g, entry),
       source,
-      sourceColor: payers[0] ? avatarStyleFor(payers[0]).bg : undefined,
+      sourceColor: source ? avatarStyleFor(source).bg : undefined,
       type: payment ? "Payment" : refund ? (entry.refundOf ? "Refund" : "Credit") : "Expense",
       amount: {
         cents: multiplier * (projected?.amount ?? entry.amount),
@@ -137,19 +134,18 @@ function CompactTransactions({
               const payment = entry.kind === "settlement";
               const refund = entry.kind === "refund";
               const original = refund && entry.refundOf ? all.find((e) => e.id === entry.refundOf) : undefined;
-              const title = payment ? `Payment to ${entry.splits.map((s) => memberName(g, s.memberID)).join(", ")}` : entry.title;
-              const payers = entryPayers(entry).map((p) => memberName(g, p.memberID)).join(", ");
+              const payers = transactionPayerNames(g, entry);
               const open = openItems(entry);
               const projected = homeMoney.project(entry);
               const foreign = entry.currency !== homeMoney.home;
               return (
-                <tr key={entry.id} className={[inspectedID === entry.id ? "selected" : "", refund ? "refund-row" : "", entry.pending ? "pending-row" : ""].filter(Boolean).join(" ") || undefined}>
+                <tr key={entry.id} data-entry-id={entry.id} className={[inspectedID === entry.id ? "selected" : "", refund ? "refund-row" : "", entry.pending ? "pending-row" : ""].filter(Boolean).join(" ") || undefined}>
                   <td>
                     <div className="ledger-transaction">
                       {selectRow?.(entry)}
                       <CategoryIcon category={entry.category} settlement={payment} />
                       <div className="txn-title">
-                        <button type="button" className="ledger-entry-link" onClick={() => onInspect(entry.id)}>{title}</button>
+                        <button type="button" className="ledger-entry-link" onClick={() => onInspect(entry.id)}>{transactionTitle(g, entry)}</button>
                         <div className="ledger-entry-meta muted">
                           <span className="txn-inline-date">{shortDate(entry.createdAt)} ·</span>
                           {payment ? "Settlement" : categoryMeta(entry.category).label}

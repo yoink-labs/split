@@ -111,3 +111,18 @@
   .account-page .segmented button { padding-inline: 10px; }
   .disputes-page .row { flex-wrap: wrap; }
 }
+
+.receipts-page .receipts-hub .receipts-list-pane { display: flex; max-height: var(--list-space, 65dvh); position: sticky; top: 12px; }
+.receipt-search, .receipt-pages, .breakdown-title { padding: 10px 14px; }
+.receipt-pages { display: flex; align-items: center; justify-content: space-between; gap: 4px; border-top: 1px solid var(--border); font-size: 12px; }
+.receipt-search input { width: 100%; }
+.receipts-detail-pane .photo-stage { margin: 0 14px 10px; }
+.receipts-detail-pane .photo-viewport { min-height: 0; height: auto; max-height: 36dvh; flex: auto; }
+.receipts-detail-pane .photo-viewport img { max-height: 30dvh; object-fit: contain; }
+.claim-item-top .tag { margin-inline-start: 6px; }
+@media (max-width: 740px) {
+  .receipts-page .receipts-hub .receipts-list-pane { position: static; max-height: min(40dvh, var(--list-space)); }
+}
+.assignment-portions { list-style: none; padding: 0; margin: 6px 0; }
+.assignment-portions li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.claim-item summary { cursor: pointer; font-size: 12px; color: var(--muted); }

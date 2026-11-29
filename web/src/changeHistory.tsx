@@ -76,6 +76,7 @@ function format(field: string, side: "before" | "after", event: Event, group: Gr
   if (["paidBy", "canonicalMember"].includes(field)) return name(value);
   if (field === "linkedAccount") return group.members.find(member => member.userID === value)?.name ?? "Linked account";
   if (field === "status" && event.type === "settlement") {
+    if (value === "approved" && event.action === "record") return "Settled";
     const paymentStatuses: Record<string, string> = {
       pending: "Awaiting receipt confirmation", approved: "Confirmed", declined: "Denied", cancelled: "Canceled",
     };

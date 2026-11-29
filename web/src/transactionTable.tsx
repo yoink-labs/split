@@ -38,6 +38,11 @@ export function TransactionTable({
   empty = "No transactions yet.", size = "full", share,
 }: TransactionTableProps) {
   const compact = size === "compact";
+  const hasPayments = entries.some(entry => entry.kind === "settlement");
+  const paymentsOnly = hasPayments && entries.every(entry => entry.kind === "settlement");
+  const amounts = paymentsOnly ? "Payment amount"
+    : share && (hasPayments ? `${share.label} / payment` : share.label);
+  const mobileAmounts = paymentsOnly ? "Payment" : share && (hasPayments ? "Share / payment" : "Share");
   const { home, project } = useHomeMoney();
   const originals = new Map(all.map((entry) => [entry.id, entry]));
   const rows: LedgerRowData[] = entries.map((entry) => {
@@ -51,7 +56,7 @@ export function TransactionTable({
     const multiplier = compact ? sign(entry) : refund ? 1 : -1;
     const estimated = entryIsEstimated(entry, home);
     const foreign = entry.currency !== home || estimated;
-    const cents = (sourceEntry: Expense) => share
+    const cents = (sourceEntry: Expense) => share && !payment
       ? signedExpenseShare(sourceEntry, share.memberID)
       : multiplier * sourceEntry.amount;
     const originalCents = cents(entry);
@@ -89,7 +94,7 @@ export function TransactionTable({
   });
   return <div className={compact ? "card txn-card txn-compact" : "card txn-card"}>
     <LedgerRows spending={compact} rows={rows} label={label} sourceLabel="Paid by" pageSize={pageSize} empty={empty}
-      amountLabel={share?.label} mobileAmountLabel={share ? "Share" : undefined}
+      amountLabel={amounts} mobileAmountLabel={mobileAmounts}
       selectedID={inspectedID} onInspect={onInspect} selectRow={selectRow} extra={extra} viewAll={viewAll} header={header} />
   </div>;
 }

@@ -4,19 +4,17 @@ import { analyze, bucketKey, type Granularity } from "./analytics";
 import { TimeChart } from "./analyticsView";
 import { categoryMeta } from "./categories";
 import { useLedger } from "./context";
+import { NetPosition, SpendingChart, SpendingList, SPEND_PAGE_SIZE } from "./dashboardCards";
 import { memberPath, money, shortDate } from "./data";
 import { today } from "./fx";
 import { personalLedger } from "./homeDashboardData";
 import { useHomeMoney } from "./homeMoney";
 import { Picker } from "./picker";
 import { personalSpendRows, sortSpendRows, spendPortion, summarizeSpend, windowedSpend, type PersonalSpendRow, type SpendBasis,
-  type SpendSlice, type SpendSort, type SpendSummary, type SpendWindow } from "./personalSpend";
+  type SpendSort, type SpendSummary, type SpendWindow } from "./personalSpend";
 import { PersonalTransactionLedger, personalTransactionHash } from "./personalTransactionLedger";
 import { PendingPayments } from "./settlements";
 import { Avatar, EmptyState } from "./ui";
-import "./homeDashboard.css";
-
-const SPEND_PAGE_SIZE = 20;
 
 export function HomeOverview() {
   const { data, user } = useLedger();
@@ -65,20 +63,13 @@ export function HomeOverview() {
       {!ledger.summaries.length ? <EmptyState title="No groups yet"
         message="Create a group or import one from Splitwise to see your balances and spending."
         action={{ label: "Create a group", to: "/new" }} /> : <>
-        <section className="card personal-balance" aria-label="Net position">
-          <h2>Net position</h2>
-          {currencies.map((currency) => {
-            const { owe, owed } = ledger.totals.get(currency) ?? { owe: 0, owed: 0 };
-            return <div className="personal-balance-row" key={currency}>
-              <span className="personal-currency">{currency}</span>
-              <dl>
-                <div><dt>Net balance</dt><dd className={owed < owe ? "num neg" : owed > owe ? "num pos" : "num"}>{money(owed - owe, currency)}</dd></div>
-                <div><dt>You owe</dt><dd className="num">{money(owe, currency)}</dd></div>
-                <div><dt>You’re owed</dt><dd className="num">{money(owed, currency)}</dd></div>
-              </dl>
-            </div>;
-          })}
-        </section>
+        <NetPosition rows={currencies.map((currency) => {
+          const { owe, owed } = ledger.totals.get(currency) ?? { owe: 0, owed: 0 };
+          return {
+            currency, net: money(owed - owe, currency), owe: money(owe, currency), owed: money(owed, currency),
+            tone: owed < owe ? "neg" : owed > owe ? "pos" : undefined,
+          };
+        })} />
         <PendingPayments />
         <PersonalSpendSection rows={spendRows} groups={groups} home={home} basis={spendBasis} onBasisChange={setSpendBasis}
           onOpenTransaction={revealTransaction} />
@@ -182,13 +173,9 @@ const BASES = [
   { value: "share", label: "Share" },
   { value: "paid", label: "Paid" },
 ] satisfies { value: SpendBasis; label: string }[];
-const SORTS: { value: SpendSort; label: string }[] = [
-  { value: "date_desc", label: "Newest" }, { value: "date_asc", label: "Oldest" },
-  { value: "amount_desc", label: "Highest" }, { value: "amount_asc", label: "Lowest" },
-];
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 
-function spendAmount(summary: SpendSummary, home: HomeMoney) {
+function spendAmount(summary: Pick<SpendSummary, "amount" | "converted">, home: HomeMoney) {
   return summary.amount === null ? "Rate unavailable" : home.format(summary.amount, summary.converted);
 }
 
@@ -296,127 +283,50 @@ function PersonalSpendSection({ rows, groups, home, basis, onBasisChange, onOpen
           }} />
         </div>
       </header>
-      {legend.length ? <PersonalSpendChart rows={legend} centerLabel={selected?.name ?? open?.name ?? (basis === "paid" ? "Paid" : "Spent")}
-        total={total} home={home} active={selected?.id} onSelect={open && selected ? undefined : select} />
+      {legend.length ? <SpendingChart rows={legend} centerLabel={selected?.name ?? open?.name ?? (basis === "paid" ? "Paid" : "Spent")}
+        total={total} format={row => spendAmount(row, home)} active={selected?.id} onSelect={open && selected ? undefined : select} />
         : <p className="personal-empty muted">No spending recorded in this window yet.</p>}
     </section>
 
-    <section className="card personal-spend-card personal-spend-transactions" aria-labelledby="personal-spend-list">
-      <header className="personal-spend-table-head">
-        <div>
-          <h2 id="personal-spend-list" title={label}>{label}</h2>
-          <p className="muted" aria-live="polite">{tableRows.length.toLocaleString()} {tableRows.length === 1 ? "transaction" : "transactions"} · {windowLabel}</p>
-        </div>
-        <select aria-label="Sort spending transactions" value={sort} onChange={event => {
-          setSort(event.target.value as SpendSort); setPage(0);
-        }}>
-          {SORTS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-        <p className="muted personal-spend-list-total">{basisLabel} <strong className="num">{total}</strong>
-          {scope.converted && <> · Converted to {home.home}</>}
-          {scope.excluded > 0 && <> · {scope.excluded} without a rate</>}
-        </p>
-      </header>
-      <div className="personal-spend-list-frame">
-        <div className="personal-spend-scroll" key={`${window}/${mode}/${basis}/${groupID}/${categoryID}/${sort}/${currentPage}`}>
-          {tableRows.length ? <ul aria-label="Spending transactions" className="personal-spend-list">
-            {tableRows.slice(start, start + SPEND_PAGE_SIZE).map(row => {
-              const portion = spendPortion(row, basis);
-              const showPaid = basis === "share" && row.nativePaid !== 0;
-              return <li key={row.entry.id}>
-                <a href={personalTransactionHash(row.entry.id, basis)} title="Open in your transactions" onClick={event => {
-                  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpenTransaction();
-                }}>
-                  <span className="personal-spend-line">
-                    <span className="personal-spend-truncate">{row.entry.title}</span>
-                    <span className={row.entry.kind === "refund" ? "num pos" : "num"} title={row.converted ? `Converted to ${home.home}` : undefined}>
-                      {portion.amount === null ? money(portion.native, row.entry.currency) : home.format(portion.amount, row.converted)}
-                      {row.converted && <span className="visually-hidden"> converted to {home.home}</span>}
-                    </span>
-                  </span>
-                  <span className="personal-spend-meta">
-                    <span>{shortDate(`${row.day}T12:00:00`)}</span><span aria-hidden="true">·</span>
-                    <i style={{ background: spending.groups.find(group => group.id === row.entry.groupID)?.color }} aria-hidden="true" />
-                    <span className="personal-spend-truncate">{groups.get(row.entry.groupID)?.name}</span><span aria-hidden="true">·</span>
-                    <span className="personal-spend-truncate">{categoryMeta(row.category).label}</span>
-                    {row.entry.pending && <strong className="personal-spend-pending">pending</strong>}
-                  </span>
-                  {(row.converted || portion.amount === null || showPaid) && <span className="personal-spend-meta personal-spend-money-meta">
-                    {row.converted && <span className="num">{money(portion.native, row.entry.currency)} native</span>}
-                    {portion.amount === null && <span>Rate unavailable</span>}
-                    {showPaid && <span>{row.entry.kind === "refund" ? "Received" : "Paid"} <b className="num">
-                      {row.paid === null ? money(Math.abs(row.nativePaid), row.entry.currency) : home.format(Math.abs(row.paid), row.converted)}
-                    </b></span>}
-                  </span>}
-                </a>
-              </li>;
-            })}
-          </ul> : <p className="personal-spend-list-empty muted">No spending in this window.</p>}
-        </div>
-      </div>
-      {lastPage > 0 && <footer className="personal-spend-pages">
-        <span className="num">{(start + 1).toLocaleString()}–{Math.min(tableRows.length, start + SPEND_PAGE_SIZE).toLocaleString()} of {tableRows.length.toLocaleString()}</span>
-        <div>
-          <button className="btn btn-xs" type="button" aria-label="Previous page" disabled={currentPage === 0}
-            onClick={() => setPage(currentPage - 1)}><span aria-hidden="true">‹</span></button>
-          <button className="btn btn-xs" type="button" aria-label="Next page" disabled={currentPage === lastPage}
-            onClick={() => setPage(currentPage + 1)}><span aria-hidden="true">›</span></button>
-        </div>
-      </footer>}
-    </section>
-  </div>;
-}
-
-function PersonalSpendChart({ rows, centerLabel, total, home, active, onSelect }: {
-  rows: SpendSlice[];
-  centerLabel: string;
-  total: string;
-  home: HomeMoney;
-  active?: string;
-  onSelect?: (id: string) => void;
-}) {
-  const positive = rows.filter(row => row.amount !== null && row.amount > 0);
-  const positiveTotal = positive.reduce((sum, row) => sum + (row.amount ?? 0), 0);
-  const share = (row: SpendSlice) => positiveTotal ? Math.max(0, row.amount ?? 0) / positiveTotal : 0;
-  const gap = positive.length > 1 ? Math.min(1.5, 180 / positive.length) : 0;
-  let offset = 0;
-
-  return <div className="personal-spend-chart">
-    <div className="personal-spend-ring" role="group" aria-label="Spending breakdown">
-      <svg viewBox="0 0 200 200" width="200" height="200" aria-hidden="true" focusable="false">
-        {positive.map(row => {
-          const length = (360 - positive.length * gap) * share(row);
-          const start = offset;
-          offset += length + gap;
-          return <circle key={row.id} cx="100" cy="100" r="83" pathLength="360" fill="none" stroke={row.color} strokeWidth="18"
-            strokeDasharray={positive.length > 1 ? `${length} 360` : undefined} strokeDashoffset={-start}
-            transform="rotate(-90 100 100)" className={onSelect ? "personal-spend-arc" : undefined}
-            onClick={() => onSelect?.(row.id)}><title>{row.name} · {spendAmount(row, home)}</title></circle>;
-        })}
-      </svg>
-      <div className="personal-spend-center">
-        <strong className="num">{total}</strong>
-        <span>{centerLabel}</span>
-      </div>
-    </div>
-    <ul className="personal-spend-legend" aria-label="Spending breakdown legend">
-      {rows.map(row => {
-        const part = share(row);
-        return <li key={row.id}>
-          <button type="button" disabled={!onSelect} aria-pressed={onSelect ? active === row.id : undefined} onClick={() => onSelect?.(row.id)}>
-            <span className="personal-spend-legend-line">
-              <span className="personal-spend-name"><i style={{ background: row.color }} aria-hidden="true" />{row.name}</span>
-              <span className="personal-spend-legend-amounts num">
-                <span>{row.amount === null ? "" : row.amount < 0 ? "Credit" : part > 0 && part < 0.001 ? "<0.1%" : percent.format(part)}</span>
-                <strong className={row.amount !== null && row.amount < 0 ? "pos" : undefined}>{spendAmount(row, home)}</strong>
+    <SpendingList id="personal-spend-list" label={label} count={tableRows.length} period={windowLabel}
+      sort={sort} onSort={next => { setSort(next); setPage(0); }} page={currentPage} onPage={setPage}
+      scrollKey={`${window}/${mode}/${basis}/${groupID}/${categoryID}/${sort}/${currentPage}`}
+      empty="No spending in this window."
+      summary={<>{basisLabel} <strong className="num">{total}</strong>
+        {scope.converted && <> · Converted to {home.home}</>}
+        {scope.excluded > 0 && <> · {scope.excluded} without a rate</>}
+      </>}>
+      {tableRows.slice(start, start + SPEND_PAGE_SIZE).map(row => {
+        const portion = spendPortion(row, basis);
+        const showPaid = basis === "share" && row.nativePaid !== 0;
+        return <li key={row.entry.id}>
+          <a href={personalTransactionHash(row.entry.id, basis)} title="Open in your transactions" onClick={event => {
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpenTransaction();
+          }}>
+            <span className="personal-spend-line">
+              <span className="personal-spend-truncate">{row.entry.title}</span>
+              <span className={row.entry.kind === "refund" ? "num pos" : "num"} title={row.converted ? `Converted to ${home.home}` : undefined}>
+                {portion.amount === null ? money(portion.native, row.entry.currency) : home.format(portion.amount, row.converted)}
+                {row.converted && <span className="visually-hidden"> converted to {home.home}</span>}
               </span>
             </span>
-            {row.amount !== null && row.amount >= 0 && <span className="personal-spend-rail" aria-hidden="true">
-              <i style={{ background: row.color, width: `${part ? Math.max(2, part * 100) : 0}%` }} />
+            <span className="personal-spend-meta">
+              <span>{shortDate(`${row.day}T12:00:00`)}</span><span aria-hidden="true">·</span>
+              <i style={{ background: spending.groups.find(group => group.id === row.entry.groupID)?.color }} aria-hidden="true" />
+              <span className="personal-spend-truncate">{groups.get(row.entry.groupID)?.name}</span><span aria-hidden="true">·</span>
+              <span className="personal-spend-truncate">{categoryMeta(row.category).label}</span>
+              {row.entry.pending && <strong className="personal-spend-pending">pending</strong>}
+            </span>
+            {(row.converted || portion.amount === null || showPaid) && <span className="personal-spend-meta personal-spend-money-meta">
+              {row.converted && <span className="num">{money(portion.native, row.entry.currency)} native</span>}
+              {portion.amount === null && <span>Rate unavailable</span>}
+              {showPaid && <span>{row.entry.kind === "refund" ? "Received" : "Paid"} <b className="num">
+                {row.paid === null ? money(Math.abs(row.nativePaid), row.entry.currency) : home.format(Math.abs(row.paid), row.converted)}
+              </b></span>}
             </span>}
-          </button>
+          </a>
         </li>;
       })}
-    </ul>
+    </SpendingList>
   </div>;
 }

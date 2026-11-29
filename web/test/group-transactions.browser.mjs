@@ -271,6 +271,7 @@ function browserSuite(viewport) {
         expectRows(all.filter((row) => row !== rows.payment && row !== rows.refund));
         choose("type", "Settlement");
         expectRows([rows.payment]);
+        assert.match(read(".group-ledger th.ledger-row-amount").text, /Payment/);
         choose("type", "Refund / credit");
         expectRows([rows.refund]);
         choose("type", "Any type");
@@ -407,6 +408,34 @@ function browserSuite(viewport) {
         assert.match(read(viewAs("Maya Lin")).text, /Maya Lin/);
       });
 
+      check("Overview spending stays signed and links the category through to detail and transactions", () => {
+        const url = new URL(group, origin);
+        url.search = new URLSearchParams({ demo: "1", tab: "overview" });
+        call("open", String(url), "--no-panel", "--text");
+        const spend = '[aria-labelledby="overview-spending-title"]';
+        const chart = ".overview-stack .personal-spend-center strong";
+        const total = `${spend} .personal-spend-list-total strong`;
+        call("wait", "--selector", spend, "--timeout-ms", "10000", "--text");
+        assert.equal(read(chart).text, read(total).text);
+        assert.match(read(spend).text, /15 transactions · all time/);
+        assert.doesNotMatch(read(spend).text, /Payment to Harris/);
+        assert.match(read(`${spend} li[data-entry-id] .num.pos`).text, /−\$60\.00/);
+        assert.match(read(".overview-ledger").text, /Payment to Harris/);
+        assert.match(read(`${spend} li[data-entry-id="e-ba-uber-ars"]`).text, /ARS 64,000\.00 native/);
+
+        click('.personal-spend-legend button:has(i[style*="var(--chart-1)"])');
+        assert.equal(read("#overview-spending-title").text, "Lodging");
+        assert.equal(read(chart).text, read(total).text);
+        assert.match(read(spend).text, /2 transactions · all time/);
+        click(`${spend} li[data-entry-id="e-ba-airbnb"] a`);
+        assert.equal(read(`${detail} h3`).text, rows.airbnb);
+        click(`${detail} button[aria-label="Close"]`);
+        assert.equal(read("#overview-spending-title").text, "Lodging");
+        click(`${spend} a.txn-all`);
+        assertLocation(group, { cat: "Lodging" });
+        assert.equal(read(count).text, "2 of 16 transactions");
+      });
+
       check("Overview Daily Costs changes leave the group spending perspective in place", () => {
         const url = new URL(group, origin);
         url.search = new URLSearchParams({ demo: "1", tab: "overview", viewAs: "m-alex" });
@@ -414,11 +443,12 @@ function browserSuite(viewport) {
         const viewAs = (name) => `button[aria-label="View as: ${name}"]`;
         const dailyFor = (name) => `button[aria-label="Daily costs for: ${name}"]`;
         const ledger = ".overview-ledger";
-        const lodging = `${ledger} tr[data-entry-id="e-ba-airbnb"] .ledger-value`;
+        const lodging = `[aria-labelledby="overview-spending-title"] li[data-entry-id="e-ba-airbnb"] .personal-spend-line .num`;
         call("wait", "--selector", dailyFor("Alex Rivera"), "--timeout-ms", "10000", "--text");
         assert.equal(read(lodging).text, "$252.60");
-        assert.match(read(`${ledger} a.txn-all`).text, /Open transactions/);
-        const summary = read(".overview-stack .metric-strip").text;
+        assert.match(read(`${ledger} a.txn-all`).text, /View full transactions/);
+        assert.match(read(ledger).text, /Payment to Harris/);
+        const summary = read(".overview-stack .personal-balance").text;
 
         click(dailyFor("Alex Rivera"));
         click('[popover][aria-label="Daily costs for"] .picker-options > button:nth-of-type(5)');
@@ -426,7 +456,7 @@ function browserSuite(viewport) {
         assert.match(read(viewAs("Alex Rivera")).text, /Alex Rivera/);
         assert.equal(new URL(read(ledger).url).searchParams.get("viewAs"), "m-alex");
         assert.equal(read(lodging).text, "$252.60");
-        assert.equal(read(".overview-stack .metric-strip").text, summary);
+        assert.equal(read(".overview-stack .personal-balance").text, summary);
 
         click(viewAs("Alex Rivera"));
         click('[popover][aria-label="View as"] .picker-options > button:nth-of-type(2)');
@@ -436,7 +466,7 @@ function browserSuite(viewport) {
         assert.equal(read(dailyFor("Whole group")).text, "Whole group");
         assert.equal(new URL(read(ledger).url).searchParams.get("viewAs"), null);
         assert.equal(read(lodging).text, "$1,094.60");
-        assert.equal(read(".overview-stack .metric-strip").text, summary);
+        assert.equal(read(".overview-stack .personal-balance").text, summary);
       });
 
       check("direct perspective links validate the current group and keep existing filters", () => {

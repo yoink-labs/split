@@ -15,6 +15,7 @@ struct CategoryMeta: Identifiable, Equatable {
         CategoryMeta(name: "Home", symbol: "sofa", tint: Color(red: 0.48, green: 0.40, blue: 0.30)),
         CategoryMeta(name: "Utilities", symbol: "bolt", tint: Color(red: 0.84, green: 0.66, blue: 0.22)),
         CategoryMeta(name: "Transport", symbol: "car", tint: Color(red: 0.26, green: 0.48, blue: 0.62)),
+        CategoryMeta(name: "Lodging", symbol: "bed.double", tint: Color(red: 0.30, green: 0.42, blue: 0.66)),
         CategoryMeta(name: "Travel", symbol: "airplane", tint: Color(red: 0.20, green: 0.50, blue: 0.48)),
         CategoryMeta(name: "Entertainment", symbol: "ticket", tint: Color(red: 0.66, green: 0.36, blue: 0.60)),
         CategoryMeta(name: "Shopping", symbol: "bag", tint: Color(red: 0.73, green: 0.40, blue: 0.42)),
@@ -35,7 +36,6 @@ struct CategoryMeta: Identifiable, Equatable {
     /// Display-only categories that never appear in the picker.
     private static let extra: [CategoryMeta] = [
         CategoryMeta(name: "Payment", symbol: "arrow.left.arrow.right", tint: Color(red: 0.09, green: 0.40, blue: 0.20)),
-        CategoryMeta(name: "Lodging", symbol: "bed.double", tint: Color(red: 0.30, green: 0.42, blue: 0.66)),
     ]
 
     static let grid: [CategoryMeta] = all.filter { $0.name != "General" }

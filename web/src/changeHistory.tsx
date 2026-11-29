@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Link, useSearchParams } from "react-router-dom";
 import { Form, useLedger } from "./context";
 import { memberName, memberPath, money, shortDate, type Group } from "./data";
-import { activityDayLabel, historyBounds, instantText, localDay, shiftDay } from "./dates";
+import { activityDayLabel, historyBounds, instantDate, instantText, localDay, shiftDay } from "./dates";
 import { Picker } from "./picker";
 import { Avatar } from "./ui";
 import "./changeHistory.css";
@@ -157,7 +157,8 @@ function values(event: Event, group: Group, field: string) {
 function groupedDays(events: Event[]) {
   const days = new Map<string, Event[]>();
   for (const event of events) {
-    const key = localDay(new Date(event.timestamp));
+    const instant = instantDate(event.timestamp);
+    const key = instant ? localDay(instant) : "";
     const list = days.get(key) ?? [];
     if (!days.has(key)) days.set(key,list);
     list.push(event);
@@ -198,18 +199,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
 }) {
   const {request,save,user,demo} = useLedger();
   const [params,setParams] = useSearchParams();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const refresh = () => setNow(new Date());
-    const timer = window.setInterval(refresh, 30_000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, []);
+  const now = new Date();
   const [result,setResult] = useState<{key:string;page?:Page;error?:string}>();
   const [retry,setRetry] = useState(0);
   const [loadingMore,setLoadingMore] = useState(false);

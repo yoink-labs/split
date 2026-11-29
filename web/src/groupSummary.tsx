@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { categoryMeta } from "./categories";
 import { useLedger } from "./context";
+import { instantText } from "./dates";
 import {
   allocate,
   balances,
@@ -304,7 +305,7 @@ export function GroupSummary() {
 
   const transfers = codes.flatMap((c) => groupTransfers(g, balances(entries, c)).map((t) => ({ ...t, currency: c })));
   const range = g.kind === "trip" ? tripRangeText(g.startDate, g.endDate) : "";
-  const generated = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const generated = instantText(Date.now());
   const person: PersonLabel = (id) => {
     const name = g.members.find((member) => member.id === id)?.name ?? "Former member";
     return id === personal?.id ? <mark className="sum-self">{name}</mark> : name;

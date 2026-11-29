@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activityDayLabel, historyBounds, instantText, localDay } from "../src/dates.ts";
+import { activityDayLabel, historyBounds, instantDate, instantText, localDay } from "../src/dates.ts";
 
 test("activity labels and filters use the same viewer day across midnight", () => {
   const stamp = "2026-11-21T00:30:00.000Z";
@@ -45,4 +45,10 @@ test("day bounds follow the 23-hour and 25-hour DST transition days", () => {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
   }
+});
+
+test("a date-only value or legacy time without an offset never becomes a guessed instant", () => {
+  assert.equal(instantDate("2026-11-21"), undefined);
+  assert.equal(instantText("2026-11-21T00:30:00"), "2026-11-21T00:30:00");
+  assert.equal(+instantDate("2026-11-21T09:30:00+09:00"), Date.parse("2026-11-21T00:30:00Z"));
 });

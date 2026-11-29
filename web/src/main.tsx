@@ -1,3 +1,4 @@
+import { localDay } from "./dates";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
 import { Component, lazy, Suspense, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1062,12 +1063,33 @@ function Ledger({ user }: { user: string }) {
   );
 }
 
+// Browsers expose the system zone but have no timezone-change event. Refresh
+// visible date labels when the clock changes day or the device changes zone.
+function viewerClockKey() {
+  const now = new Date();
+  return [Intl.DateTimeFormat().resolvedOptions().timeZone, now.getTimezoneOffset(), localDay(now)].join("|");
+}
+
 function App() {
   const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   const wantsDemo = new URLSearchParams(location.search).get("demo") === "1" || (isLocal && new URLSearchParams(location.search).get("demo") !== "0");
   const [demo, setDemo] = useState(wantsDemo);
   const [ready, setReady] = useState(wantsDemo);
   const [user, setUser] = useState("");
+  const [, setViewerClock] = useState(viewerClockKey);
+
+  useEffect(() => {
+    const refreshClock = () => setViewerClock(viewerClockKey());
+    const timer = window.setInterval(refreshClock, 30_000);
+    window.addEventListener("focus", refreshClock);
+    document.addEventListener("visibilitychange", refreshClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshClock);
+      document.removeEventListener("visibilitychange", refreshClock);
+    };
+  }, []);
+
 
   useEffect(() => {
     if (demo) return;

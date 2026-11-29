@@ -42,9 +42,15 @@ export function activityDayLabel(day: string, now: Date) {
   return civilDateText(day, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
 }
 
-export function instantText(stamp: string, options: Intl.DateTimeFormatOptions = {
+// A timestamp needs an offset. Keep legacy values with no offset as recorded.
+export function instantDate(value: string | number) {
+  if (typeof value === "string" && !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return undefined;
+  const date = new Date(value);
+  return Number.isFinite(+date) ? date : undefined;
+}
+
+export function instantText(stamp: string | number, options: Intl.DateTimeFormatOptions = {
   year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
 }) {
-  const date = new Date(stamp);
-  return Number.isFinite(+date) ? date.toLocaleString(undefined, options) : stamp;
+  return instantDate(stamp)?.toLocaleString(undefined, options) ?? String(stamp);
 }

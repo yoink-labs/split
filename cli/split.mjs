@@ -225,6 +225,7 @@ function describeBalance(raw) {
   }).join('\n\n');
 }
 function localTimestamp(value) {
+  if (!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
   const stamp = new Date(value);
   return Number.isFinite(+stamp) ? stamp.toLocaleString(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',

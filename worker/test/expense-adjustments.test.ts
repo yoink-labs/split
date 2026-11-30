@@ -52,6 +52,8 @@ it('applies a member’s report once, reserves decisions for the creditor and re
   expect(raced.filter(r=>r.status==='rejected')).toHaveLength(1);
   const won=raced[0].status==='fulfilled' ? 'alex-first' : 'alex-second';
   await call('alex',amountPath,report(won,5000));
+  await expect(operate('expenses_handled',{group:groupID,expense:lodging.id},env,'amine',handle))
+    .rejects.toMatchObject({status:409});
   expect(await groupNet()).toEqual({[amine]:13332,[alex]:-1666,[maya]:-11666});
   await call('maya',amountPath,report('maya-report',11666));
   expect(await groupNet()).toEqual({[amine]:1666,[alex]:-1666,[maya]:0});

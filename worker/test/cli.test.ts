@@ -455,7 +455,7 @@ describe('CLI and MCP', () => {
     await run('profile_avatar',{avatar:'preset:ocean'});
     await run('groups_archive',{group});
     await run('groups_archive',{group,action:'restore'});
-    expect((await run('groups_leave',{group})).preview).toBe(true);
+    expect(await run('groups_leave',{group})).toMatchObject({preview:true,deletesGroup:false});
 
     const preview = await run('import_splitwise',{csv:tripCSV,file:'buenos-aires-trip_2026-11-18_export.csv'});
     expect(preview.preview).toBe(true);

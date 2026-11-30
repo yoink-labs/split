@@ -6,7 +6,11 @@ Split is listed under Undrift LLC in App Store Connect. The bundle is `com.yoink
 
 Yoink Internal has access to all uploaded builds. Public Beta uses external beta review. A public-link installation depends on Apple approving an eligible build. Build 0.1.0 (2) was the preceding MVP. Both versions use the same Split Worker, bundle and shared Yoink sign-in.
 
-## Automatic builds (Xcode Cloud)
+## Automatic builds (GitHub Actions)
+
+Every push to `main` runs `.github/workflows/testflight.yml`, which calls the shared `yoink-labs/.github` workflow on the Mac Studio runner. It runs `xcodegen generate`, sets the build number to one above the highest build in App Store Connect (so 18 after the manual 17; nothing is committed), keeps `MARKETING_VERSION`, archives with automatic signing and the Undrift API key, uploads, and adds the build to **Yoink Internal** and **Public Beta** (TestFlight beta review only). Docs, `web/`, `worker/` and `cli/` changes don’t build; `[skip testflight]` in a commit message skips one push. Details: `.agents/skills/yoink-labs/SKILL.md` -> TestFlight.
+
+## Xcode Cloud (not used)
 
 Once enabled, every push to `main` starts the Xcode Cloud workflow **TestFlight (main)**. It archives the `Split` scheme with Xcode 27.2 (App Store eligible) and its TestFlight Internal Testing post-action adds the build to **Yoink Internal**. The workflow never submits for App Store review or external beta review. Both stay manual in App Store Connect.
 
@@ -44,7 +48,7 @@ The packaging script prints the app's `DTSDKName` and `DTXcode` and requires an 
 Use this when `asc --profile default` is not set up (`asc auth status` lists the profiles) or the `iPhone Distribution: Undrift LLC (64PUT29XZ8)` identity is missing from the keychain (`security find-identity -v -p codesigning`). Xcode signs in the cloud with the shared App Store Connect API key instead of a local certificate and profile.
 
 - **Key:** ID `QUC787P3AH`, issuer `50bc5a89-eed6-447b-9d44-7f35e6c8fea7`, file `AuthKey_QUC787P3AH.p8`. It usually lives in `~/.appstoreconnect/private_keys/`, which altool also searches, along with `~/private_keys`, `~/.private_keys` and `./private_keys`. Check that it exists with `ls`, never `cat`. If it is missing, run `daex secrets request`. Never commit the `.p8`, a profile or `ExportOptions.plist` secrets.
-- **Check the key can see Split before using it.** With `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY_PATH` set, `asc apps list --output json` must include `6836072005` (`com.yoinklabs.split`). The key must belong to the Undrift LLC team (`64PUT29XZ8`) with the Admin or App Manager role. On 2026-11-29, `QUC787P3AH` from the Mac Studio could see only Arul's own team's apps and not Split, so it cannot sign or upload Split until an Undrift key is provided.
+- **Check the key can see Split before using it.** With `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY_PATH` set, `asc apps list --output json` must include `6836072005` (`com.yoinklabs.split`). The key must belong to the Undrift LLC team (`64PUT29XZ8`) with the Admin or App Manager role. `QUC787P3AH` ("Yoink ADE Admin", Admin) belongs to Undrift LLC with issuer `50bc5a89-eed6-447b-9d44-7f35e6c8fea7` and does see Split (checked 2026-11-29). An earlier "cannot see Split" result came from the `asc` CLI ignoring the env vars and using its default `ade` profile (WRRA7YU7RA, arul’s personal team), so always pass the key ID, issuer and key path explicitly.
 - **Xcode:** set `DEVELOPER_DIR` to the Xcode 27 install. On the Mac Studio that is `/Applications/Xcode.app/Contents/Developer`, not the scripts' default `Xcode-27.app`. `xcodebuild -version` must report 27.x and `xcodebuild -version -sdk iphoneos SDKVersion` 27.x.
 
 1. Bump `CURRENT_PROJECT_VERSION` in `project.yml` and `LAST_MANUAL_BUILD` in `ci_scripts/ci_post_clone.sh` together. Use one above the latest build in App Store Connect. Commit on merged `main`, then run `xcodegen generate`.
@@ -70,7 +74,7 @@ Use this when `asc --profile default` is not set up (`asc auth status` lists the
    With `destination` `export` you get `.ade/build/export/Split.ipa` instead. Upload it with `xcrun altool --upload-app -f .ade/build/export/Split.ipa -t ios --apiKey QUC787P3AH --apiIssuer 50bc5a89-eed6-447b-9d44-7f35e6c8fea7`. `notarytool` is not the TestFlight upload tool.
 4. This path does not assign a group. When processing finishes, add the build to **Yoink Internal** only (group `6949ab6e-b7d2-4245-9a72-8a095832113f`) in [TestFlight](https://appstoreconnect.apple.com/apps/6836072005/testflight/ios). Then check the release mailbox for ITMS-90725.
 
-Never submit for App Store review, external testing, Public Beta or Beta App Review unless Arul asks. Leave Xcode Cloud off until he asks for it.
+Never submit for App Store review. The GitHub Actions pipeline submits each build for TestFlight beta review in Public Beta (arul’s call, 2026-11-29); don’t do that by hand. Leave Xcode Cloud off so builds don’t double up.
 
 ## Distribute
 

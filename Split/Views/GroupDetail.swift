@@ -1038,6 +1038,7 @@ struct SettleUpView: View {
     }
     private var me: Person? { Analytics.me(in: currentGroup, userID: session.userID) }
     private var recipient: Person? { currentGroup.members.first { $0.id == to } }
+    private var payer: Person? { currentGroup.members.first { $0.id == from } }
     private var activeMembers: [Person] { currentGroup.members.filter { $0.removed != true } }
 
     var body: some View {
@@ -1124,15 +1125,20 @@ struct SettleUpView: View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: Spacing.s) {
-                    Picker("Paid by", selection: $from) {
-                        ForEach(activeMembers) { member in
-                            Text(member.name).tag(member.id)
+                    Menu {
+                        Picker("Paid by", selection: $from) {
+                            ForEach(activeMembers) { member in
+                                Text(member.name).tag(member.id)
+                            }
                         }
+                    } label: {
+                        personChip(payer)
                     }
                     .onChange(of: from) { _, payer in
                         if to == payer { to = activeMembers.first { $0.id != payer }?.id ?? "" }
                     }
                     .accessibilityLabel("Paid by")
+                    .accessibilityValue(payer?.name ?? "Nobody chosen")
                     Image(systemName: "arrow.right")
                         .font(.headline)
                         .foregroundStyle(Palette.evergreen)
@@ -1145,16 +1151,7 @@ struct SettleUpView: View {
                             }
                         }
                     } label: {
-                        VStack(spacing: 4) {
-                            Avatar(name: recipient?.name ?? "?", size: 44)
-                            HStack(spacing: 3) {
-                                Text(recipient?.name ?? "Choose").font(.caption.weight(.semibold)).lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
-                            }
-                            .foregroundStyle(Palette.ink)
-                        }
-                        .frame(minWidth: 64, maxWidth: 180)
-                        .contentShape(Rectangle())
+                        personChip(recipient)
                     }
                     .accessibilityLabel("Who gets it?")
                     .accessibilityValue(recipient?.name ?? "Nobody chosen")
@@ -1188,6 +1185,20 @@ struct SettleUpView: View {
                 }
             }
         }
+    }
+
+    /// Avatar over name, used for both ends of the payment so the row reads symmetrically.
+    private func personChip(_ person: Person?) -> some View {
+        VStack(spacing: 4) {
+            Avatar(name: person?.name ?? "?", size: 44)
+            HStack(spacing: 3) {
+                Text(person?.name ?? "Choose").font(.caption.weight(.semibold)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(Palette.ink)
+        }
+        .frame(minWidth: 64, maxWidth: 180)
+        .contentShape(Rectangle())
     }
 
     private var paymentConversion: some View {

@@ -34,65 +34,103 @@ struct DashboardSections: View {
                 key: { group, member in model.seats[group] == member ? "viewer" : "" }
             )
             let format = AnalyticsFormat(home: fx.home, estimated: report.estimated)
-            if size == .regular && !typeSize.isAccessibilitySize {
-                HStack(alignment: .top, spacing: Spacing.m) {
-                    spending(report, format: format).frame(maxWidth: .infinity)
-                    rightColumn.frame(minWidth: 240, idealWidth: 300, maxWidth: 330)
+            // One gap size everywhere. On wide screens every row is either a
+            // full-width card or two cards of equal height, so the columns
+            // never end at different places.
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                if size == .regular && !typeSize.isAccessibilitySize {
+                    summaryCard(report, format: format, wide: true)
+                    balancesCard(wide: true)
+                    if !report.priced.isEmpty {
+                        timeChart(report, format: format)
+                        categoryCard(report, format: format)
+                        pair(groupSpending(report, format: format), groupsCard)
+                    } else {
+                        groupsCard
+                    }
+                } else {
+                    summaryCard(report, format: format, wide: false)
+                    if !report.priced.isEmpty {
+                        timeChart(report, format: format)
+                        categoryCard(report, format: format)
+                        groupSpending(report, format: format)
+                    }
+                    balancesCard(wide: false)
+                    groupsCard
                 }
-            } else {
-                spending(report, format: format)
-                rightColumn
+                transactionSection
             }
-            transactionSection
         }
     }
 
-    private func spending(_ report: SpendAnalytics.Report, format: AnalyticsFormat) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            Card {
-                VStack(alignment: .leading, spacing: Spacing.s) {
-                    SectionHeader(title: "Your spending", subtitle: "All time · \(fx.home) · Net of refunds")
-                    if report.estimated {
-                        Text("≈ Includes currency conversions").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if report.excluded > 0 {
-                        Text("\(report.excluded) excluded without an exchange rate").font(.caption).foregroundStyle(.secondary)
-                    }
+    private func pair<Leading: View, Trailing: View>(_ leading: Leading, _ trailing: Trailing) -> some View {
+        HStack(alignment: .top, spacing: Spacing.m) {
+            leading.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            trailing.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(\.cardFillsHeight, true)
+    }
+
+    private func summaryCard(_ report: SpendAnalytics.Report, format: AnalyticsFormat, wide: Bool) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                SectionHeader(title: "Your spending",
+                              subtitle: "All time · \(fx.home) · Net of refunds" + (report.estimated ? " · ≈ converted" : ""))
+                if report.excluded > 0 {
+                    Text("\(report.excluded) excluded without an exchange rate").font(.caption).foregroundStyle(.secondary)
+                }
+                if wide {
+                    HStack(alignment: .top, spacing: Spacing.s) { spendingMetrics(report, format: format, spread: true) }
+                } else {
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: Spacing.m) { spendingMetrics(report, format: format) }
-                        VStack(alignment: .leading, spacing: Spacing.s) { spendingMetrics(report, format: format) }
+                        HStack(alignment: .top, spacing: Spacing.m) { spendingMetrics(report, format: format, spread: false) }
+                        VStack(alignment: .leading, spacing: Spacing.s) { spendingMetrics(report, format: format, spread: false) }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !report.priced.isEmpty {
-                SpendingTimeChart(report: report, format: format, grain: $grain, active: bucket) { key in
-                    bucket = bucket == key ? nil : key
-                    limit = 12
-                }
-                .onChange(of: grain) { bucket = nil }
-                CategoryBreakdownCard(report: report, format: format, active: category.isEmpty ? nil : category) { id in
-                    category = category == id ? "" : id
-                    limit = 12
-                }
-                groupSpending(report, format: format)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    @ViewBuilder private func spendingMetrics(_ report: SpendAnalytics.Report, format: AnalyticsFormat) -> some View {
-        metric("You paid", format.money(report.people.first?.paid ?? 0))
-        metric("Your share", format.money(report.total))
-        metric("Paid minus share", format.money(report.people.first?.net ?? 0, signed: true))
+    private func timeChart(_ report: SpendAnalytics.Report, format: AnalyticsFormat) -> some View {
+        SpendingTimeChart(report: report, format: format, grain: $grain, active: bucket) { key in
+            bucket = bucket == key ? nil : key
+            limit = 12
+        }
+        .onChange(of: grain) { bucket = nil }
     }
 
-    private func metric(_ label: String, _ amount: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(amount).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.ink)
+    private func categoryCard(_ report: SpendAnalytics.Report, format: AnalyticsFormat) -> some View {
+        CategoryBreakdownCard(report: report, format: format, active: category.isEmpty ? nil : category) { id in
+            category = category == id ? "" : id
+            limit = 12
         }
-        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder private func spendingMetrics(_ report: SpendAnalytics.Report, format: AnalyticsFormat, spread: Bool) -> some View {
+        metric("You paid", format.money(report.people.first?.paid ?? 0), spread: spread)
+        metric("Your share", format.money(report.total), spread: spread)
+        metric("Paid minus share", format.money(report.people.first?.net ?? 0, signed: true), spread: spread)
+    }
+
+    /// `spread` gives each figure an equal column and a larger size for the
+    /// wide card; otherwise figures keep their natural width.
+    @ViewBuilder private func metric(_ label: String, _ amount: String, spread: Bool) -> some View {
+        let stack = VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(amount)
+                .font(spread ? .title3.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(spread ? 0.6 : 1)
+        }
         .accessibilityElement(children: .combine)
+        if spread {
+            stack.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            stack.fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     private func groupSpending(_ report: SpendAnalytics.Report, format: AnalyticsFormat) -> some View {
@@ -129,78 +167,95 @@ struct DashboardSections: View {
         }
     }
 
-    private var rightColumn: some View {
-        VStack(alignment: .leading, spacing: Spacing.m) {
-            Card {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    SectionHeader(title: "Balances by person", subtitle: "Suggested payments across groups")
-                    if model.people.isEmpty {
-                        Text("Everyone is settled up.").font(.subheadline).foregroundStyle(.secondary)
+    private func balancesCard(wide: Bool) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                SectionHeader(title: "Balances by person", subtitle: "Suggested payments across groups")
+                if model.people.isEmpty {
+                    Text("Everyone is settled up.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                if wide {
+                    // Two columns of people so the full-width card is filled.
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.l), GridItem(.flexible(), spacing: Spacing.l)],
+                              alignment: .leading, spacing: Spacing.xs) {
+                        ForEach(model.people) { person in balanceRow(person) }
                     }
+                } else {
                     ForEach(model.people) { person in
-                        NavigationLink {
-                            DashboardPersonDetail(name: person.name, personID: person.id)
-                        } label: {
-                            HStack(spacing: Spacing.s) {
-                                Avatar(name: person.name, size: 32)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    ForEach(person.currencies, id: \.self) { currency in
-                                        let amount = person.amount(currency)
-                                        Text(amount < 0 ? "You owe \(person.name)" : amount > 0 ? "\(person.name) owes you" : person.name)
-                                            .font(.subheadline.weight(.semibold))
-                                        Text(amount == 0 ? "Net zero in \(currency)" : Money.text(abs(amount), currency))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(amount < 0 ? Palette.negative : amount > 0 ? Palette.positive : .secondary)
-                                    }
-                                }
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
-                            }
-                            .foregroundStyle(Palette.ink)
-                            .frame(minHeight: HitTarget.minimum)
-                            .contentShape(Rectangle())
-                            .accessibilityElement(children: .combine)
-                        }
-                        .buttonStyle(.plain)
+                        balanceRow(person)
                         if person.id != model.people.last?.id { Divider() }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Card {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    SectionHeader(title: "Your groups")
-                    ForEach(model.groups) { summary in
-                        NavigationLink {
-                            GroupDetail(groupID: summary.id)
-                        } label: {
-                            HStack {
-                                Image(systemName: summary.group.symbol).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(summary.group.name).font(.subheadline.weight(.semibold))
-                                    if summary.group.archived == true { Text("Archived").font(.caption).foregroundStyle(.secondary) }
-                                }
-                                Spacer(minLength: 6)
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    if summary.isSettled {
-                                        Text("Settled up").foregroundStyle(.secondary)
-                                    }
-                                    ForEach(summary.mine.keys.sorted().filter { summary.mine[$0] != 0 }, id: \.self) { currency in
-                                        let amount = summary.mine[currency, default: 0]
-                                        Text(Money.text(amount, currency, signed: true))
-                                            .foregroundStyle(amount < 0 ? Palette.negative : Palette.positive)
-                                    }
-                                }
-                                .font(.caption.monospacedDigit())
-                            }
-                            .foregroundStyle(Palette.ink)
-                            .frame(minHeight: HitTarget.minimum)
-                            .contentShape(Rectangle())
-                            .accessibilityElement(children: .combine)
-                        }
-                        .buttonStyle(.plain)
-                        if summary.id != model.groups.last?.id { Divider() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func balanceRow(_ person: PersonBalance) -> some View {
+        NavigationLink {
+            DashboardPersonDetail(name: person.name, personID: person.id)
+        } label: {
+            HStack(spacing: Spacing.s) {
+                Avatar(name: person.name, size: 32)
+                VStack(alignment: .leading, spacing: 3) {
+                    // Name on one line; the direction goes with each amount,
+                    // so a long name never wraps the row.
+                    Text(person.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    ForEach(person.currencies, id: \.self) { currency in
+                        let amount = person.amount(currency)
+                        Text(amount < 0 ? "You owe \(Money.text(-amount, currency))" : amount > 0 ? "Owes you \(Money.text(amount, currency))" : "Net zero in \(currency)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(amount < 0 ? Palette.negative : amount > 0 ? Palette.positive : .secondary)
+                            .lineLimit(1)
                     }
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(Palette.ink)
+            .frame(minHeight: HitTarget.minimum)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var groupsCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                SectionHeader(title: "Your groups")
+                ForEach(model.groups) { summary in
+                    NavigationLink {
+                        GroupDetail(groupID: summary.id)
+                    } label: {
+                        HStack {
+                            Image(systemName: summary.group.symbol).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(summary.group.name).font(.subheadline.weight(.semibold))
+                                if summary.group.archived == true { Text("Archived").font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 6)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                if summary.isSettled {
+                                    Text("Settled up").foregroundStyle(.secondary)
+                                }
+                                ForEach(summary.mine.keys.sorted().filter { summary.mine[$0] != 0 }, id: \.self) { currency in
+                                    let amount = summary.mine[currency, default: 0]
+                                    Text(Money.text(amount, currency, signed: true))
+                                        .foregroundStyle(amount < 0 ? Palette.negative : Palette.positive)
+                                }
+                            }
+                            .font(.caption.monospacedDigit())
+                        }
+                        .foregroundStyle(Palette.ink)
+                        .frame(minHeight: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(.plain)
+                    if summary.id != model.groups.last?.id { Divider() }
                 }
             }
         }

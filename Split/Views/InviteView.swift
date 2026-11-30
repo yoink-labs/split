@@ -52,7 +52,13 @@ struct InviteView: View {
         "Paid \(Money.display(value.paid, fx.home)) · Share \(Money.display(value.share, fx.home))"
     }
 
-    private var narrowRoster: Bool { width > 0 && width < 480 }
+    /// Two columns: the roster beside the invite column.
+    private var split: Bool { width >= 720 && canManage }
+    private var inviteColumnWidth: CGFloat { min(360, width * 0.42) }
+    /// The roster's own width, not the screen's, so the two-column layout
+    /// still gets the compact row when its column is narrow.
+    private var rosterWidth: CGFloat { split ? width - inviteColumnWidth - Spacing.l : width }
+    private var narrowRoster: Bool { rosterWidth > 0 && rosterWidth < 560 }
 
     private func standingColumn(_ value: (paid: Int64, share: Int64, net: Int64, approximate: Bool)?) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
@@ -75,10 +81,10 @@ struct InviteView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
-            if width >= 720 && canManage {
+            if split {
                 HStack(alignment: .top, spacing: Spacing.l) {
                     peopleColumn
-                    inviteColumn.frame(width: min(360, width * 0.42))
+                    inviteColumn.frame(width: inviteColumnWidth)
                 }
             } else {
                 if canManage { groupInvite }
@@ -177,12 +183,24 @@ struct InviteView: View {
             }
             if !memberLinks.isEmpty {
                 SectionHeader(title: "Member activity")
-                Card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(memberLinks) { link in
-                            Text("\(link.actorName ?? "A member") linked \(link.memberName) to \(link.userName ?? "a Split account").")
+                Card(padding: 0) {
+                    ForEach(memberLinks) { link in
+                        HStack(spacing: Spacing.s) {
+                            Image(systemName: "link")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(width: 32, height: 32)
+                                .background(Palette.lime.opacity(0.18), in: Circle())
+                                .foregroundStyle(Palette.evergreen)
+                                .accessibilityHidden(true)
+                            Text(linkSummary(link))
                                 .font(.subheadline)
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(2)
+                            Spacer(minLength: 0)
                         }
+                        .padding(.horizontal, Spacing.m)
+                        .padding(.vertical, 10)
+                        if link.id != memberLinks.last?.id { RowDivider(inset: Spacing.m + 32 + Spacing.s) }
                     }
                 }
             }
@@ -192,6 +210,16 @@ struct InviteView: View {
                     .buttonStyle(GhostButton())
             }
         }
+    }
+
+    /// "Harris linked Arul to Arul" reads like a glitch when the placeholder
+    /// and the account share a name, so that case names the account once.
+    private func linkSummary(_ link: MemberLink) -> String {
+        let actor = link.actorName ?? "A member"
+        guard let user = link.userName, user != link.memberName else {
+            return "\(actor) linked \(link.memberName) to their Split account"
+        }
+        return "\(actor) linked \(link.memberName) to \(user)’s Split account"
     }
 
     private func loadInvites() async {
@@ -433,11 +461,11 @@ struct InviteView: View {
             let invitable = canManage && links[member.id] == nil
             HStack(spacing: Spacing.xs) {
                 memberRow(member, standing: value)
-                if invitable && width >= 720 {
+                if invitable && !narrowRoster {
                     createButton(key: member.id, member: member, title: "Invite", onHero: false)
                 }
             }
-            if invitable && width < 720 {
+            if invitable && narrowRoster {
                 createButton(key: member.id, member: member, title: "Send invite link", onHero: false)
                     .padding(.leading, 46)
                     .padding(.top, -12)

@@ -654,12 +654,7 @@ private struct ThirdPartyNoticesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Card {
-                    Text("Open-source work Split builds on.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                SectionHeader(title: "Open-source work Split builds on")
                 Card(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(Array(notices.enumerated()), id: \.offset) { index, notice in

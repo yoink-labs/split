@@ -8,6 +8,9 @@ import ClerkKit
     @State private var viewerTimeZone = TimeZone.current
     @Environment(\.scenePhase) private var phase
     init() {
+        // Off unless this is a Release device build with a DSN and the user
+        // left "Send crash reports" on.
+        CrashReporting.start()
         Clerk.configure(publishableKey: "pk_live_Y2xlcmsueW9pbmtsYWJzLmRldiQ")
         // Finish tips StoreKit delivers outside the purchase sheet (Ask to
         // Buy approvals, or a tip left unfinished by a previous launch).

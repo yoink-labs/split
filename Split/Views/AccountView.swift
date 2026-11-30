@@ -8,6 +8,7 @@ struct AccountView: View {
     @Environment(\.horizontalSizeClass) private var size
     @AppStorage("split.appearance") private var appearance = "system"
     @AppStorage("split.balanceReminders") private var balanceReminders = true
+    @AppStorage(CrashReporting.enabledKey) private var crashReports = true
     @EnvironmentObject private var fx: FXStore
     @State private var importing = false
     @State private var converting = false
@@ -51,6 +52,7 @@ struct AccountView: View {
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             VStack(alignment: .leading, spacing: 18) {
                                 dataSection
+                                privacySection
                                 exploreSection
                                 signOutSection
                             }
@@ -59,6 +61,7 @@ struct AccountView: View {
                     } else {
                         preferences
                         dataSection
+                        privacySection
                         exploreSection
                         syncSection
                         signOutSection
@@ -417,6 +420,27 @@ struct AccountView: View {
         }
     }
 
+    private var privacySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Privacy")
+            Card(padding: 0) {
+                settingsRow(
+                    icon: "ladybug",
+                    title: "Send crash reports",
+                    subtitle: "Technical details only, sent to Sentry. No receipts, names or personal info."
+                ) {
+                    Toggle("Send crash reports", isOn: $crashReports)
+                        .labelsHidden()
+                        .accessibilityIdentifier("account-crash-reports")
+                }
+            }
+            Text("Changes take effect the next time you open Split.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+        }
+    }
+
     private var exploreSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Explore")
@@ -648,7 +672,8 @@ private struct ThirdPartyNoticesView: View {
         ("ManaWG", "manawg"),
         ("ShareTab", "sharetab"),
         ("Spliit", "spliit"),
-        ("Split Pro", "split-pro")
+        ("Split Pro", "split-pro"),
+        ("Sentry Cocoa SDK", "sentry-cocoa")
     ]
 
     var body: some View {

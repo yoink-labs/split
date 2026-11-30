@@ -1,3 +1,4 @@
+import { fixtureResponse } from './cliFixtures';
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import worker, { handle } from '../src/index';
@@ -23,7 +24,7 @@ async function authorize(user: string) {
 function runner(token: string) {
   const send = (name: string, args: object) => fetch('/v1/cli', { name, arguments: args }, token);
   const run = async (name: string, args: object): Promise<any> => {
-    const response = await send(name, args);
+    const response = await fixtureResponse(input=>fetch('/v1/cli',input,token),{name,arguments:args});
     const result = await response.json<any>();
     if (!response.ok) throw Object.assign(new Error(JSON.stringify(result)), { status: response.status });
     return result;
@@ -32,6 +33,49 @@ function runner(token: string) {
 }
 
 describe('CLI parity', () => {
+  it('processes the fictional Best View receipt and reopens a legacy handled expense without reversing a separate payment', async () => {
+    const alex=runner(await authorize('best-view-alex'));
+    const outsider=runner(await authorize('best-view-outsider'));
+    const {id:group,members:[payer,guest,friend]}=await alex.run('groups_create',{
+      name:'Fictional Best View',self:'Alex',placeholders:['Maya','Sam'],
+    });
+    const {id:expense}=await alex.run('expenses_add',{group,title:'Best View',amount:'90.00',payer:payer.id});
+    const args={group,expense};
+    const net=async ()=>(await alex.run('balances',{group}))[0].net;
+    const original=await net();
+    await expect(outsider.run('receipts_process',args)).rejects.toMatchObject({status:404});
+    await alex.run('receipts_process',args);
+    await alex.run('receipts_process',args);
+    expect(await net()).toEqual(original);
+    expect(await alex.run('expenses_show',args)).toMatchObject({receiptProcessed:true});
+    await handle(req('/v1/entries/'+expense+'/handled',{handled:true}),env,'best-view-alex'); // Existing record from a non-CLI client.
+    const undo=await alex.run('expenses_unsettle',args);
+    expect(undo.balanceChanges).toEqual({[payer.id]:6000,[guest.id]:-3000,[friend.id]:-3000});
+    const payment={group,from:guest.id,to:payer.id,amount:'12.50'};
+    const plan=await alex.run('payments_record',payment);
+    expect(plan.balanceChanges).toEqual({[guest.id]:1250,[payer.id]:-1250});
+    const submit=()=>alex.run('payments_record',{...payment,yes:true,revision:plan.revision});
+    const attempts=await Promise.allSettled([submit(),submit()]);
+    expect(attempts.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+    expect(attempts.filter(r=>r.status==='rejected')).toMatchObject([{reason:{status:409}}]);
+    await expect(alex.run('expenses_unsettle',{...args,yes:true,revision:undo.revision})).rejects.toMatchObject({status:409});
+    const race=await alex.run('expenses_unsettle',args);
+    const concurrentRename=async (request:Request,e:Env,user:string)=>{
+      const response=await handle(request,e,user);
+      if (new URL(request.url).pathname==='/v1/snapshot')
+        await handle(req('/v1/groups/'+group+'/update',{name:'Best View trip'}),e,user);
+      return response;
+    };
+    await expect(operate('expenses_unsettle',{...args,yes:true,revision:race.revision},env,'best-view-alex',concurrentRename))
+      .rejects.toMatchObject({status:409});
+    const fresh=await alex.run('expenses_unsettle',args);
+    await alex.run('expenses_unsettle',{...args,yes:true,revision:fresh.revision});
+    expect(await net()).toEqual({[payer.id]:4750,[guest.id]:-1750,[friend.id]:-3000});
+    expect((await alex.run('settlements_pending',{group}))).toHaveLength(1);
+    const history=await alex.run('history',args);
+    expect(history.events.filter((e:any)=>e.action==='process')).toHaveLength(1);
+  });
+
   it('deletes a group only for its active creator after a fresh preview', async () => {
     const alex = runner(await authorize('parity-alex')), maya = runner(await authorize('parity-maya'));
     const { id: group, members: [me, sam] } = await alex.run('groups_create', { name: 'Lisbon', self: 'Alex', placeholders: ['Sam', 'Maya'] });
@@ -103,7 +147,7 @@ describe('CLI parity', () => {
     const { id: group, members } = await alex.run('groups_create', { name: 'BA', self: 'Alex A', placeholders: ['Maya', 'Sam', 'sam ', 'Harris K'] });
     const id = (n: string) => members.find((m: any) => m.name === n).id;
 
-    // Released clients: no me and no group still previews; me alone imports straight away (checked in cli.test.ts).
+    // A first preview can identify the names before choosing a destination.
     const names = await alex.run('import_splitwise', { csv: tripCSV, file });
     expect(names).toMatchObject({ preview: true, members: ['Harris', 'Maya', 'Alex', 'Sam'], target: 'new group' });
     expect(names.next).toContain('me');

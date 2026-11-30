@@ -127,7 +127,7 @@ test('CLI downloads write files and confirmed edits print one result', async t =
   const receipt = await run(['receipts', 'get', '--group', group, '--expense', expense, '--photo', photo, '--out', receiptPath, '--json']);
   const exported = await run(['groups', 'export', '--group', group, '--format', 'json', '--out', exportPath, '--json']);
   const ledger = await run(['groups', 'export', '--group', group, '--out', ledgerPath, '--json']);
-  const edit = await run(['expenses', 'edit', '--group', group, '--expense', expense, '--category', 'Shopping', '--yes', '--json']);
+  const edit = await run(['expenses', 'edit', '--group', group, '--expense', expense, '--category', 'Shopping', '--yes', '--revision','revision','--json']);
   const plainEdit = await run(['expenses', 'edit', '--group', group, '--expense', expense, '--category', 'Shopping', '--charged-amount', '24.37', '--yes', '--revision', 'revision']);
   assert.equal(edit.stderr, '');
   assert.deepEqual(JSON.parse(edit.stdout), { applied: true, id: expense, category: 'Shopping' });
@@ -143,7 +143,6 @@ test('CLI downloads write files and confirmed edits print one result', async t =
     { name: 'receipts_get', arguments: { group, expense, photo } },
     { name: 'groups_export', arguments: { group, format: 'json' } },
     { name: 'groups_export', arguments: { group } },
-    { name: 'expenses_edit', arguments: { group, expense, category: 'Shopping', yes: false } },
     { name: 'expenses_edit', arguments: { group, expense, category: 'Shopping', yes: true, revision: 'revision' } },
     { name: 'expenses_edit', arguments: { group, expense, category: 'Shopping', chargedAmount: '24.37', yes: true, revision: 'revision' } }
   ]);
@@ -164,7 +163,7 @@ test('Splitwise file batches send each export and report partial failures', asyn
     if (payload.arguments.file === edited) {
       res.writeHead(422).end(JSON.stringify({ error: 'Choose your name from this file.' }));
     } else {
-      res.end(JSON.stringify({ inserted: 3 }));
+      res.end(JSON.stringify({ preview:true, revision:'revision', rows: 3 }));
     }
   });
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -176,21 +175,21 @@ test('Splitwise file batches send each export and report partial failures', asyn
   ], { env: { ...process.env, SPLIT_API_URL: 'http://127.0.0.1:' + server.address().port, SPLIT_TOKEN: 'spl_test' } });
 
   const single = await run([trip]);
-  assert.deepEqual(JSON.parse(single.stdout), { inserted: 3 });
+  assert.deepEqual(JSON.parse(single.stdout), { preview:true, revision:'revision', rows: 3 });
   requests.length = 0;
   await assert.rejects(run([trip, edited, friend]), error => {
     assert.equal(error.code, 1);
     assert.deepEqual(JSON.parse(error.stdout), { files: [
-      { file: join(fixtures, trip), result: { inserted: 3 } },
+      { file: join(fixtures, trip), result: { preview:true, revision:'revision', rows: 3 } },
       { file: join(fixtures, edited), error: 'Choose your name from this file.' },
-      { file: join(fixtures, friend), result: { inserted: 3 } },
+      { file: join(fixtures, friend), result: { preview:true, revision:'revision', rows: 3 } },
     ] });
     return true;
   });
   assert.deepEqual(requests, await Promise.all([trip, edited, friend].map(async file => ({
     url: '/v1/cli',
     name: 'import_splitwise',
-    arguments: { me: 'Alex', file, csv: await readFile(join(fixtures, file), 'utf8') },
+    arguments: { me: 'Alex', yes:false, preview:true, file, csv: await readFile(join(fixtures, file), 'utf8') },
   }))));
 });
 

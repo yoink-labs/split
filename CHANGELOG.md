@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Split CLI 0.5.0 previews balance changes before confirmation, records payments between named people, marks receipts processed, and can undo a whole-expense or individual handled report.
+
 - Finance expense rows include group member IDs and display names for payer and split attribution in Ledgerly.
 
 - Activity and change history use your device’s timezone on web, iOS, and in the CLI. Web and iOS use local day boundaries for Activity filters and keep the recorded dates for expenses, trips, and stays.

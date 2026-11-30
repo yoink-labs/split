@@ -81,12 +81,12 @@ test('combine declines on the default answer or an explicit no', async t => {
 test('combine --yes and -y skip the prompt and --json writes one complete result', async t => {
   const { invoke, requests } = await harness(t);
   for (const flag of ['--yes', '-y']) {
-    const { stdout, stderr } = await invoke([flag, '--json']);
-    assert.match(stderr, /Combine preview/);
+    const { stdout, stderr } = await invoke([flag, '--revision', preview.revision, '--json']);
+    assert.equal(stderr, '');
     assert.doesNotMatch(stderr, /\[y\/N\]/);
     assert.deepEqual(JSON.parse(stdout), saved);
   }
-  assert.deepEqual(requests.map(r => r.yes), [false, true, false, true]);
+  assert.deepEqual(requests.map(r => r.yes), [true, true]);
 });
 
 test('combine --dry-run previews with redirected stdin even alongside --yes', async t => {
@@ -98,15 +98,15 @@ test('combine --dry-run previews with redirected stdin even alongside --yes', as
   assert.deepEqual(requests.map(r => r.yes), [false, false]);
 });
 
-test('combine refuses without a TTY or an explicit flag', async t => {
+test('combine previews without a TTY or an explicit flag', async t => {
   const { invoke, requests } = await harness(t);
-  await assert.rejects(invoke(), {code:1, stderr:/requires a terminal.*--yes.*--dry-run/});
-  assert.deepEqual(requests, []);
+  assert.match((await invoke()).stdout,/Combine preview/);
+  assert.deepEqual(requests.map(r=>r.yes),[false]);
 });
 
-test('combine on older Workers fails closed even with --yes', async t => {
+test('combine preview fails closed on older Workers', async t => {
   const { invoke, requests, useOldServer } = await harness(t);
   useOldServer();
-  await assert.rejects(invoke(['--yes']), {code:1, stderr:/does not support combine previews/});
+  await assert.rejects(invoke(['--dry-run']), {code:1, stderr:/does not support combine previews/});
   assert.deepEqual(requests.map(r => r.yes), [false]);
 });

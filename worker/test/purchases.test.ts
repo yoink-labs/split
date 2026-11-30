@@ -2,8 +2,8 @@ import {env} from 'cloudflare:test';
 import {beforeEach,it,expect} from 'vitest';
 import worker, {handle} from '../src/index';
 import {manageDevices} from '../src/cli/devices';
-import {operate} from '../src/cli/operations';
-import {Entry} from '../src/ledger';
+import {fixtureOperation as operate} from './cliFixtures';
+import {balances, Entry} from '../src/ledger';
 import {Bill,breakdown,grossItems,itemSplit} from '../src/items';
 
 const group='receipt-group',payer='seat-alex',other='seat-maya',guest='seat-jules';
@@ -56,6 +56,22 @@ it('shares, reopens and closes remaining purchases, rejecting stale and outsider
   expect((await snapshot('maya')).bill).toMatchObject({closed:true,items:[{memberIDs:[payer,other]},{memberIDs:[guest]}]});
   expect(await cmd('items_close',{expense:e.id,participants:[guest]})).toEqual({ok:true,closed:true});
   await expect(call('alex',base+'/claim',claim)).rejects.toThrow('claims changed');
+});
+it('previews the saved balance impact of assigning an item on a whole-handled receipt',async()=>{
+  await call('alex','/v1/entries',e);
+  await call('maya',base+'/handled',{handled:true});
+  const before=await snapshot();
+  expect(before.handled).toBe(true);
+  expect(before.handledBaseline).toBeUndefined();
+  const args={group,expense:e.id,item:'line-toast',participants:[other]};
+  const plan=await operate('items_assign',{...args,yes:false},env,'maya',handle) as {revision:string;balanceChanges:Record<string,number>};
+  expect(plan.balanceChanges).toEqual({});
+  expect((await snapshot()).splits).toEqual(before.splits);
+  await operate('items_assign',{...args,yes:true,revision:plan.revision},env,'maya',handle);
+  const saved=await snapshot();
+  expect(saved.bill?.items[1].memberIDs).toEqual([other]);
+  expect(saved.splits).not.toEqual(before.splits);
+  expect(balances([saved],'USD')).toEqual(balances([before],'USD'));
 });
 it('closes fully assigned bills at creation and reopens them when another group member edits in an open item',async()=>{
   const full={...bill,items:[bill.items[0],{...bill.items[1],memberIDs:[other]}]};

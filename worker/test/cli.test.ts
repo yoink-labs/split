@@ -1,3 +1,4 @@
+import { fixtureResponse } from './cliFixtures';
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import worker, { handle } from '../src/index';
@@ -18,7 +19,7 @@ function req(path: string, data?: unknown, token?: string, headers: Record<strin
   });
 }
 const fetch = (path: string, data?: unknown, token?: string, headers?: Record<string,string>) =>
-  worker.fetch(req(path,data,token,headers),env);
+  path==='/v1/cli' ? fixtureResponse(input=>worker.fetch(req(path,input,token,headers),env),data) : worker.fetch(req(path,data,token,headers),env);
 async function start() { return (await fetch('/v1/device/start',{name:'Test computer'})).json<{code:string;device:string}>(); }
 async function authorize(user: string) {
   const pending = await start();
@@ -208,7 +209,9 @@ describe('CLI and MCP', () => {
     };
     const headers = {Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'};
     const rpc = {jsonrpc:'2.0', id:1, method:'tools/call', params:{name:'expenses_add', arguments:args}};
-    const remote = await (await fetch('/mcp', rpc, token, headers)).json();
+    const preview = await (await fetch('/mcp', rpc, token, headers)).json();
+    const {revision}=JSON.parse(preview.result.content[0].text);
+    const remote = await (await fetch('/mcp', {...rpc,params:{...rpc.params,arguments:{...args,yes:true,revision}}}, token, headers)).json();
     const local = await (await send('expenses_add', args)).json();
     for (const entry of [JSON.parse(remote.result.content[0].text), local]) {
       expect(entry.amount).toBe(1326);
@@ -452,7 +455,7 @@ describe('CLI and MCP', () => {
     await run('profile_avatar',{avatar:'preset:ocean'});
     await run('groups_archive',{group});
     await run('groups_archive',{group,action:'restore'});
-    expect((await run('groups_leave',{group})).preview).toBe(true);
+    expect(await run('groups_leave',{group})).toMatchObject({preview:true,deletesGroup:false});
 
     const preview = await run('import_splitwise',{csv:tripCSV,file:'buenos-aires-trip_2026-11-18_export.csv'});
     expect(preview.preview).toBe(true);
@@ -542,8 +545,10 @@ it('opens a dispute via the CLI and dismisses it through MCP', async () => {
   expect(opened.ok).toBe(true);
   expect((await cmd(alex,'disputes_list',{group:group.id})).disputes[0]).toMatchObject({id:opened.id,canResolve:true});
   expect((await cmd(alex,'balances',{group:group.id}))[0].disputesToResolve[0].id).toBe(opened.id);
+  const args={...options,comment:'Checked the receipt'};
+  const {revision}=await cmd(alex,'disputes_dismiss',{...args,yes:false});
   const response = await fetch('/mcp', {jsonrpc:'2.0',id:1,method:'tools/call',params:{
-    name:'disputes_dismiss',arguments:{...options,comment:'Checked the receipt'},
+    name:'disputes_dismiss',arguments:{...args,yes:true,revision},
   }}, alex, {Accept:'application/json, text/event-stream'});
   expect(response.ok).toBe(true);
   const result = await response.json<any>();

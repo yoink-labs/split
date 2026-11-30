@@ -90,7 +90,18 @@ const confirmation = {
 };
 const paymentMethods = {type:'array',description:'Payment methods, e.g. [{"platform":"Venmo","handle":"maya-r","preferred":true}]. An empty array clears them. Replaces the older handles.',maxItems:20,
       items:{type:'object',properties:{platform:text('Platform name.',60),handle:text('Username, link or account.',500),preferred:{type:'boolean',description:'Mark one method as preferred.'}},required:['platform','handle'],additionalProperties:false}};
+export const reviewedWrites = new Set([
+  'expenses_handled', 'expenses_unsettle', 'expenses_handled-amounts', 'expenses_handled-response',
+  'expenses_pending', 'expenses_resolve', 'refunds_add', 'expenses_add', 'expenses_uncombine',
+  'items_claim', 'items_assign', 'items_close', 'receipts_people', 'members_link', 'members_remove',
+  'groups_leave', 'join', 'invitations_accept', 'expenses_dispute', 'disputes_dismiss', 'disputes_withdraw',
+  'expenses_repeat', 'payments_record', 'settle_up', 'settlements_respond', 'import_splitwise',
+]);
 function op(name, description, properties = {}, required = [], readOnly = false, destructive = false) {
+  if (reviewedWrites.has(name)) {
+    properties = {...properties, ...confirmation};
+    description += ' Preview first, then apply with --yes --revision VALUE.';
+  }
   return { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false },
     annotations: { readOnlyHint: readOnly, destructiveHint: destructive, openWorldHint: false } };
 }
@@ -103,7 +114,9 @@ export const tools = [
   op('groups_rate','Set the exchange rate a trip uses for a foreign currency, or "none" to clear it. Only active trip members can change it.',{group,
     currency:enumeration('Foreign currency to convert from.',['USD','ARS','EUR','GBP','BRL','CAD','AUD','MXN']),
     rate:{...text('Trip currency units per one foreign unit, e.g. "1050.5", or "none".',17),pattern:'^(none|(0|[1-9][0-9]{0,6})([.][0-9]{1,8})?)$'}},['group','currency','rate']),
-  op('expenses_handled','Mark a group expense as already handled outside Split, or unhandled again.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled'])},['group','expense']),
+  op('receipts_process','Mark the receipt on this expense as processed. This never changes balances.',{group,expense},['group','expense']),
+  op('expenses_unsettle','Reopen a whole expense previously marked handled. Or undo one handled amount by report ID. Separate payments stay recorded.',{group,expense,report:id('Handled amount report ID from expenses handled-amounts.')},['group','expense']),
+  op('expenses_handled','Mark an entire expense handled outside Split or reopen it. This affects every outstanding share. For receipt review use receipts process. For a payment use payments record.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled'])},['group','expense']),
   op('expenses_handled-amounts','See what you owe on an expense, report an amount handled, or confirm or deny receipt.',{
     group,expense,report:text('Unique report ID. Reuse it when retrying the same report.',80),
     action:enumeration('Omit to list report options and responses.',['report','approve','decline']),
@@ -246,6 +259,7 @@ export const tools = [
   op('settlements_respond','Confirm receipt or deny a payment addressed to you. The ID comes from settlements pending.', {
     group, settlement: id('Pending payment ID.'), action: enumeration('approve to confirm receipt, or decline to reverse the payment.', ['approve','decline'])
   }, ['group','settlement','action']),
+  op('payments_record','Record money already paid by the named sender to the named recipient. Only their balances change.', { group, from: member, to: member, amount: money, currency }, ['group','from','to','amount']),
   op('settle_up','Report a payment between two group members. Balances update immediately. The recipient can acknowledge or reverse the payment.', { group, from: member, to: member, amount: money, currency }, ['group','from','to','amount']),
   op('activity','List expenses, settlements and pending payment reports, newest first. Optionally filter by group.', { group }, [], true)
 ];

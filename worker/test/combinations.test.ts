@@ -1,7 +1,7 @@
 import {env} from 'cloudflare:test';
 import {beforeEach, expect, it} from 'vitest';
 import {handle} from '../src/index';
-import {operate} from '../src/cli/operations';
+import {fixtureOperation as operate} from './cliFixtures';
 import {balances, type Entry} from '../src/ledger';
 import {itemSplit, type Bill} from '../src/items';
 

@@ -74,6 +74,7 @@ export async function handledReportRoute(request: Request, env: Env, actor: stri
 }
 
 interface AmountReport extends HandledAmount {
+  reversed: number;
   id: string;
   actor: string;
   decision: 'approve' | 'decline' | null;
@@ -83,7 +84,7 @@ interface AmountReport extends HandledAmount {
 }
 
 export const noHandledAmounts = `NOT EXISTS (SELECT 1 FROM expense_handled_amounts
-  WHERE entry_id=entries.id AND decision IS NOT 'decline')`;
+  WHERE entry_id=entries.id AND decision IS NOT 'decline' AND id NOT IN (SELECT report_id FROM handled_amount_reversals))`;
 
 export async function handledAmountRoute(request: Request, env: Env, actor: string) {
   const match = new URL(request.url).pathname.match(/^\/v1\/entries\/([\w-]+)\/handled-amounts$/);
@@ -96,13 +97,14 @@ export async function handledAmountRoute(request: Request, env: Env, actor: stri
   const seat=(memberID: string) => aliases.get(memberID) ?? memberID;
   const entry=resolveEntry(JSON.parse(row.payload),aliases);
   const {results:reports}=await env.DB.prepare(`SELECT id,debtor,creditor,currency,amount,actor,decision,
+      EXISTS (SELECT 1 FROM handled_amount_reversals WHERE report_id=expense_handled_amounts.id) AS reversed,
       decision_actor AS decisionActor,created_at AS createdAt,decided_at AS decidedAt
     FROM expense_handled_amounts WHERE entry_id=? ORDER BY created_at,id`).bind(id).all<AmountReport>();
-  entry.handledAmounts=reports.filter(r=>r.decision!=='decline').map(r=>({...r,debtor:seat(r.debtor),creditor:seat(r.creditor)}));
+  entry.handledAmounts=reports.filter(r=>!r.reversed && r.decision!=='decline').map(r=>({...r,debtor:seat(r.debtor),creditor:seat(r.creditor)}));
   const available=entry.kind==='expense' && !entry.pending && !entry.combinedCount;
   const options=available ? expenseObligations(entry).filter(line=>line.debtor===row.viewer) : [];
   if (request.method==='GET') return json({options,reports:reports.map(r=>({
-    ...r,debtor:seat(r.debtor),creditor:seat(r.creditor),canRespond:seat(r.creditor)===row.viewer && !r.decision,
+    ...r,reversed:Boolean(r.reversed),debtor:seat(r.debtor),creditor:seat(r.creditor),canRespond:!r.reversed && seat(r.creditor)===row.viewer && !r.decision,
   }))});
   const b=await body(request);
   const reportID=b.report;
@@ -110,10 +112,11 @@ export async function handledAmountRoute(request: Request, env: Env, actor: stri
   const prior=reports.find(r=>r.id===reportID);
   if (b.action==='approve' || b.action==='decline') {
     if (!prior || seat(prior.creditor)!==row.viewer) throw new HTTPError(403,'Only the member owed this amount can respond.');
+    if (prior.reversed) throw new HTTPError(409,'This report was reversed.');
     if (prior.decision===b.action) return json({ok:true,decision:b.action});
     const result=await env.DB.prepare(`UPDATE expense_handled_amounts
       SET decision=?,decision_actor=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      WHERE id=? AND entry_id=? AND decision IS NULL AND EXISTS (SELECT 1 ${activeExpense}
+      WHERE id=? AND entry_id=? AND decision IS NULL AND id NOT IN (SELECT report_id FROM handled_amount_reversals) AND EXISTS (SELECT 1 ${activeExpense}
         AND viewer.id=COALESCE((SELECT canonical_id FROM member_aliases WHERE member_id=expense_handled_amounts.creditor),
           expense_handled_amounts.creditor))`).bind(b.action,actor,reportID,id,actor,id).run();
     if (!result.meta.changes && await env.DB.prepare('SELECT decision FROM expense_handled_amounts WHERE id=?').bind(reportID).first('decision')!==b.action)

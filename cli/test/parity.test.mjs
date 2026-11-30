@@ -7,7 +7,7 @@ import { main, describeImport, describeGroupDelete } from '../split.mjs';
 
 const trip = fileURLToPath(new URL('../../fixtures/splitwise/buenos-aires-trip_2026-11-18_export.csv', import.meta.url));
 const plan = {
-  preview: true, group: 'buenos aires trip', members: ['Harris', 'Maya', 'Alex', 'Sam'], rows: 9, expenses: 8, payments: 1,
+  preview: true, revision:'revision', group: 'buenos aires trip', members: ['Harris', 'Maya', 'Alex', 'Sam'], rows: 9, expenses: 8, payments: 1,
   skipped: [], currencies: { ARS: 9 }, dates: { from: '2026-11-12', to: '2026-11-18' }, target: { id: 'group-0001', name: 'BA' },
   people: [{ name: 'Alex', becomes: 'you (Alex A)' }, { name: 'Maya', becomes: 'new placeholder (possible match: Maya)' }],
   suggestedMapping: { Maya: 'member-0001' }, ambiguous: { Sam: ['a', 'b'] }
@@ -80,33 +80,31 @@ test('import plans read as plain language and never hide unlinked matches', () =
   assert.match(describeImport({ ...plan, people: undefined, target: 'new group' }), /Next: add --me/);
 });
 
-test('an interactive import shows the plan and asks before saving; scripts keep importing directly', async t => {
-  const run = await session(t, body => body.arguments.preview ? plan : { groupID: 'group-0001', inserted: 9 });
-  const base = ['import', 'splitwise', '--file', trip, '--group', 'group-0001', '--me', 'Alex'];
+test('imports preview before a revision-pinned confirmation in terminals and scripts', async t => {
+  const run = await session(t, body => body.arguments.preview ? plan : {inserted:9});
+  const base = ['import','splitwise','--file',trip,'--me','Alex'];
+  assert.match((await run(base)).out,/--revision revision/);
+  assert.deepEqual(JSON.parse((await run([...base,'--json'])).out),plan);
+  assert.equal((await run([...base,'--yes'])).calls.length,0);
+  const confirmed = await run([...base,'--yes','--revision',plan.revision,'--json']);
+  assert.equal(confirmed.calls.length,1);
+  assert.equal(confirmed.err,'');
+  assert.deepEqual(JSON.parse(confirmed.out),{inserted:9});
+});
 
-  const declined = await run(base, { answers: ['n'] });
-  assert.equal(declined.calls.length, 1);
-  assert.equal(declined.calls[0].arguments.preview, true);
-  assert.match(declined.err, /Maya → new placeholder/);
-  assert.match(declined.err, /Nothing was imported/);
-
-  const accepted = await run(base, { answers: ['y'] });
-  assert.deepEqual(accepted.calls.map(c => c.arguments.preview), [true, undefined]);
-  assert.equal(accepted.calls[1].arguments.mapping, undefined);
-  assert.match(accepted.out, /"inserted": 9/);
-
-  // --yes, --json and non-interactive runs send the released request shape once.
-  for (const [argv, interactive] of [[[...base, '--yes'], true], [[...base, '--json'], true], [base, false]]) {
-    const direct = await run(argv, { interactive });
-    assert.equal(direct.calls.length, 1, argv.join(' '));
-    assert.equal(direct.questions.length, 0);
-    assert.equal('yes' in direct.calls[0].arguments, false);
-    assert.equal('preview' in direct.calls[0].arguments, false);
+test('Best View confirmations write exactly one JSON result and keep stderr empty, including stale revisions',async t=>{
+  const run=await session(t, body=>body.arguments.revision==='stale'
+    ? {__status:409,error:'Review a fresh preview.'} : {applied:true});
+  for (const command of [['expenses','unsettle'],['expenses','delete'],['payments','record']]) {
+    const args=command[0]==='payments' ? ['--from','seat-maya','--to','seat-alex','--amount','12.50'] : ['--expense','best-view'];
+    for (const revision of ['reviewed','stale']) {
+      const result=await run([...command,'--group','group-trip',...args,'--json','--yes','--revision',revision]);
+      assert.equal(result.calls.length,1);
+      assert.equal(result.err,'');
+      assert.deepEqual(JSON.parse(result.out),revision==='stale' ? {error:'Review a fresh preview.'} : {applied:true});
+      assert.equal(result.code??0,revision==='stale' ? 1 : 0);
+    }
   }
-
-  const explicit = await run([...base, '--preview']);
-  assert.equal(explicit.calls.length, 1);
-  assert.match(explicit.out, /Nothing is saved yet/);
 });
 
 test('group deletion needs a typed name or an explicit revision, never an auto-fetched one', async t => {
@@ -127,7 +125,8 @@ test('group deletion needs a typed name or an explicit revision, never an auto-f
   assert.deepEqual(typed.calls[1].arguments, { group: 'group-0001', yes: true, revision: deletion.revision });
 
   const pinned = await run(['groups', 'delete', '--group', 'group-0001', '--yes', '--revision', deletion.revision, '--json'], { interactive: false });
-  // The usual destructive preview is still printed, but the pinned revision is what gets sent.
+  assert.equal(pinned.err, '');
+  assert.equal(pinned.calls.length, 1);
   assert.equal(pinned.calls.at(-1).arguments.revision, deletion.revision);
   assert.deepEqual(JSON.parse(pinned.out), { deleted: true, id: 'group-0001' });
 
@@ -170,14 +169,12 @@ test('expense edits show readable previews and emit one JSON result when confirm
   assert.match(human.out, /--yes --revision f{64}/);
   assert.deepEqual(JSON.parse((await run([...base, '--json'])).out), preview);
 
-  for (const revisionArgs of [[], ['--revision', preview.revision]]) {
-    const confirmed = await run([...base, '--yes', ...revisionArgs, '--json']);
-    assert.deepEqual(JSON.parse(confirmed.out), applied);
-    assert.equal(confirmed.err, '');
-    assert.deepEqual(confirmed.calls.map(call => call.arguments.yes), revisionArgs.length ? [true] : [false, true]);
-    assert.equal(confirmed.calls.at(-1).arguments.revision, preview.revision);
-  }
-  assert.equal((await run([...base, '--yes'])).out, 'Updated expense expense-0001.');
+  assert.equal((await run([...base,'--yes','--json'])).calls.length,0);
+  const confirmed = await run([...base,'--yes','--revision',preview.revision,'--json']);
+  assert.deepEqual(JSON.parse(confirmed.out),applied);
+  assert.equal(confirmed.err,'');
+  assert.deepEqual(confirmed.calls.map(call=>call.arguments.yes),[true]);
+  assert.equal((await run([...base,'--yes','--revision',preview.revision])).out,'Updated expense expense-0001.');
 
   const { receiptIDs, recurrence, ...oldAfter } = preview.after;
   reply = { ...preview, after: oldAfter };
@@ -261,5 +258,5 @@ test('expense edits preview nights and confirm payer and amount changes', async 
   assert.match(confirmed.out, /Amount: BRL 100\.01 → BRL 100\.02\n  Paid by: Alex \(BRL 100\.01\) → Maya \(BRL 100\.02\)/);
   assert.match(confirmed.out, /Split allocations:.*Maya \(BRL 66\.67\).* → .*Maya \(BRL 66\.68\)/);
   assert.doesNotMatch(confirmed.out, /Title:|Category:|Split method:/);
-  assert.deepEqual(JSON.parse((await run([...base, '--yes', '--json'])).out), applied);
+  assert.deepEqual(JSON.parse((await run([...base, '--yes', '--revision',revision,'--json'])).out), applied);
 });

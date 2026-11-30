@@ -56,7 +56,7 @@ If you paid or recorded the expense, use `split-finance disputes dismiss --group
 
 ## Commands
 
-`split-finance --help` lists commands. Each has `--json` and command-specific help, such as `split-finance expenses edit --help`. JSON results go to stdout. Login instructions, confirmation previews during a write and errors go to stderr. Quote JSON arrays in your shell. Group, member and expense IDs come from list or create results.
+`split-finance --help` lists commands. Each has `--json` and command-specific help, such as `split-finance expenses edit --help`. JSON results go to stdout. Interactive prompts go to stderr. With `--json --yes --revision VALUE`, stdout carries one JSON result and stderr stays empty, including for a stale revision (nonzero exit). Quote JSON arrays in your shell. Group, member and expense IDs come from list or create results.
 
 ```sh
 split-finance groups create --name Weekend --self Alex --kind trip --currency USD --placeholders '["Maya"]'
@@ -100,13 +100,30 @@ split-finance settle up --group "$GROUP" --from "$MAYA" --to "$ALEX" --amount 7.
 split-finance activity --group "$GROUP"
 ```
 
-Replace sample IDs with the IDs in your group. Enter money as decimal major units. Responses use integer minor units, so USD 24.50 appears as `2450`. Balances stay separate by currency. Equal splits default to every member. For exact and percent splits, supply values in participant order. Use `settle up` to request approval for a payment you made or to record a payment you received. Payments you received are confirmed when you record them. Pending requests appear in `activity` for the payer and recipient and enter the ledger once approved.
+Replace sample IDs with the IDs in your group. Enter money as decimal major units. Responses use integer minor units, so USD 24.50 appears as `2450`. Balances stay separate by currency. Equal splits default to every member. For exact and percent splits, supply values in participant order. Use `payments record` (also spelled `settle up`) after money changes hands. The amount counts immediately once saved. The recipient can acknowledge it or decline it to reverse the payment.
+
+### Processing receipts, recording payments and undoing settlement
+
+`receipts process` marks an expense's receipt reviewed and records that action in history. It is safe to repeat. `expenses show` and `expenses list` expose `receiptProcessed: true`. Item assignment and receipt closing can redistribute shares. Marking a receipt processed never does.
+
+Balance-changing CLI commands return a preview by default. Review the amount, members, currency and revision. Repeat the same command with `--yes --revision VALUE` to save. A stale revision requires a new preview. Each revision belongs to one operation. In these fictional Best View examples, substitute the IDs from the corresponding group, expense and member lists.
+
+```sh
+split-finance receipts process --group "$GROUP" --expense "$BEST_VIEW"
+split-finance payments record --group "$GROUP" --from "$MAYA" --to "$ALEX" --currency USD --amount 12.50 --json
+split-finance payments record --group "$GROUP" --from "$MAYA" --to "$ALEX" --currency USD --amount 12.50 --json --yes --revision "$PAYMENT_REVISION"
+split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json
+split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json --yes --revision "$UNDO_REVISION"
+```
+
+A whole-expense undo restores the outstanding shares of an expense marked handled, including marks from older clients. For a specific handled amount, list `expenses handled-amounts` and add `--report REPORT_ID` to both undo commands. The reporter or creditor can reverse that report even after approval. The original report, decision, reversal and independent payments remain in the ledger history. Group payments have no expense allocation, so undo never matches payments by amount or name.
+
 
 Use `groups create --kind trip --start YYYY-MM-DD --end YYYY-MM-DD` for a scheduled trip or `--kind home` for an ongoing group. Use `groups update --kind` to change the type. In a trip, `expenses add` and `expenses edit` accept `--phase pre|during|post` to override the date-based phase. On edit, `--phase auto` restores the automatic phase. Use the same phase values with `expenses list` to filter the list. The matching MCP tools accept a `phase` argument. Pass `--reason` on a group type or expense phase edit to include a reason in `split-finance history`.
 
 The expense list includes the date, payer names and a `shortID` accepted by `expenses show`. Foreign expenses use a saved trip rate when available. To override it, pass the group currency per unit of expense currency, for example `--currency BRL --rate 0.18` in a USD group. Without either rate, the result warns that the expense uses a separate balance. The `exchange` object records the rate, source and rate date. Imported expenses keep their original transaction date. A rate provider can return an earlier published date on weekends or holidays.
 
-Any active group member can edit a group expense. Only the recorder can delete it. Preview first. Pass the returned revision to commit that exact change. A stale revision fails. Edit previews show both expense states, including attached receipt photos and the recurrence schedule. Use `--json` for machine-readable output. A confirmed edit prints just the result. A confirmed deletion prints the preview to stderr. Use `--category Lodging` for overnight stays. The category flag also accepts custom labels from the group. The recorder can recategorize a refund with a category-only edit.
+Any active group member can edit a group expense. Only the recorder can delete it. Preview first. Pass the returned revision to commit that exact change. A stale revision fails. Edit previews show both expense states, including attached receipt photos and the recurrence schedule. Use `--json` for machine-readable output. A confirmed edit prints just the result. A confirmed deletion also prints only its result. Use `--category Lodging` for overnight stays. The category flag also accepts custom labels from the group. The recorder can recategorize a refund with a category-only edit.
 
 ```sh
 split-finance expenses edit --group "$GROUP" --expense "$EXPENSE" --title "Dinner for two"
@@ -133,7 +150,7 @@ For a lodging edit, use `--stays` to update the guest’s dates and check the ba
 split-finance groups create --name Lisbon --self Alex --start 2026-12-01 --end 2026-12-05 --description "Pastéis tour"
 split-finance groups update --group "$GROUP" --name "Lisbon 2026" --end none --simplify off
 split-finance groups archive --group "$GROUP"                       # --action restore
-split-finance groups leave --group "$GROUP"                         # preview, then --yes
+split-finance groups leave --group "$GROUP"                         # preview, then --yes --revision VALUE
 split-finance groups delete --group "$GROUP"                        # creator only, preview and revision
 split-finance groups delete --group "$GROUP" --yes --revision "$REVISION"
 split-finance members remove --group "$GROUP" --member "$JO"        # archive: keeps history, out of new splits
@@ -190,14 +207,12 @@ The CLI uses the same CSV parser as the web importer. It accepts localized expor
 ```sh
 split-finance import splitwise --file trip.csv
 split-finance import splitwise --file trip.csv --me Harris --preview
-split-finance import splitwise --file trip.csv --me Harris
+split-finance import splitwise --file trip.csv --me Harris --yes --revision "$IMPORT_REVISION"
 ```
 
 First find your name in the CSV. Use `--preview` to check the destination, dates, currencies, and how each person maps to a Split member. Pass `--group ID` to import into an existing group. Use `--mapping '{"Maya":"MEMBER_ID"}'` to link another person to a member in that group. Unmapped people become placeholders. If the preview suggests matches, review them and pass the ones you want in `--mapping`.
 
-A single-file import prompts for confirmation in an interactive terminal. Pass `--yes` to confirm ahead of time. For scripts and MCP, run a preview, review it, then send the import without `preview` after confirmation.
-
-Repeat `--file` to process several exports. The options apply to every file, so run separate commands if names, mappings, or destinations differ. Preview a batch with `--preview` before saving. Each file reports its own result and successful imports are saved independently.
+A single-file import returns its plan and revision. Confirm with `--yes --revision VALUE`. Repeat `--file` to preview several exports with the same options. Confirm each file separately with its own revision.
 
 ## Shared group settings
 
@@ -300,7 +315,7 @@ args = ["mcp"]
 
 **Claude Code**: `claude mcp add split -- "$(command -v split-finance)" mcp`.
 
-Restart the client and request `groups_list`. Through the local `split-finance mcp` server, `photos` may be absolute file paths. The bridge converts HEIC/PNG and shrinks them before upload. For `expenses_edit`, `expenses_delete`, and `groups_delete`, show the user the preview, then send `yes: true` and its `revision` after confirmation.
+Restart the client and request `groups_list`. Through the local `split-finance mcp` server, `photos` may be absolute file paths. The bridge converts HEIC/PNG and shrinks them before upload. For each tool with a revision argument, show the preview and then send `yes: true` and its `revision` after confirmation.
 
 **Remote MCP** uses Streamable HTTP at `https://split-api.yoinklabs.dev/mcp`. Create a token in **AI & CLI → Manage access** in the Split web app. Configure the client to send `Authorization: Bearer <token>`. Revoke the token from the same page. For example, Codex can read the token from its process environment.
 
@@ -347,8 +362,7 @@ split-finance expenses combination activity --group GROUP
 The default is an equal split among active group members. Use `--participants`
 to choose who shares and `--mode` and `--values` for a custom allocation.
 The CLI shows the combined expense and asks before saving. Use `--dry-run` to
-show the preview only, or `--yes` (`-y`) to save without a prompt. Use one of those
-flags when stdin is redirected. The saved summary includes the new ID, and
+show the preview only, or `--yes --revision VALUE` to save a reviewed preview without a prompt. Redirected stdin defaults to a preview. The saved summary includes the new ID, and
 `--json` returns the full expense.
 
 In MCP, call `expenses_combine` to preview, then repeat with `yes: true` and the

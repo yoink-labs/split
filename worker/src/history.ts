@@ -5,19 +5,30 @@ type Context = { actor: string | null; action: string; reason: string | null };
 
 // D1 batches are atomic and serialized. The trigger context exists only inside
 // the batch that owns it, including writes made by existing SQLite triggers.
-export function historyDatabase(db: D1Database, context: Context): D1Database {
+export type RevisionCheck = { group: string; version: number };
+export const reviewedRequests = new WeakMap<Request, RevisionCheck>();
+
+export function historyDatabase(db: D1Database, context: Context | null, check?: RevisionCheck): D1Database {
   const prepared = new WeakMap<D1PreparedStatement, { statement: D1PreparedStatement; write: boolean }>();
   const batch = async <T>(statements: D1PreparedStatement[]) => {
     const resolved = statements.map(s => prepared.get(s) ?? { statement: s, write: true });
     const sql = resolved.map(s => s.statement);
     if (!resolved.some(s => s.write)) return db.batch<T>(sql);
+    const guard = check ? [db.prepare('INSERT INTO cli_revision_check(group_id,version) VALUES (?,?)')
+      .bind(check.group,check.version)] : [];
     const results = await db.batch<T>([
-      db.prepare('INSERT INTO history_context(id,actor,action,reason) VALUES (1,?,?,?)')
-        .bind(context.actor, context.action, context.reason),
+      ...guard,
+      ...(context ? [db.prepare('INSERT INTO history_context(id,actor,action,reason) VALUES (1,?,?,?)')
+        .bind(context.actor, context.action, context.reason)] : []),
       ...sql,
-      db.prepare('DELETE FROM history_context WHERE id=1'),
-    ]);
-    return results.slice(1, -1);
+      ...(context ? [db.prepare('DELETE FROM history_context WHERE id=1')] : []),
+    ]).catch(error => {
+      if (String(error).includes('stale CLI revision')) throw new HTTPError(409,'Review a fresh preview before confirming.');
+      throw error;
+    });
+    const writes=results.slice(guard.length + (context ? 1 : 0),context ? -1 : undefined);
+    if (writes.some(result=>result.meta.changes)) check=undefined;
+    return writes;
   };
   function wrap(statement: D1PreparedStatement, write: boolean): D1PreparedStatement {
     const proxy = new Proxy(statement, {
@@ -55,7 +66,7 @@ export function historyEnv(request: Request, env: Env, actor: string): Env {
       throw new InputError('Use up to 500 characters for the reason.');
     context.reason = value.reason.trim() || null;
   });
-  return { ...env, DB: historyDatabase(env.DB, context) };
+  return { ...env, DB: historyDatabase(env.DB, context, reviewedRequests.get(request)) };
 }
 
 type HistoryRow = {

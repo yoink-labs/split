@@ -1,15 +1,18 @@
+import { groupAliases } from '../refunds';
+import { resolveEntry } from '../people';
+import { processReceipt, reverseHandledAmount } from './expenseCorrections';
 import { expenseTripPhase, groupKind, tripPhases, type GroupSchedule, type TripPhase } from '../tripPhases';
 import type { openDisputes } from '../disputes';
-import { historyDatabase } from '../history';
+import { historyDatabase, reviewedRequests } from '../history';
 import {settlementEntry} from '../exchange';
 import {convert, FxCache, impliedRate, rateE8 as parseRate, type Exchange} from '../fx';
 import { breakdown, consumptionReport, entryItems, grossItems, itemRefund, itemSplit, type Bill } from '../items';
 import { exportSettlements } from '../financeExport';
 import { exportGroup } from './export';
-import { refundRoom, refundsOf } from '../refundMath';
+import { adjustedEntry, refundRoom, refundsOf } from '../refundMath';
 import { deleteGroup } from '../social';
 import { importGroupID, parseSplitwise, type SplitwiseGroup } from '../splitwiseCsv';
-import { tools } from '../../../cli/lib/catalog.mjs';
+import { tools, reviewedWrites } from '../../../cli/lib/catalog.mjs';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { fingerprint, HTTPError, optionalDay } from '../http';
@@ -266,11 +269,25 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (!validate) throw new HTTPError(404, 'Unknown Split command.');
   const checked = validate(input);
   if (!checked.valid) throw new InputError(checked.errorMessage);
+  if (name==='payments_record') name='settle_up';
   const a = checked.data;
+  const reviewing = reviewedWrites.has(name)
+    && (!['expenses_handled-amounts','expenses_handled-response'].includes(name) || a.action);
+  let check: {group:string; version:number} | undefined;
+  let revision: string | undefined;
+  const {yes, revision: supplied, preview: _preview, ...intent} = a;
+  async function review(groupID: string, invited=false) {
+    const version = await env.DB.prepare(`SELECT COALESCE(MAX(id),0) AS version FROM change_history
+      WHERE group_id=? AND (? OR EXISTS(SELECT 1 FROM members WHERE group_id=? AND user_id=? AND removed_at IS NULL))`)
+      .bind(groupID,invited ? 1 : 0,groupID,user).first<number>('version') ?? 0;
+    check = {group:groupID,version};
+    revision = await fingerprint([user,name,groupID,version,Object.entries(intent).sort(([x],[y])=>x.localeCompare(y))]);
+  }
   async function ledger<T>(path: string, data?: unknown): Promise<T> {
     const req = new Request(env.APP_URL + path, data === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
+    if (data !== undefined && check) reviewedRequests.set(req,check);
     return (await handle(req, env, user)).json<T>();
   }
   if (name === 'history') {
@@ -296,7 +313,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const mine = roster.find(m => m.userID === user);
     for (const p of people) if (p.memberID && !roster.some(m => m.id === p.memberID))
       throw new InputError(target ? 'Map ' + p.name + ' to a member ID from members list for ' + target.name + '.' : 'Mapping needs an existing group. Add group, or omit mapping to create placeholders.');
-    if (!a.me) return { ...base, target: target ? { id: target.id, name: target.name } : 'new group',
+    if (!a.me && !a.group) return { ...base, target: target ? { id: target.id, name: target.name } : 'new group',
       next: 'Tell Split which name is you: run this again with me set to one of ' + parsed.members.join(', ') + '.' };
     // Suggestions are exact, unique name matches against members nobody else maps to. They are never applied for you.
     const taken = new Set(people.flatMap(p => p.memberID ? [p.memberID] : []));
@@ -337,6 +354,12 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       if (url.origin !== new URL(env.APP_URL).origin || !/^\/join\/[^/]+$/.test(url.pathname)) throw new InputError('Enter a link from this Split server.');
       token = url.pathname.slice(6);
     }
+    if (reviewing) {
+      const seat=await ledger<{groupID:string;memberID:string|null}>('/v1/join',{token,preview:true});
+      await review(seat.groupID,true);
+      if (!yes) return {preview:true,revision,...seat,action:seat.memberID ? 'Claim the invited seat and its history.' : 'Join the group.'};
+      if (supplied!==revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+    }
     return ledger('/v1/join', { token });
   }
   if (name === 'profile_avatar') return ledger('/v1/profile/avatar', { avatarURL: a.avatar === 'none' ? null : a.avatar });
@@ -351,8 +374,11 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const counts = new Map<string, number>();
     for (const r of parsed.rows) counts.set(r.currency, (counts.get(r.currency) ?? 0) + 1);
     const currency = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'USD';
-    // Released clients import as soon as they name themselves or a group; keep that, and plan on request.
-    if (a.preview || (!a.me && !a.group)) return importPlan(a, parsed, people, Object.fromEntries(counts), currency);
+    await review(a.group ?? await importGroupID(parsed.fingerprint,user));
+    const plan = await importPlan(a,parsed,people,Object.fromEntries(counts),currency);
+    if (!a.me && !a.group) return {...plan,revision};
+    if (!yes || a.preview) return {...plan,revision,next:'Review this plan, then apply with --yes --revision ' + revision};
+    if (supplied !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
     const body = a.group ? { groupID: a.group, people, rows: parsed.rows }
       : { group: { id: await importGroupID(parsed.fingerprint, user), name: (a.name ?? parsed.name).slice(0, 80), kind: a.kind ?? 'trip', currency }, people, rows: parsed.rows };
     return ledger('/v1/import/splitwise', body);
@@ -363,6 +389,14 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (name === 'friends_request') return ledger('/v1/friends/requests', { email: a.email, userID: a.user });
   if (name === 'friends_remove') return ledger('/v1/friends/' + encodeURIComponent(a.user!) + '/remove', {});
   if (name === 'invitations_list') return ledger('/v1/invitations');
+  if (name==='invitations_accept' && reviewing) {
+    const {invitations}=await ledger<{invitations:{id:string;groupID:string;kind:string}[]}>('/v1/invitations');
+    const invitation=invitations.find(i=>i.id===a.invitation);
+    if (!invitation) throw new HTTPError(404,'Invitation unavailable.');
+    await review(invitation.groupID,true);
+    if (!yes) return {preview:true,revision,invitation};
+    if (supplied!==revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+  }
   if (name === 'invitations_accept' || name === 'invitations_decline')
     return ledger(`/v1/invitations/${a.invitation}/${name === 'invitations_accept' ? 'accept' : 'decline'}`, {});
   if (name === 'profile_discoverable') return a.discoverable === undefined
@@ -376,6 +410,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const path = name === 'disputes_list' ? '/v1/disputes' : '/v1/disputes/activity';
     return ledger(path + (a.group ? '?group=' + encodeURIComponent(a.group) : ''));
   }
+  if (reviewing || ['expenses_edit','expenses_delete','expenses_combine','groups_delete'].includes(name)) await review(a.group);
   const snapshot = await ledger<{groups: Group[]; entries: SnapshotEntry[]; settlementRequests?: (Entry & { reporterMemberID: string | null; reportedAt: string })[]; paymentMethods?: unknown[]; disputes?: Awaited<ReturnType<typeof openDisputes>>}>('/v1/snapshot');
   if (name === 'profile_payment') {
     if (a.methods === undefined) return { methods: snapshot.paymentMethods ?? [] };
@@ -401,6 +436,119 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     ...(entry.splits.some(s => s.nights !== undefined) ? {splitMode: 'nights', nightRate: nightRate(entry)} : {}),
     ...(entry.exchange ? { settlementAmount: settlementEntry(entry).amount } : {})
   });
+  const entries = snapshot.entries.filter(e=>e.groupID===group.id);
+  const target = entries.find(e=>e.id===(a.expense ?? a.settlement));
+  function impact(plan: {currency?:string;balanceChanges:Record<string,number>;[field:string]:unknown}) {
+    const currency=plan.currency ?? group!.currency;
+    const net=balances(entries,currency);
+    return {...plan,currency,people:Object.entries(plan.balanceChanges).filter(([,change])=>change!==0)
+      .map(([memberID,change])=>({memberID,name:nameOf(memberID),before:net[memberID] ?? 0,change,after:(net[memberID] ?? 0)+change}))};
+  }
+  const reviewReceipt=reviewing && !yes && ['receipts_people','items_assign','items_close','items_claim'].includes(name);
+  if (reviewing) {
+    if (!members.some(m=>m.userID===user && !m.removed)) throw new HTTPError(404,'Group unavailable.');
+    if (yes && supplied !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+    if (a.expense && !target) throw new HTTPError(404,'Entry not found.');
+    if (name==='expenses_unsettle' && target && a.report) {
+      const {reports}=await ledger<{reports:{id:string;actor:string;creditor:string;debtor:string;amount:number;currency:string;reversed:boolean;decision:string|null}[]}>(
+        '/v1/entries/'+target.id+'/handled-amounts');
+      const report=reports.find(r=>r.id===a.report);
+      if (!report || report.reversed || report.decision==='decline') throw new HTTPError(409,'Choose an active handled amount.');
+      const viewer=members.find(m=>m.userID===user && !m.removed)!.id;
+      if (report.actor!==user && viewer!==report.creditor) throw new HTTPError(403,'Only the reporter or creditor can undo this amount.');
+      if (!yes) return impact({preview:true,revision,expense:target.id,title:target.title,report:a.report,currency:report.currency,
+        balanceChanges:report.debtor===report.creditor || (target.handled && !target.handledBaseline)
+          ? {} : {[report.debtor]:-report.amount,[report.creditor]:report.amount}});
+      await reverseHandledAmount(env,user,group.id,target.id,a.report,check!);
+      return {expense:target.id,report:a.report,reversed:true};
+    }
+    if (name==='expenses_unsettle' && (!target?.handled || target.kind!=='expense'))
+      throw new InputError('Choose an expense marked handled outside Split, or specify a handled amount with --report.');
+    if (!yes && !reviewReceipt) {
+      const {photos, ...args} = intent;
+      const plan = {preview:true,operation:name,revision,arguments:args,...(photos ? {photoCount:photos.length} : {}),
+        ...(target ? {expense:target.id,title:target.title,currency:target.exchange?.target ?? target.currency} : {})};
+      if (target && (name==='expenses_unsettle' || name==='expenses_handled')) {
+        const handled=name==='expenses_handled' && a.state!=='unhandled';
+        return impact({...plan,handled,balanceChanges:expenseBalanceChanges(target,{...target,handled})});
+      }
+      if (target && name==='expenses_uncombine') {
+        const rows=await env.DB.prepare(`SELECT e.payload FROM expense_combinations c
+          JOIN json_each(c.sources) source JOIN entries e ON e.id=source.value
+          WHERE c.entry_id=? AND c.undone_at IS NULL AND e.group_id=?
+          AND EXISTS(SELECT 1 FROM members WHERE group_id=e.group_id AND user_id=? AND removed_at IS NULL)`)
+          .bind(target.id,group.id,user).all<{payload:string}>();
+        if (!rows.results.length) throw new HTTPError(404,'Combined expense not found.');
+        const aliases=await groupAliases(env.DB,group.id);
+        const sources=rows.results.map(r=>resolveEntry(JSON.parse(r.payload),aliases));
+        const before=balances([target],target.currency), after=balances(sources,target.currency);
+        return {...plan,sources:sources.map(e=>({id:e.id,title:e.title})),
+          balanceChanges:Object.fromEntries([...new Set([...Object.keys(before),...Object.keys(after)])]
+            .map(id=>[id,(after[id] ?? 0)-(before[id] ?? 0)]))};
+      }
+      if (name==='members_link') {
+        const placeholder=members.find(m=>m.id===a.member && !m.userID && !m.removed);
+        if (!placeholder) throw new InputError('Choose an active placeholder.');
+        const kept=members.find(m=>m.userID===a.user);
+        return {...plan,placeholder,keptMemberID:kept?.id ?? placeholder.id,
+          balancesByCurrency:[...new Set(entries.map(e=>e.exchange?.target ?? e.currency))].map(currency=>{
+            const amount=balances(entries,currency)[placeholder.id] ?? 0;
+            return {currency,balanceChanges:kept ? {[placeholder.id]:-amount,[kept.id]:amount} : {}};
+          })};
+      }
+      if (name==='expenses_dispute' || name==='disputes_dismiss' || name==='disputes_withdraw' || name==='expenses_pending')
+        return {...plan,pending:name==='expenses_dispute' || (name==='expenses_pending' && a.state!=='confirmed'),balanceChanges:{}};
+      if (name==='groups_leave') return {...plan,action:'Leave '+group.name,deletesGroup:members.filter(m=>m.userID && !m.removed).length<=1};
+      if (target && name==='expenses_handled-response') return {...plan,balanceChanges:a.action==='decline'
+        ? expenseBalanceChanges(target,{...target,handled:false}) : {}};
+      if (target && name==='expenses_handled-amounts') {
+        const {reports,options}=await ledger<{reports:{id:string;debtor:string;creditor:string;amount:number;currency:string;decision:string|null;reversed:boolean}[];
+          options:{debtor:string;creditor:string;amount:number;currency:string}[]}>('/v1/entries/'+target.id+'/handled-amounts');
+        const prior=reports.find(r=>r.id===a.report);
+        if (!a.report) throw new InputError('Provide the report ID.');
+        if (a.action==='report' && !prior) {
+          const option=options.find(o=>o.creditor===a.receiver && o.currency===a.currency);
+          const amount=minor(a.amount ?? '0');
+          if (!option || amount<=0 || amount>option.amount) throw new InputError('Review the remaining amount you owe on this expense.');
+          return {...plan,balanceChanges:{[option.debtor]:amount,[option.creditor]:-amount}};
+        }
+        if (!prior) throw new InputError('Choose an existing report.');
+        return {...plan,balanceChanges:a.action==='decline' && !prior.reversed && !prior.decision
+          ? {[prior.debtor]:-prior.amount,[prior.creditor]:prior.amount} : {}};
+      }
+      if (target && name==='expenses_resolve' && a.action==='adjust')
+        return {...plan,balanceChanges:expenseBalanceChanges(target,adjustedEntry(target,minor(a.amount ?? '0')))};
+      if (name==='settlements_respond') {
+        const payment=await env.DB.prepare(`SELECT s.status FROM settlement_requests s
+          JOIN members m ON m.group_id=s.group_id AND m.user_id=? AND m.removed_at IS NULL
+          LEFT JOIN member_aliases alias ON alias.member_id=s.recipient_id
+          WHERE s.id=? AND s.group_id=? AND m.id=COALESCE(alias.canonical_id,s.recipient_id)`)
+          .bind(user,a.settlement,group.id).first<string>('status');
+        if (!payment) throw new HTTPError(403,'Only the payment recipient can respond.');
+        if (payment!=='pending' && payment!==(a.action==='approve' ? 'approved' : 'declined'))
+          throw new HTTPError(409,'This payment report has already been resolved.');
+        const change=a.action==='decline' && target && payment==='pending' ? balances([target],target.currency) : {};
+        return {...plan,balanceChanges:Object.fromEntries(Object.entries(change).map(([id,n])=>[id,-n]))};
+      }
+      if (name==='settle_up') {
+        if (!minor(a.amount!)) throw new InputError('Enter a positive payment amount.');
+        if (a.from===a.to || [a.from,a.to].some(id=>!members.some(m=>m.id===id && !m.removed)))
+          throw new InputError('Choose two different active group members.');
+        return impact({...plan,from:nameOf(a.from),to:nameOf(a.to),currency:a.currency ?? group.currency,
+          balanceChanges:{[a.from]:minor(a.amount!),[a.to]:-minor(a.amount!)}});
+      }
+      if (name==='expenses_add' || name==='refunds_add' || (name==='expenses_resolve' && a.action==='refund')) {
+        const entry=name==='expenses_add' ? makeExpense(a,group) : makeRefund(a,group,entries,target);
+        const currency=entry.exchange?.target ?? entry.currency;
+        return impact({...plan,currency,balanceChanges:balances([entry],currency)});
+      }
+      return plan;
+    }
+  }
+  if (name==='receipts_process') {
+    await processReceipt(env,user,group.id,a.expense);
+    return {expense:a.expense,processed:true};
+  }
   if(name==='groups_default_split') {
     if(a.weights.length!==a.participants?.length) throw new InputError('Supply one weight per member.');
     return ledger('/v1/groups/'+group.id+'/default-split',{weights:Object.fromEntries(a.participants.map((id,i)=>[id,a.weights[i]]))});
@@ -426,10 +574,10 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       comment: a.comment,
     });
   }
-  if(name==='expenses_handled') {
+  if(name==='expenses_handled' || name==='expenses_unsettle') {
     const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
     if(!e) throw new HTTPError(404,'Expense not found.');
-    const handled = a.state !== 'unhandled';
+    const handled = name==='expenses_handled' && a.state !== 'unhandled';
     await ledger('/v1/entries/'+e.id+'/handled',{handled});
     return { id: e.id, handled };
   }
@@ -454,7 +602,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     return { id: e.id, pending, ...(pending && (a.note ?? e.pendingNote) ? { note: a.note ?? e.pendingNote } : {}) };
   }
   if(name==='expenses_resolve' || name==='refunds_add') {
-    const groupEntries = snapshot.entries.filter(x => x.groupID === group.id);
+    const groupEntries = entries;
     const original = a.expense ? groupEntries.find(x => x.id === a.expense) : undefined;
     if(a.expense && (!original || original.kind !== 'expense')) throw new HTTPError(404,'Expense not found.');
     if(name==='refunds_add') {
@@ -509,7 +657,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     if (!group.canDelete) throw new HTTPError(403, 'Only the active group creator can delete this group.');
     const history = snapshot.entries.filter(e => e.groupID === group.id)
       .map(e => { const { likeCount, likedByMe, commentCount, ...rest } = e as Entry & { editable: boolean; likeCount?: number; likedByMe?: boolean; commentCount?: number }; return rest; });
-    const revision = await fingerprint(['groups_delete', group, history]);
+    const revision = await fingerprint(['groups_delete', group, history,check?.version]);
     const preview = { preview: true, action: 'Delete ' + group.name + ' and its history for every member. This cannot be undone.',
       group: group.id, name: group.name, members: members.filter(m => !m.removed).map(m => m.name),
       expenses: history.filter(e => e.kind === 'expense').length, settlements: history.filter(e => e.kind === 'settlement').length,
@@ -517,7 +665,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       next: 'Export the group first if you want a copy. Confirm with yes and this revision.' };
     if (!a.yes) return preview;
     if (a.revision !== revision) throw new HTTPError(409, 'This group changed or the preview is missing. Review a fresh preview before deleting.');
-    await deleteGroup({ ...env, DB: historyDatabase(env.DB, {actor:user,action:'delete',reason:null}) }, group.id, user, { name: group.name, members: members.filter(m => !m.removed).map(m => ({ id: m.id, name: m.name })),
+    await deleteGroup({ ...env, DB: historyDatabase(env.DB, {actor:user,action:'delete',reason:null},check) }, group.id, user, { name: group.name, members: members.filter(m => !m.removed).map(m => ({ id: m.id, name: m.name })),
       expenses: preview.expenses, settlements: preview.settlements, receipts: preview.receipts });
     return { deleted: true, id: group.id, name: group.name };
   }
@@ -593,8 +741,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const editPayload = draft && { original, entry: { ...draft, phase: a.phase === 'auto' ? null : draft.phase }, reason:a.reason, disputeReply:a.disputeReply };
     const checked = editPayload && await ledger<{entry:Entry;balanceChanges:Record<string,number>}>(`/v1/entries/${before.id}/edit-preview`,editPayload);
     const after = checked ? checked.entry : null;
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([name,before,after,a.reason ?? null,...(a.disputeReply !== undefined ? [a.disputeReply] : [])])));
-    const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+    const revision = await fingerprint([name,before,after,a.reason ?? null,a.disputeReply ?? null,check?.version]);
     // Keep the stored representation in the revision, and present nights and member names as in expenses_show.
     const editDetails = (entry: Entry) => ({
       ...entry, ...expenseDetails(entry), phaseOverride: entry.phase,
@@ -607,7 +754,12 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       after: editDetails({ ...after, receiptIDs: before.receiptIDs }),
     };
     if (!a.yes) {
-      if (!edit) return { preview: true, before, after: null, revision };
+      if (!edit) {
+        const currency=before.exchange?.target ?? before.currency;
+        const balanceChanges=Object.entries(balances([before],currency)).filter(([,n])=>n!==0)
+          .map(([memberID,amount])=>({memberID,name:nameOf(memberID),amount:-amount}));
+        return {preview:true,before,after:null,currency,balanceChanges,revision};
+      }
       // These fields are stored outside the editable entry payload.
       const { recurrence, editable, commentCount, likeCount, likedByMe } = before;
       return { preview: true, before: edit.before,
@@ -618,7 +770,6 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     await ledger(`/v1/entries/${before.id}/${action}`, editPayload ?? {original,reason:a.reason});
     return { applied: true, id: a.expense, category: after?.category, phase: after && expenseTripPhase(group,after), ...edit };
   }
-  const entries = snapshot.entries.filter(e => e.groupID === group.id);
   if (name === 'groups_export') {
     const comments = a.format === 'json' ? Object.fromEntries(await Promise.all(entries.filter(e => (e as {commentCount?:number}).commentCount)
       .map(async e => [e.id, (await ledger<{comments:unknown[]}>('/v1/entries/'+e.id+'/comments')).comments]))) : {};
@@ -702,8 +853,14 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const e=entries.find(e=>e.id===a.expense);
     if(!e) throw new HTTPError(404,'Expense not found.');
     const path='/v1/entries/'+e.id;
+    const receiptChange=async (action:string, data:object) => {
+      if (!reviewReceipt) return ledger(path+'/'+action,data);
+      const result=await ledger<{entry?:Entry}>(path+'/'+action,{...data,preview:true});
+      return impact({preview:true,revision,expense:e.id,title:e.title,currency:e.exchange?.target ?? e.currency,
+        balanceChanges:result.entry ? expenseBalanceChanges(e,result.entry) : {}});
+    };
     if(name==='receipts_reopen') return ledger(path+'/reopen',{});
-    if(name==='receipts_people') return ledger(path+'/receipt-people',{add:a.add??[],remove:a.remove??[]});
+    if(name==='receipts_people') return receiptChange('receipt-people',{add:a.add??[],remove:a.remove??[]});
     if(name==='receipts_list') return e.receiptIDs??[];
     if(name==='items_list') {
       return {expense:e.id,title:e.title,currency:e.currency,payer:e.paidBy,closed:e.bill?.closed ?? true,tax:e.bill?.tax ?? 0,tip:e.bill?.tip ?? 0,receiptIDs:e.receiptIDs??[],
@@ -714,20 +871,20 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       return {mimeType:'image/jpeg',data:base64(new Uint8Array(await res.arrayBuffer()))};
     }
     if(name==='receipts_move') return ledger(path+'/receipts/'+a.photo+'/move',{entryID:a.to==='inbox' ? null : a.to});
-    if(name==='items_close') return ledger(path+'/close',{memberIDs:a.participants??members.filter(m=>!m.removed).map(m=>m.id)});
+    if(name==='items_close') return receiptChange('close',{memberIDs:a.participants??members.filter(m=>!m.removed).map(m=>m.id)});
     const item=e.bill?.items.find(i=>i.id===a.item);
     if(!item) throw new HTTPError(404,'Item not found.');
     if(name==='items_assign') {
       const ids=a.participants ?? [];
       const shares=shareMap(ids,a.shares);
       const reset=Object.fromEntries(ids.map(id=>[id,100]));
-      return ledger(path+'/claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,shares:shares??reset});
+      return receiptChange('claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,shares:shares??reset});
     }
     const claimant=a.member??members.find(m=>m.userID===user)!.id;
     const ids=a.action==='remove' ? item.memberIDs.filter(id=>id!==claimant) : [...new Set([...item.memberIDs,claimant])];
     if(a.action==='remove' && a.share!==undefined) throw new InputError('Shares apply when adding a claimant.');
     const shares=a.action!=='remove' && a.share!==undefined ? {[claimant]:weight(a.share)} : undefined;
-    return ledger(path+'/claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,mergeEdits:true,...(shares?{shares}:{})});
+    return receiptChange('claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,mergeEdits:true,...(shares?{shares}:{})});
   }
   if (name === 'expenses_list') {
     const expenses = entries.filter(e => e.kind === 'expense' || e.kind === 'refund');

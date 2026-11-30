@@ -71,6 +71,28 @@ it('applies a member’s report once, reserves decisions for the creditor and re
   ]);
 });
 
+it('undoes only the selected legacy handled amount after approval',async()=>{
+  await setup();
+  await call('alex',amountPath,report('first-amount',1200));
+  await call('alex',amountPath,report('second-amount',1800));
+  await call('amine',amountPath,{action:'approve',report:'first-amount'});
+  await payment('maya',maya,400);
+  const args={group:groupID,expense:lodging.id,report:'first-amount'};
+  const undo=(user:string,flags:object={})=>operate('expenses_unsettle',{...args,...flags},env,user,handle);
+  await expect(undo('observer')).rejects.toMatchObject({status:403});
+  const before=await groupNet();
+  const plan=await undo('alex') as {revision:string;balanceChanges:Record<string,number>};
+  expect(plan.balanceChanges).toEqual({[alex]:-1200,[amine]:1200});
+  await undo('alex',{yes:true,revision:plan.revision});
+  expect(await groupNet()).toEqual({...before,[alex]:before[alex]-1200,[amine]:before[amine]+1200});
+  const {reports}=await (await call('amine',amountPath)).json<{reports:unknown[]}>();
+  expect(reports).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:'first-amount',decision:'approve',reversed:true,canRespond:false}),
+    expect.objectContaining({id:'second-amount',reversed:false,canRespond:true}),
+  ]));
+  await expect(undo('alex',{yes:true,revision:plan.revision})).rejects.toMatchObject({status:409});
+});
+
 it('shows exact changes to a paid lodging stay and keeps handled amounts and unallocated group repayments through repeated edits',async()=>{
   await setup();
   await call('alex',amountPath,report('alex-partial',2000));

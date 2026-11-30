@@ -2,7 +2,7 @@ import {env} from 'cloudflare:test';
 import {beforeEach,it,expect} from 'vitest';
 import worker, {handle} from '../src/index';
 import {manageDevices} from '../src/cli/devices';
-import {operate} from '../src/cli/operations';
+import {fixtureOperation as operate} from './cliFixtures';
 import {Entry} from '../src/ledger';
 import {Bill,breakdown,grossItems,itemSplit} from '../src/items';
 

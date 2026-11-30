@@ -169,6 +169,7 @@ export async function purchaseRoute(req:Request,env:Env,user:string,ownExpensesO
     if(action==='close' && !bill.closed) throw new InputError('Receipt items, tax and tip must match the expense total.');
   }
   const guard=await refundedExpenseGuard(env.DB,entry,aliases);
+  if (b.preview===true) return json({entry});
   const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=? AND id NOT IN (SELECT entry_id FROM deleted_entries)
     AND EXISTS (SELECT 1 FROM members WHERE group_id=entries.group_id AND user_id=? AND removed_at IS NULL)${guard?' AND '+guard.sql:''}`)
     .bind(JSON.stringify(entry),id,row.payload,user,...(guard?.binds??[])).run();

@@ -4,7 +4,7 @@ import { handle } from '../src/index';
 import { balances, type Entry } from '../src/ledger';
 import { breakdown } from '../src/items';
 import { importedBalances, parseSplitwise, reconcile } from '../src/splitwiseCsv';
-import { operate } from '../src/cli/operations';
+import { fixtureOperation as operate } from './cliFixtures';
 import { adjustedEntry, proportionalCredits, refundRoom, refundsOf } from '../src/refundMath';
 import casesJSON from '../../fixtures/refunds/cases.json?raw';
 

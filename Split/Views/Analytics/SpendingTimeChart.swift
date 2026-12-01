@@ -203,14 +203,17 @@ struct SpendingTimeChart: View {
     }
 
     private var legendView: some View {
-        LegendLayout(spacing: 8, lineSpacing: 4) {
+        // Chips are 32pt tall so wrapped rows sit close together; a 44pt
+        // minimum here left a gap the size of a row between them.
+        LegendLayout(spacing: 4, lineSpacing: 2) {
             ForEach(stackIDs, id: \.self) { id in
                 Button {
                     category = category == id ? nil : id
                 } label: {
                     swatch(AnalyticsCategory.meta(id))
-                        .padding(.horizontal, 6)
-                        .frame(minHeight: HitTarget.minimum)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 32)
+                        .contentShape(Capsule())
                         .background(category == id ? Palette.ink.opacity(0.10) : .clear, in: Capsule())
                 }
                 .buttonStyle(.plain)

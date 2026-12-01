@@ -442,13 +442,21 @@ struct BalanceHero: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Set on a row of side-by-side cards so each fills the row's height
+    /// instead of ending at its own content.
+    @Entry var cardFillsHeight = false
+}
+
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
+    @Environment(\.cardFillsHeight) private var fillsHeight
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
+            .environment(\.cardFillsHeight, false)
             .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.line))
     }

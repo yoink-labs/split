@@ -176,12 +176,21 @@ struct GroupReceiptsView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.amber)
                 }
-                Text(entry.splits.compactMap { split in
+                let people = entry.splits.compactMap { split in
                     group.members.first { $0.id == split.memberID }?.name
-                }.joined(separator: ", "))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                }
+                if !people.isEmpty {
+                    // Faces and a count instead of a wrapped list of every name.
+                    HStack(spacing: 8) {
+                        AvatarStack(names: people, size: 24, limit: 4, ring: Palette.card, onRing: Palette.ink)
+                        Text(people.count == 1 ? people[0] : "\(people.count) people")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(people.joined(separator: ", "))
+                }
             }
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))

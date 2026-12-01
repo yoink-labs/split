@@ -10,6 +10,10 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- iOS crash reporting through Sentry, for TestFlight builds only: errors and crashes, no tracing, replay, screenshots or personal info. Turn it off under You › Privacy › Send crash reports. It stays off in Debug, the Simulator and any build without a DSN.
+
+- Split CLI 0.5.0 previews balance changes before confirmation, records payments between named people, marks receipts processed, and can undo a whole-expense or individual handled report.
+
 - Finance expense rows include group member IDs and display names for payer and split attribution in Ledgerly.
 
 - Activity and change history use your device’s timezone on web, iOS, and in the CLI. Web and iOS use local day boundaries for Activity filters and keep the recorded dates for expenses, trips, and stays.

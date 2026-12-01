@@ -22,6 +22,8 @@
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<false/>
 	</dict>
+	<key>SentryDSN</key>
+	<string>$(SENTRY_DSN)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Photograph a receipt to share its items with your Split group.</string>
 </dict>

@@ -14,16 +14,29 @@ struct CategoryBreakdownCard: View {
         Card {
             VStack(alignment: .leading, spacing: Spacing.s) {
                 SectionHeader(title: "By category", subtitle: AnalyticsFormat.count(report.categories.count, "category", plural: "categories"))
-                if report.total > 0 {
-                    donut
-                        .frame(height: 168)
-                        .frame(maxWidth: .infinity)
-                }
-                VStack(spacing: 2) {
-                    ForEach(report.categories) { category in
-                        row(category)
+                // Donut beside the list when the card is wide, stacked otherwise.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: Spacing.l) {
+                        if report.total > 0 { donut.frame(width: 200, height: 200) }
+                        list.frame(minWidth: 320)
+                    }
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        if report.total > 0 {
+                            donut
+                                .frame(height: 168)
+                                .frame(maxWidth: .infinity)
+                        }
+                        list
                     }
                 }
+            }
+        }
+    }
+
+    private var list: some View {
+        VStack(spacing: 2) {
+            ForEach(report.categories) { category in
+                row(category)
             }
         }
     }

@@ -176,6 +176,7 @@ On macOS file-provider volumes, Xcode may reject Finder metadata when signing a 
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | ADE deployment credentials |
 | `SPLIT_TOKEN`, `SPLIT_API_URL` | Optional CLI environment settings |
 | Clerk publishable key | Public client configuration in [SplitApp.swift](Split/SplitApp.swift) |
+| `SENTRY_DSN` | iOS crash reporting ([CrashReporting.swift](Split/Core/CrashReporting.swift)). Empty in [Config/Base.xcconfig](Config/Base.xcconfig), so Sentry stays off. Set it in the gitignored `Config/Local.local.xcconfig` as `SENTRY_DSN = https:/$()/<key>@<host>/<project>`. Even with a DSN, Sentry runs only in Release builds on a device, and only while **You › Privacy › Send crash reports** is on |
 
 The same Worker serves the API at `split-api.yoinklabs.dev` and the app at `split.yoinklabs.dev`. To use a separate Clerk instance for development, configure its issuer, JWKS, web origin, and matching public key in the client. The Clerk secret must already be provisioned on this Worker. Group email also requires the Worker secrets `RESEND_API_KEY` and `EMAIL_FROM` with a verified sender on `yoinklabs.dev`. Unsubscribe links are signed with `EMAIL_SIGNING_SECRET`, or a key derived from `CLERK_SECRET_KEY` when that is unset. Activity digests go out on the 15-minute cron (`EMAIL_DIGEST_MINUTES` changes the window) and stop at 60 automatic emails a day so the whole app stays under Resend's free 100 a day. Keep credentials in the vault.
 

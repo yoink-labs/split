@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { expect, it } from 'vitest';
 import { handle } from '../src/index';
 import { itemSplit } from '../src/items';
-import { operate } from '../src/cli/operations';
+import { fixtureOperation as operate } from './cliFixtures';
 import { resolveEntry } from '../src/people';
 import { type Entry, validateEntry } from '../src/ledger';
 

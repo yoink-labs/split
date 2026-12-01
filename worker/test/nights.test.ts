@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { expect, it } from 'vitest';
-import { operate } from '../src/cli/operations';
+import { fixtureOperation as operate } from './cliFixtures';
 import { handle } from '../src/index';
 import { allocate, balances, dailyCosts, nightRate, validateEntry, type Entry } from '../src/ledger';
 

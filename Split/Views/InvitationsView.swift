@@ -57,17 +57,27 @@ struct InvitationsView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 if invitation.kind == "friend" {
-                    HStack(spacing: 12) {
+                    let identity = HStack(spacing: 12) {
                         Avatar(name: invitation.inviterName ?? "Split member", size: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(invitation.inviterName ?? "Split member").font(.headline).foregroundStyle(Palette.ink)
-                            Text("Wants to add you as a friend").font(.subheadline).foregroundStyle(.secondary)
+                            Text(invitation.inviterName ?? "Split member").font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
+                            Text("Wants to add you as a friend").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Spacer(minLength: 8)
+                    }
+                    let buttons = HStack(spacing: 10) {
                         Button("Decline") { Task { await answer(invitation, accept: false) } }
                             .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(Palette.ink)
                         Button("Accept") { Task { await answer(invitation, accept: true) } }
                             .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Palette.lime).foregroundStyle(Palette.hero)
+                    }
+                    .fixedSize()
+                    // Side by side when there is room; buttons on their own row on the cover display.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { identity.fixedSize(); Spacer(minLength: 8); buttons }
+                        VStack(alignment: .leading, spacing: 10) {
+                            identity
+                            HStack { Spacer(minLength: 0); buttons }
+                        }
                     }
                 } else {
                     Label("Placeholder linked", systemImage: "link").font(.caption)
@@ -132,20 +142,24 @@ private struct InvitationCard: View {
                         .background(Palette.lime.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
                 }
                 HStack(spacing: 10) {
-                    Text("Expires \(invitation.expirationDate.formatted(date: .abbreviated, time: .omitted))")
+                    Text("Expires \(invitation.expirationDate.formatted(.dateTime.month(.abbreviated).day()))")
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 6)
                     Button("Decline") { respond(false) }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .tint(Palette.ink)
                         .accessibilityLabel("Decline invitation to \(invitation.groupName)")
+                        .fixedSize()
                     Button(working == invitation.id ? "Joining…" : "Accept") { respond(true) }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                         .tint(Palette.lime)
                         .foregroundStyle(Palette.hero)
                         .accessibilityLabel("Accept invitation to \(invitation.groupName)")
+                        .fixedSize()
                 }
                 .disabled(working != nil)
             }

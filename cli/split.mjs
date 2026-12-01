@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { client } from './lib/client.mjs';
-import { tools } from './lib/catalog.mjs';
+import { tools, reviewedWrites } from './lib/catalog.mjs';
 import { serve } from './lib/stdio.mjs';
 import { photoData, resolvePhotos } from './lib/photos.mjs';
 export { photoData };
@@ -25,8 +25,8 @@ function usage(tool) {
     return required.includes(key) ? flag : '[' + flag + ']';
   });
   if (properties.photos) args.push('[--photo PATH ...]');
-  if (tool.name === 'import_splitwise') args.push('[--yes]');
-  if (tool.name === 'expenses_combine') args.push('[--dry-run]');
+  if (properties.revision && !properties.preview) args.push('[--preview]');
+  if (properties.revision) args.push('[--dry-run]');
   if (outputs.has(tool.name)) args.push('[--out PATH]');
   return 'split-finance ' + [spelling(tool), ...args].join(' ');
 }
@@ -68,7 +68,7 @@ export function describeImport(raw) {
   if (plan.suggestedMapping) lines.push('Possible matches are not linked unless you ask. To link them add: --mapping ' + quote(JSON.stringify(plan.suggestedMapping)));
   if (plan.ambiguous) lines.push('Several members share these names, so pick one ID each with --mapping: ' + Object.keys(plan.ambiguous).join(', ') + '.');
   if (plan.note) lines.push(plan.note);
-  lines.push(Array.isArray(plan.people) ? 'Nothing is saved yet. Run the same command without --preview to import.'
+  lines.push(Array.isArray(plan.people) ? 'To import, rerun with --yes --revision ' + plan.revision
     : 'Next: add --me with your name from the list above, plus --preview to review who becomes whom.');
   return lines.join('\n');
 }
@@ -138,6 +138,7 @@ function describeCombine(raw) {
   const names = Object.fromEntries([...payerNames, ...splitNames].map(p => [p.memberID, p.name]));
   return [raw.preview ? 'Combine preview' : 'Combined expense ' + expense.id,
     ...describeExpense(expense, names, expense.receiptIDs.length ? expense.receiptIDs.length + ' (listed below)' : 'none'),
+    ...(raw.preview ? ['To apply, rerun with --yes --revision ' + raw.revision] : []),
     'Source expenses ' + (raw.preview ? 'to replace:' : 'replaced:'),
     ...sources.map(source => `  ${source.title} (${source.id})${source.receiptIDs.length ? ' — receipts: ' + source.receiptIDs.join(', ') : ''}`),
   ].join('\n');
@@ -260,7 +261,7 @@ async function login(c, options) {
   throw new Error('Approval expired. Run split-finance login again.');
 }
 
-const upgradeImport = 'This Split server cannot show an import plan yet. Nothing was imported. Try again later, or pass --yes to import without reviewing the plan.';
+const upgradeImport = 'This Split server cannot show an import plan yet. Nothing was imported. Update the server and preview again.';
 async function askLine(question) {
   const { createInterface } = await import('node:readline/promises');
   const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -283,9 +284,9 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
           ? 'Path to a CSV export. Repeat for multiple files. With --csv, supply a file name.'
           : spec.description;
         return '  --' + flagName(key) + '  ' + description;
-      }), ...(tool.name === 'expenses_combine' ? [
-        '  -y  Alias for --yes.',
-        '  --dry-run  Print the preview without saving.'
+      }), ...(tool.inputSchema.properties.revision ? ['  --preview, --dry-run  Show the change and its revision without saving.'] : []),
+      ...(tool.name === 'expenses_combine' ? [
+        '  -y  Alias for --yes.'
       ] : [])].join('\n') : help;
       return compact ? print({ help: message }, true) : console.log(message);
     }
@@ -313,11 +314,11 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.inputSchema.properties.photos) options.photo = { type:'string', multiple:true };
     if (tool.inputSchema.properties.csv) options.file = { type:'string', multiple:true };
     if (outputs.has(tool.name)) options.out = { type:'string' };
-    if (tool.name === 'import_splitwise') options.yes = { type:'boolean' };
-    if (tool.name === 'expenses_combine') {
-      options.yes.short = 'y';
+    if (options.revision) {
+      options.preview = {type:'boolean'};
       options['dry-run'] = {type:'boolean'};
     }
+    if (tool.name === 'expenses_combine') options.yes.short='y';
     const parsed = parseArgs({ args: words.slice(spelling(tool).split(' ').length), options, allowPositionals: positionalExpense(tool) });
     if (positionalExpense(tool) && parsed.positionals.length) {
       if (parsed.positionals.length !== 1 || parsed.values.expense) throw new Error('Supply one expense ID.');
@@ -331,8 +332,15 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
       values[key] = values[flag];
       delete values[flag];
     }
-    const confirmed = tool.name === 'import_splitwise' && values.yes;
-    if (tool.name === 'import_splitwise') delete values.yes;
+    const previewOnly = values.preview || dryRun;
+    if (options.revision) {
+      if (tool.name !== 'import_splitwise') delete values.preview;
+      if (previewOnly) values.yes = false;
+      if (reviewedWrites.has(tool.name)) values.yes ??= false;
+      if (tool.name==='import_splitwise' && !values.yes) values.preview=true;
+      if (values.yes && !values.revision && tool.name !== 'groups_delete')
+        throw new Error('Review the preview first, then confirm with --yes --revision VALUE.');
+    }
     const guided = io.interactive && !compact;
     for (const [key,value] of Object.entries(values)) {
       const { type, maxLength, pattern } = tool.inputSchema.properties[key];
@@ -353,11 +361,18 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     } else if (values.photos) {
       values.photos = await resolvePhotos(values.photos);
     }
-    const run = args => c.request('/v1/cli', { name:tool.name, arguments:args });
+    const run = async args => {
+      const result=await c.request('/v1/cli', {name:tool.name,arguments:args});
+      if (tool.name==='import_splitwise' && !args.yes && (!result?.preview || !result.revision))
+        throw new Error(upgradeImport);
+      return result;
+    };
     if (tool.name === 'expenses_combine') {
       const { yes, revision, ...args } = values;
-      if (!dryRun && !yes && !io.stdinTTY && !io.interactive)
-        throw new Error('Combining expenses requires a terminal to confirm. Use --yes to save or --dry-run to preview.');
+      if (yes && revision) {
+        const saved = await run({...args, yes:true, revision});
+        return compact ? print(saved,true) : console.log(describeCombine(saved));
+      }
       const unsupported = 'This Split server does not support combine previews. Update the server and try again.';
       let preview;
       try {
@@ -369,19 +384,18 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
       }
       if (!preview?.preview || !preview.revision || !preview.expense)
         throw new Error(unsupported);
-      if (dryRun) return compact ? print(preview, true) : console.log(describeCombine(preview));
+      if (previewOnly || compact || (!io.stdinTTY && !io.interactive)) return compact ? print(preview, true) : console.log(describeCombine(preview));
       console.error(describeCombine(preview));
-      if (!yes) {
-        const answer = await io.ask('Save the combined expense? [y/N] ');
-        if (!/^y(es)?$/i.test(answer.trim())) {
-          console.error('Nothing was combined.');
-          if (compact) print({cancelled:true}, true);
-          return;
-        }
+      const answer = await io.ask('Save the combined expense? [y/N] ');
+      if (!/^y(es)?$/i.test(answer.trim())) {
+        console.error('Nothing was combined.');
+        return;
       }
-      const saved = await run({...args, yes:true, revision:revision ?? preview.revision});
-      return compact ? print(saved, true) : console.log(describeCombine(saved));
+      const saved = await run({...args, yes:true, revision:preview.revision});
+      return console.log(describeCombine(saved));
     }
+    if (files?.length > 1 && values.yes)
+      throw new Error('Confirm each file separately with its own preview revision.');
     if (files?.length > 1) {
       if (values.csv !== undefined) throw new Error('Use repeated --file flags or --csv for a single export.');
       const results = [];
@@ -409,29 +423,6 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
       const typed = await io.ask('Type the group name to delete it for everyone: ');
       if (typed.trim() !== clean(preview.name)) throw new Error('The name did not match. Nothing was deleted.');
       values.revision = preview.revision;
-    } else if (tool.name === 'expenses_edit' && values.yes) {
-      if (!values.revision) values.revision = (await run({ ...values, yes:false })).revision;
-    } else if (tool.annotations.destructiveHint && values.yes) {
-      const preview = await run({ ...values, yes:false });
-      console.error(JSON.stringify(preview));
-      values.revision ??= preview.revision;
-    }
-    if (tool.name === 'import_splitwise' && guided && !values.preview && !confirmed && (values.me || values.group)) {
-      let plan;
-      try { plan = await run({ ...values, preview:true }); }
-      catch (error) {
-        // A Worker without the preview flag rejects it before reading the file. Never fall back to importing.
-        if (error.status === 422 && /additional propert|preview/i.test(error.message)) throw new Error(upgradeImport);
-        throw error;
-      }
-      if (!plan?.preview) throw new Error(upgradeImport);
-      console.error(describeImport(plan));
-      if (!Array.isArray(plan.people)) {
-        if (values.me) throw new Error(upgradeImport);
-        return;
-      }
-      const answer = await io.ask('Import ' + plan.rows + ' entries now? [y/N] ');
-      if (!/^y(es)?$/i.test(answer.trim())) return console.error('Nothing was imported.');
     }
     let result;
     try { result = await run(values); }
@@ -513,7 +504,9 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'balances' && values.member && !compact) return console.log(describeBalance(result));
     print(result,compact);
   } catch (error) {
-    console.error(compact ? JSON.stringify({ error:error.message }) : 'split-finance: ' + clean(String(error.message)));
+    if (compact && (argv.includes('--yes') || argv.includes('-y')) && argv.some(arg=>arg==='--revision' || arg.startsWith('--revision=')))
+      print({error:error.message},true);
+    else console.error(compact ? JSON.stringify({ error:error.message }) : 'split-finance: ' + clean(String(error.message)));
     process.exitCode = 1;
   }
 }

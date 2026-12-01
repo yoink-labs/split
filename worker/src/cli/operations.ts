@@ -1,190 +1,31 @@
-import { expenseTripPhase, groupKind, tripPhases, type GroupSchedule, type TripPhase } from '../tripPhases';
+import type { Args, Group, Member } from './operationTypes';
+import { makeExpense, makeRefund, minor, weight, shareMap, timestamp } from './entryDrafts';
+import { entryBalanceDelta, previewGroupWrite, type ImpactInput } from './reviewedWrites';
+import { processReceipt, reverseHandledAmount } from './expenseCorrections';
+import { expenseTripPhase, groupKind, tripPhases } from '../tripPhases';
 import type { openDisputes } from '../disputes';
-import { historyDatabase } from '../history';
+import { historyDatabase, reviewedRequests } from '../history';
 import {settlementEntry} from '../exchange';
-import {convert, FxCache, impliedRate, rateE8 as parseRate, type Exchange} from '../fx';
-import { breakdown, consumptionReport, entryItems, grossItems, itemRefund, itemSplit, type Bill } from '../items';
+import {convert, FxCache} from '../fx';
+import { breakdown, consumptionReport, entryItems, grossItems } from '../items';
 import { exportSettlements } from '../financeExport';
 import { exportGroup } from './export';
-import { refundRoom, refundsOf } from '../refundMath';
 import { deleteGroup } from '../social';
 import { importGroupID, parseSplitwise, type SplitwiseGroup } from '../splitwiseCsv';
-import { tools } from '../../../cli/lib/catalog.mjs';
+import { tools, reviewedWrites } from '../../../cli/lib/catalog.mjs';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
-import { fingerprint, HTTPError, optionalDay } from '../http';
-import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, InputError, nightRate, readStay, reviseNightSplit, spreadLength, simplify, type StayDates, validateEntry } from '../ledger';
+import { fingerprint, HTTPError } from '../http';
+import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, InputError, nightRate, simplify, validateEntry } from '../ledger';
 
 
-interface Args {
-  cadence:string; weights:number[];rate?:string; chargedAmount?:string; group: string; expense: string; member: string; name: string; self: string; placeholders?: string[];
-  query: string; user?: string; email?: string; phone?: string; invitation?: string; discoverable?: 'on'|'off';
-  invite: string; kind?: string; title?: string; amount?: string; payer?: string; currency?: string;
-  notes?: string; date?: string; spreadStart?: string; spreadEnd?: string;
-  nightPrices?: {day:string;amount:string}[];
-  stays?: {member: string; start?: string; end?: string}[]; phase?: TripPhase | 'auto'; reason?: string; before?: string;
-  bill?: { items: { title: string; amount: string; memberIDs?: string[]; shares?: number[] }[]; tax?: string; tip?: string };
-  share?: string; shares?: number[];
-  payers?: { member: string; amount: string }[];
-  description?: string; start?: string; end?: string; simplify?: 'on'|'off'; format?: 'ledger'|'summary'|'json';
-  text?: string; comment?: string; avatar?: string;
-  csv?: string; file?: string; me?: string; mapping?: Record<string,string>;
-  photos?: string[]; items?: string[]; expenses?: string[];
-  from: string; to: string; category?:string; item:string; photo:string; action?:string; mode?: 'equal'|'exact'|'percent'|'shares'|'nights'|'adjustment'|'archive'|'restore'|'delete'; participants?: string[]; add?: string[]; remove?: string[]; values?: string[];
-  yes?: boolean; revision?: string; preview?: boolean; settlement?: string; state?: 'handled'|'unhandled'|'pending'|'confirmed'; reset?: boolean;
-  disputeReply?: string; report?: string;
-  pending?: boolean; pendingNote?: string; receiver?: string; note?: string;
-  methods?: { platform: string; handle: string; preferred?: boolean }[]; paypal?: string; venmo?: string; mercado?: string; alias?: string;
-}
-interface Member { id: string; userID: string|null; name: string; removed?: boolean }
-interface Group extends GroupSchedule { kind?: string; defaultWeights?:Record<string,number>; tripRates?:Record<string,number>; id: string; name: string; currency: string; members: Member[]; canDelete?: boolean }
 type SnapshotEntry = Entry & { editable: boolean; recurrence: string | null; commentCount: number; likeCount: number; likedByMe: boolean };
 export type LedgerHandler = (r: Request, env: Env, user: string) => Promise<Response>;
 const provider = new CfWorkerJsonSchemaValidator();
 const validators = new Map(tools.map(tool => [tool.name, provider.getValidator<Args>(tool.inputSchema as JsonSchemaType)]));
-// Share multipliers travel as decimals; the ledger stores integer weights where 100 is one share.
-function weight(value: number|string) {
-  const w = Math.round(Number(value) * 100);
-  if (!Number.isSafeInteger(w) || w < 1 || w > 100_000) throw new InputError('Use share multipliers between 0.01 and 1000.');
-  return w;
-}
-function shareMap(ids: string[], shares?: number[]) {
-  if (!shares) return undefined;
-  if (shares.length !== ids.length) throw new InputError('Supply one share per claimant.');
-  const weights = Object.fromEntries(ids.map((id, i) => [id, weight(shares[i])]));
-  return Object.values(weights).some(w => w !== 100) ? weights : undefined;
-}
 const multipliers = (shares?: Record<string,number>) => shares ? Object.fromEntries(Object.entries(shares).map(([id, w]) => [id, w / 100])) : undefined;
 const clearable = (v?: string) => v === undefined ? undefined : v === 'none' ? null : v;
 const nameKey = (s: string) => s.trim().toLowerCase();
-const timestamp = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-function minor(value: string) {
-  const [whole, fraction = ''] = value.split('.');
-  return Number(whole) * 100 + Number(fraction.padEnd(2,'0'));
-}
-function makeExpense(a: Args, group: Group, old?: Entry): Entry {
-  const ids = group.members.map(m => m.id);
-  const activeIDs = group.members.filter(m => !m.removed).map(m => m.id);
-  const payer = a.payer ?? old?.paidBy;
-  let bill: Bill | undefined = old?.bill;
-  if (a.bill) {
-    if (old?.bill) throw new InputError('Use the item commands to edit an itemized receipt.');
-    bill = {
-      closed: false,
-      tax: a.bill.tax ? minor(a.bill.tax) : 0,
-      tip: a.bill.tip ? minor(a.bill.tip) : 0,
-      items: a.bill.items.map((i, index) => {
-        const memberIDs = i.memberIDs ?? [];
-        const shares = shareMap(memberIDs, i.shares);
-        return { id: old ? `item-${old.id.slice(0, 65)}-${index + 1}` : crypto.randomUUID(), title: i.title, amount: minor(i.amount), memberIDs, ...(shares ? { shares } : {}) };
-      })
-    };
-  }
-  const amount = bill && a.bill
-    ? bill.items.reduce((s, i) => s + i.amount, bill.tax + bill.tip)
-    : (a.amount === undefined ? old?.amount : minor(a.amount));
-  if (!amount) throw new InputError('Enter a positive expense amount.');
-  const start = a.spreadStart === 'none' ? null : optionalDay(a.spreadStart, 'spread start');
-  const end = a.spreadEnd === 'none' ? null : optionalDay(a.spreadEnd, 'spread end');
-  const spreadStart = start ?? old?.spread?.start;
-  const spreadEnd = end ?? old?.spread?.end;
-  const spread = start === null || end === null ? undefined : spreadStart && spreadEnd
-    ? {start: spreadStart, end: spreadEnd} : undefined;
-  if ((start || end) && !spread) throw new InputError('Supply both spread dates.');
-  let splits = old?.splits;
-  const defaults=!old && !bill && !a.mode && !a.values && !a.participants && !a.stays ? group.defaultWeights : undefined;
-  const weighted=defaults && Object.keys(defaults).length>0;
-  const mode = bill ? 'exact' : ((a.mode as 'equal'|'exact'|'percent'|'shares'|'nights'|undefined) ?? (old?.splits.some(s => s.nights !== undefined) ? 'nights' : old?.splitMode) ?? (a.stays ? 'nights' : weighted ? 'shares' : 'equal'));
-  if ((a.stays || a.nightPrices) && mode !== 'nights') throw new InputError('Use stay dates with a nights split.');
-  if (bill && a.bill) {
-    if (!payer) throw new InputError('Choose a payer.');
-    if ((a.amount !== undefined && minor(a.amount) !== amount) || (old && a.amount === undefined && old.amount !== amount)) throw new InputError('The amount must match the items, tax and tip.');
-    if (a.mode || a.participants || a.values) throw new InputError('Use the bill’s item claimants to split an itemized expense.');
-    splits = itemSplit(bill, payer);
-  } else if (!old || a.mode || a.participants || a.values || a.stays || amount !== old.amount) {
-    const participants = a.participants ?? old?.splits.map(s => s.memberID) ?? (weighted ? activeIDs.filter(id=>defaults[id]>0) : activeIDs);
-    if (a.values && a.values.length !== participants.length) throw new InputError('Supply one value per participant.');
-    let portions: number[];
-    let nights: number[] | undefined;
-    let stays: (StayDates | undefined)[] = [];
-    if (mode === 'equal') {
-      if (a.values) throw new InputError('Equal splits use participants only.');
-      portions = allocate(amount, participants.map(() => 1));
-    } else {
-      let values: number[];
-      if (mode === 'nights') {
-        const changes = new Map<string, StayDates | undefined>();
-        for (const stay of a.stays ?? []) {
-          if (!participants.includes(stay.member) || changes.has(stay.member))
-            throw new InputError('Choose each participating group member at most once.');
-          changes.set(stay.member, stay.start === undefined && stay.end === undefined
-            ? undefined : readStay({start: stay.start ?? '', end: stay.end ?? ''}, spread));
-        }
-        stays = participants.map(id => changes.has(id) ? changes.get(id) : old?.splits.find(s => s.memberID === id)?.stay);
-        nights = participants.map((id, index) => {
-          const stay = stays[index];
-          if (stay) return spreadLength(readStay(stay, spread));
-          const input = a.values?.[index] ?? String(old?.splits.find(s => s.memberID === id)?.nights ?? '');
-          if (!/^\d+$/.test(input) || Number(input) < 1 || Number(input) > 366)
-            throw new InputError('Supply dates or a whole night count from 1 through 366 for each participant.');
-          return Number(input);
-        });
-        values = nights;
-      } else {
-        const inputs = a.values ?? (weighted ? participants.map(id=>String(defaults[id])) : undefined);
-        if (!inputs) throw new InputError('Supply one allocation value per participant.');
-        values = inputs.map(minor);
-      }
-      if (mode === 'percent' && values.reduce((n,v) => n+v,0) !== 10000) throw new InputError('Percentages must sum to 100.');
-      portions = mode === 'exact' ? values : allocate(amount, values);
-    }
-    splits = participants.map((memberID,i) => ({ memberID, amount: portions[i], ...(nights ? { nights: nights[i] } : {}), ...(stays[i] ? {stay: stays[i]} : {}) }));
-  }
-  const date = optionalDay(a.date, 'expense date');
-  const createdAt = date && date !== old?.createdAt.slice(0,10) ? date + 'T12:00:00Z' : old?.createdAt ?? timestamp();
-  const currency = a.currency ?? old?.currency ?? group.currency;
-  const previous = currency === old?.currency ? old.exchange : undefined;
-  const clearing = a.chargedAmount === 'none';
-  if (clearing && !old) throw new InputError('Use "none" only when editing an expense.');
-  const charged = clearing ? undefined : a.chargedAmount === undefined ? previous?.statementAmount : minor(a.chargedAmount);
-  const target = previous?.target ?? group.currency;
-  if (charged !== undefined && currency === target) throw new InputError('A charged amount override requires a foreign expense.');
-  const tripRate = currency !== group.currency && target === group.currency ? group.tripRates?.[currency] : undefined;
-  const useTripRate = (!previous && (!old || charged !== undefined || currency !== old.currency))
-    || (clearing && previous?.source === 'Statement');
-  const rate = a.rate ? parseRate(a.rate) : useTripRate ? tripRate : undefined;
-  if (a.rate && !rate) throw new InputError('Enter a positive exchange rate.');
-  const day = createdAt.slice(0,10);
-  let exchange: Exchange | undefined = rate ? {target,rateE8:rate,source:a.rate ? 'Manual' : 'Trip',date:day} : previous && {...previous};
-  if (!exchange && charged !== undefined) {
-    const implied = impliedRate(amount, charged);
-    if (!implied) throw new InputError('Check the amount charged on your statement.');
-    exchange = {target,rateE8:implied,date:day,source:'Statement'};
-  }
-  if (old?.exchange && currency !== old.currency && currency !== group.currency && !exchange)
-    throw new InputError('Supply a new rate when changing a converted currency.');
-  if (exchange) {
-    if (clearing && exchange.source === 'Statement') exchange.source = 'Manual';
-    exchange.statementAmount = charged;
-  }
-  let payers=old?.payers?.length ? (amount===old.amount ? old.payers
-    : allocate(amount,old.payers.map(p=>p.amount)).map((value,i)=>({memberID:old.payers![i].memberID,amount:value}))) : undefined;
-  if (a.payers) {
-    payers = a.payers.map(p => ({ memberID: p.member, amount: minor(p.amount) }));
-    if (payers.reduce((n, p) => n + p.amount, 0) !== amount) throw new InputError('The payer amounts must match the total exactly.');
-    if (payers.length === 1) payers = undefined;
-  }
-  if (a.phase && groupKind(group)!=='trip') throw new InputError('Trip phases are available only in trip groups.');
-  if (a.nightPrices && new Set(a.nightPrices.map(n=>n.day)).size!==a.nightPrices.length)
-    throw new InputError('Supply each booked night only once.');
-  const priced = mode==='nights' && splits ? reviseNightSplit(old,{amount,spread,splits},
-    a.nightPrices && Object.fromEntries(a.nightPrices.map(n=>[n.day,minor(n.amount)]))) : {splits};
-  return validateEntry({ id: old?.id ?? crypto.randomUUID(), groupID: group.id, title: a.title ?? old?.title,
-    amount, currency, paidBy: a.payers && !a.payer ? a.payers[0].member : payer,
-    exchange, bill, spread, category:a.category??old?.category, ...priced, kind: 'expense', splitMode: mode, createdAt,
-    payers, notes: a.notes ?? old?.notes, handled: old?.handled, phase: a.phase === 'auto' ? null : a.phase ?? old?.phase,
-    ...pendingFields(a, old) }, ids,old?.bill,{reconcileBill:true});
-}
 async function dailyEntriesInCurrency(entries: Entry[], currency: string): Promise<Entry[]> {
   const today = timestamp().slice(0, 10);
   const cache = new FxCache({ get: () => null, set: () => {} }, Date.now,
@@ -217,45 +58,6 @@ async function dailyEntriesInCurrency(entries: Entry[], currency: string): Promi
     return {...entry, amount, currency, splits: entry.splits.map((s, i) => ({...s, amount: shares[i]}))};
   });
 }
-function pendingFields(a: Args, old?: Entry) {
-  const pending = a.pending ?? old?.pending;
-  return pending ? { pending: true, pendingNote: a.pendingNote ?? old?.pendingNote } : {};
-}
-function makeRefund(a: Args, group: Group, entries: Entry[], original?: Entry, id = crypto.randomUUID(), refundItems?: string[]): Entry {
-  if (a.items) {
-    if (!original) throw new InputError('Choose the itemized expense whose items were refunded.');
-    if (a.amount || a.participants || a.values) throw new InputError('An item refund credits each person for their items. Omit amount, participants and values.');
-    const exact = itemRefund(original, a.items);
-    const receiver = a.receiver ?? original.paidBy;
-    const names = a.items.map(id => original.bill!.items.find(i => i.id === id)!.title).join(', ');
-    return makeRefund({ ...a, items: undefined, amount: (exact.amount / 100).toFixed(2), participants: exact.splits.map(s => s.memberID),
-      values: exact.splits.map(s => (s.amount / 100).toFixed(2)), title: a.title ?? ('Refund: ' + names).slice(0, 120), receiver }, group, entries, original, id, a.items);
-  }
-  if (!a.amount) throw new InputError('Enter a positive refund amount, or choose items to refund.');
-  const amount = minor(a.amount!);
-  if (!amount) throw new InputError('Enter a positive refund amount.');
-  const receiver = a.receiver ?? original?.paidBy;
-  if (!receiver) throw new InputError('Choose who received the money or is giving the credit.');
-  const room = original ? refundRoom(original, refundsOf(entries, original.id)).members : undefined;
-  const left = room ? new Map(Object.entries(room)) : undefined;
-  const participants = a.participants ?? (left ? [...left].filter(([, n]) => n > 0).map(([m]) => m)
-    : group.members.filter(m => !m.removed && m.id !== receiver).map(m => m.id));
-  if (!participants.length) throw new InputError(original ? 'This expense has been fully refunded.' : 'Choose who gets the credit.');
-  if (a.values && a.values.length !== participants.length) throw new InputError('Supply one value per participant.');
-  const weights = participants.map(m => left ? Math.max(left.get(m) ?? 0, 0) : 1);
-  const portions = a.values ? a.values.map(minor) : allocate(amount, weights.some(w => w > 0) ? weights : participants.map(() => 1));
-  const date = optionalDay(a.date, 'refund date');
-  const createdAt = date ? date + 'T12:00:00Z' : timestamp();
-  const x = original?.exchange;
-  const exchange = x ? { target: x.target, rateE8: x.rateE8, date: x.date <= createdAt.slice(0,10) ? x.date : createdAt.slice(0,10),
-    source: x.source === 'Statement' ? 'Manual' as const : x.source } : undefined;
-  return validateEntry({ id, groupID: group.id, kind: 'refund', title: a.title ?? (original ? 'Refund: ' + original.title : 'Credit').slice(0, 120),
-    amount, currency: original?.currency ?? group.currency, paidBy: receiver, splitMode: a.values ? 'exact' : 'shares',
-    splits: participants.map((memberID, i) => ({ memberID, amount: portions[i] })), createdAt,
-    ...(original ? { refundOf: original.id } : {}), ...(refundItems ? { refundItems } : {}), ...(exchange ? { exchange } : {}), ...(original?.category ? { category: original.category } : {}),
-    ...(a.notes ? { notes: a.notes } : {}), ...pendingFields(a) }, group.members.map(m => m.id));
-}
-
 function base64(bytes:Uint8Array) {
   let raw='';
   for(const byte of bytes) raw+=String.fromCharCode(byte);
@@ -266,11 +68,25 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (!validate) throw new HTTPError(404, 'Unknown Split command.');
   const checked = validate(input);
   if (!checked.valid) throw new InputError(checked.errorMessage);
+  if (name==='payments_record') name='settle_up';
   const a = checked.data;
+  const reviewing = reviewedWrites.has(name)
+    && (!['expenses_handled-amounts','expenses_handled-response'].includes(name) || a.action);
+  let check: {group:string; version:number} | undefined;
+  let revision: string | undefined;
+  const {yes, revision: supplied, preview: _preview, ...intent} = a;
+  async function review(groupID: string, invited=false) {
+    const version = await env.DB.prepare(`SELECT COALESCE(MAX(id),0) AS version FROM change_history
+      WHERE group_id=? AND (? OR EXISTS(SELECT 1 FROM members WHERE group_id=? AND user_id=? AND removed_at IS NULL))`)
+      .bind(groupID,invited ? 1 : 0,groupID,user).first<number>('version') ?? 0;
+    check = {group:groupID,version};
+    revision = await fingerprint([user,name,groupID,version,Object.entries(intent).sort(([x],[y])=>x.localeCompare(y))]);
+  }
   async function ledger<T>(path: string, data?: unknown): Promise<T> {
     const req = new Request(env.APP_URL + path, data === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
+    if (data !== undefined && check) reviewedRequests.set(req,check);
     return (await handle(req, env, user)).json<T>();
   }
   if (name === 'history') {
@@ -296,7 +112,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const mine = roster.find(m => m.userID === user);
     for (const p of people) if (p.memberID && !roster.some(m => m.id === p.memberID))
       throw new InputError(target ? 'Map ' + p.name + ' to a member ID from members list for ' + target.name + '.' : 'Mapping needs an existing group. Add group, or omit mapping to create placeholders.');
-    if (!a.me) return { ...base, target: target ? { id: target.id, name: target.name } : 'new group',
+    if (!a.me && !a.group) return { ...base, target: target ? { id: target.id, name: target.name } : 'new group',
       next: 'Tell Split which name is you: run this again with me set to one of ' + parsed.members.join(', ') + '.' };
     // Suggestions are exact, unique name matches against members nobody else maps to. They are never applied for you.
     const taken = new Set(people.flatMap(p => p.memberID ? [p.memberID] : []));
@@ -337,6 +153,12 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       if (url.origin !== new URL(env.APP_URL).origin || !/^\/join\/[^/]+$/.test(url.pathname)) throw new InputError('Enter a link from this Split server.');
       token = url.pathname.slice(6);
     }
+    if (reviewing) {
+      const seat=await ledger<{groupID:string;memberID:string|null}>('/v1/join',{token,preview:true});
+      await review(seat.groupID,true);
+      if (!yes) return {preview:true,revision,...seat,action:seat.memberID ? 'Claim the invited seat and its history.' : 'Join the group.'};
+      if (supplied!==revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+    }
     return ledger('/v1/join', { token });
   }
   if (name === 'profile_avatar') return ledger('/v1/profile/avatar', { avatarURL: a.avatar === 'none' ? null : a.avatar });
@@ -351,8 +173,11 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const counts = new Map<string, number>();
     for (const r of parsed.rows) counts.set(r.currency, (counts.get(r.currency) ?? 0) + 1);
     const currency = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'USD';
-    // Released clients import as soon as they name themselves or a group; keep that, and plan on request.
-    if (a.preview || (!a.me && !a.group)) return importPlan(a, parsed, people, Object.fromEntries(counts), currency);
+    await review(a.group ?? await importGroupID(parsed.fingerprint,user));
+    const plan = await importPlan(a,parsed,people,Object.fromEntries(counts),currency);
+    if (!a.me && !a.group) return {...plan,revision};
+    if (!yes || a.preview) return {...plan,revision,next:'Review this plan, then apply with --yes --revision ' + revision};
+    if (supplied !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
     const body = a.group ? { groupID: a.group, people, rows: parsed.rows }
       : { group: { id: await importGroupID(parsed.fingerprint, user), name: (a.name ?? parsed.name).slice(0, 80), kind: a.kind ?? 'trip', currency }, people, rows: parsed.rows };
     return ledger('/v1/import/splitwise', body);
@@ -363,6 +188,14 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (name === 'friends_request') return ledger('/v1/friends/requests', { email: a.email, userID: a.user });
   if (name === 'friends_remove') return ledger('/v1/friends/' + encodeURIComponent(a.user!) + '/remove', {});
   if (name === 'invitations_list') return ledger('/v1/invitations');
+  if (name==='invitations_accept' && reviewing) {
+    const {invitations}=await ledger<{invitations:{id:string;groupID:string;kind:string}[]}>('/v1/invitations');
+    const invitation=invitations.find(i=>i.id===a.invitation);
+    if (!invitation) throw new HTTPError(404,'Invitation unavailable.');
+    await review(invitation.groupID,true);
+    if (!yes) return {preview:true,revision,invitation};
+    if (supplied!==revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+  }
   if (name === 'invitations_accept' || name === 'invitations_decline')
     return ledger(`/v1/invitations/${a.invitation}/${name === 'invitations_accept' ? 'accept' : 'decline'}`, {});
   if (name === 'profile_discoverable') return a.discoverable === undefined
@@ -376,6 +209,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const path = name === 'disputes_list' ? '/v1/disputes' : '/v1/disputes/activity';
     return ledger(path + (a.group ? '?group=' + encodeURIComponent(a.group) : ''));
   }
+  if (reviewing || ['expenses_edit','expenses_delete','expenses_combine','groups_delete'].includes(name)) await review(a.group);
   const snapshot = await ledger<{groups: Group[]; entries: SnapshotEntry[]; settlementRequests?: (Entry & { reporterMemberID: string | null; reportedAt: string })[]; paymentMethods?: unknown[]; disputes?: Awaited<ReturnType<typeof openDisputes>>}>('/v1/snapshot');
   if (name === 'profile_payment') {
     if (a.methods === undefined) return { methods: snapshot.paymentMethods ?? [] };
@@ -401,6 +235,41 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     ...(entry.splits.some(s => s.nights !== undefined) ? {splitMode: 'nights', nightRate: nightRate(entry)} : {}),
     ...(entry.exchange ? { settlementAmount: settlementEntry(entry).amount } : {})
   });
+  const entries = snapshot.entries.filter(e=>e.groupID===group.id);
+  const target = entries.find(e=>e.id===(a.expense ?? a.settlement));
+  function impact(plan: ImpactInput) {
+    const currency=plan.currency ?? group!.currency;
+    const net=balances(entries,currency);
+    return {...plan,currency,people:Object.entries(plan.balanceChanges).filter(([,change])=>change!==0)
+      .map(([memberID,change])=>({memberID,name:nameOf(memberID),before:net[memberID] ?? 0,change,after:(net[memberID] ?? 0)+change}))};
+  }
+  const reviewReceipt=reviewing && !yes && ['receipts_people','items_assign','items_close','items_claim'].includes(name);
+  if (reviewing) {
+    if (!members.some(m=>m.userID===user && !m.removed)) throw new HTTPError(404,'Group unavailable.');
+    if (yes && supplied !== revision) throw new HTTPError(409,'Review a fresh preview before confirming.');
+    if (a.expense && !target) throw new HTTPError(404,'Entry not found.');
+    if (name==='expenses_unsettle' && target && a.report) {
+      const {reports}=await ledger<{reports:{id:string;actor:string;creditor:string;debtor:string;amount:number;currency:string;reversed:boolean;decision:string|null}[]}>(
+        '/v1/entries/'+target.id+'/handled-amounts');
+      const report=reports.find(r=>r.id===a.report);
+      if (!report || report.reversed || report.decision==='decline') throw new HTTPError(409,'Choose an active handled amount.');
+      const viewer=members.find(m=>m.userID===user && !m.removed)!.id;
+      if (report.actor!==user && viewer!==report.creditor) throw new HTTPError(403,'Only the reporter or creditor can undo this amount.');
+      if (!yes) return impact({preview:true,revision,expense:target.id,title:target.title,report:a.report,currency:report.currency,
+        balanceChanges:report.debtor===report.creditor || (target.handled && !target.handledBaseline)
+          ? {} : {[report.debtor]:-report.amount,[report.creditor]:report.amount}});
+      await reverseHandledAmount(env,user,group.id,target.id,a.report,check!);
+      return {expense:target.id,report:a.report,reversed:true};
+    }
+    if (name==='expenses_unsettle' && (!target?.handled || target.kind!=='expense'))
+      throw new InputError('Choose an expense marked handled outside Split, or specify a handled amount with --report.');
+    if (!yes && !reviewReceipt)
+      return previewGroupWrite({ name, a, intent, group, entries, target, user, env, revision, ledger, impact });
+  }
+  if (name==='receipts_process') {
+    await processReceipt(env,user,group.id,a.expense);
+    return {expense:a.expense,processed:true};
+  }
   if(name==='groups_default_split') {
     if(a.weights.length!==a.participants?.length) throw new InputError('Supply one weight per member.');
     return ledger('/v1/groups/'+group.id+'/default-split',{weights:Object.fromEntries(a.participants.map((id,i)=>[id,a.weights[i]]))});
@@ -426,10 +295,10 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       comment: a.comment,
     });
   }
-  if(name==='expenses_handled') {
+  if(name==='expenses_handled' || name==='expenses_unsettle') {
     const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
     if(!e) throw new HTTPError(404,'Expense not found.');
-    const handled = a.state !== 'unhandled';
+    const handled = name==='expenses_handled' && a.state !== 'unhandled';
     await ledger('/v1/entries/'+e.id+'/handled',{handled});
     return { id: e.id, handled };
   }
@@ -454,7 +323,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     return { id: e.id, pending, ...(pending && (a.note ?? e.pendingNote) ? { note: a.note ?? e.pendingNote } : {}) };
   }
   if(name==='expenses_resolve' || name==='refunds_add') {
-    const groupEntries = snapshot.entries.filter(x => x.groupID === group.id);
+    const groupEntries = entries;
     const original = a.expense ? groupEntries.find(x => x.id === a.expense) : undefined;
     if(a.expense && (!original || original.kind !== 'expense')) throw new HTTPError(404,'Expense not found.');
     if(name==='refunds_add') {
@@ -509,7 +378,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     if (!group.canDelete) throw new HTTPError(403, 'Only the active group creator can delete this group.');
     const history = snapshot.entries.filter(e => e.groupID === group.id)
       .map(e => { const { likeCount, likedByMe, commentCount, ...rest } = e as Entry & { editable: boolean; likeCount?: number; likedByMe?: boolean; commentCount?: number }; return rest; });
-    const revision = await fingerprint(['groups_delete', group, history]);
+    const revision = await fingerprint(['groups_delete', group, history,check?.version]);
     const preview = { preview: true, action: 'Delete ' + group.name + ' and its history for every member. This cannot be undone.',
       group: group.id, name: group.name, members: members.filter(m => !m.removed).map(m => m.name),
       expenses: history.filter(e => e.kind === 'expense').length, settlements: history.filter(e => e.kind === 'settlement').length,
@@ -517,7 +386,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       next: 'Export the group first if you want a copy. Confirm with yes and this revision.' };
     if (!a.yes) return preview;
     if (a.revision !== revision) throw new HTTPError(409, 'This group changed or the preview is missing. Review a fresh preview before deleting.');
-    await deleteGroup({ ...env, DB: historyDatabase(env.DB, {actor:user,action:'delete',reason:null}) }, group.id, user, { name: group.name, members: members.filter(m => !m.removed).map(m => ({ id: m.id, name: m.name })),
+    await deleteGroup({ ...env, DB: historyDatabase(env.DB, {actor:user,action:'delete',reason:null},check) }, group.id, user, { name: group.name, members: members.filter(m => !m.removed).map(m => ({ id: m.id, name: m.name })),
       expenses: preview.expenses, settlements: preview.settlements, receipts: preview.receipts });
     return { deleted: true, id: group.id, name: group.name };
   }
@@ -537,10 +406,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       };
     });
   }
-  if (name === 'groups_leave') {
-    if (!a.yes) return { preview: true, action: 'Leave ' + group.name, deletesGroup: members.filter(m => m.userID).length <= 1 };
-    return ledger('/v1/groups/'+group.id+'/leave', {});
-  }
+  if (name === 'groups_leave') return ledger('/v1/groups/'+group.id+'/leave', {});
   if (name === 'members_remove') return ledger('/v1/groups/'+group.id+'/members/'+a.member+'/remove', { mode: a.mode ?? 'archive' });
   if (name === 'members_update') return ledger(`/v1/groups/${group.id}/members/${a.member}/email`, { email: clearable(a.email) });
   if (name === 'invites_list') return ledger('/v1/groups/'+group.id+'/invites');
@@ -593,8 +459,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const editPayload = draft && { original, entry: { ...draft, phase: a.phase === 'auto' ? null : draft.phase }, reason:a.reason, disputeReply:a.disputeReply };
     const checked = editPayload && await ledger<{entry:Entry;balanceChanges:Record<string,number>}>(`/v1/entries/${before.id}/edit-preview`,editPayload);
     const after = checked ? checked.entry : null;
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([name,before,after,a.reason ?? null,...(a.disputeReply !== undefined ? [a.disputeReply] : [])])));
-    const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('');
+    const revision = await fingerprint([name,before,after,a.reason ?? null,a.disputeReply ?? null,check?.version]);
     // Keep the stored representation in the revision, and present nights and member names as in expenses_show.
     const editDetails = (entry: Entry) => ({
       ...entry, ...expenseDetails(entry), phaseOverride: entry.phase,
@@ -607,7 +472,12 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       after: editDetails({ ...after, receiptIDs: before.receiptIDs }),
     };
     if (!a.yes) {
-      if (!edit) return { preview: true, before, after: null, revision };
+      if (!edit) {
+        const currency=before.exchange?.target ?? before.currency;
+        const balanceChanges=Object.entries(balances([before],currency)).filter(([,n])=>n!==0)
+          .map(([memberID,amount])=>({memberID,name:nameOf(memberID),amount:-amount}));
+        return {preview:true,before,after:null,currency,balanceChanges,revision};
+      }
       // These fields are stored outside the editable entry payload.
       const { recurrence, editable, commentCount, likeCount, likedByMe } = before;
       return { preview: true, before: edit.before,
@@ -618,7 +488,6 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     await ledger(`/v1/entries/${before.id}/${action}`, editPayload ?? {original,reason:a.reason});
     return { applied: true, id: a.expense, category: after?.category, phase: after && expenseTripPhase(group,after), ...edit };
   }
-  const entries = snapshot.entries.filter(e => e.groupID === group.id);
   if (name === 'groups_export') {
     const comments = a.format === 'json' ? Object.fromEntries(await Promise.all(entries.filter(e => (e as {commentCount?:number}).commentCount)
       .map(async e => [e.id, (await ledger<{comments:unknown[]}>('/v1/entries/'+e.id+'/comments')).comments]))) : {};
@@ -702,8 +571,14 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const e=entries.find(e=>e.id===a.expense);
     if(!e) throw new HTTPError(404,'Expense not found.');
     const path='/v1/entries/'+e.id;
+    const receiptChange=async (action:string, data:object) => {
+      if (!reviewReceipt) return ledger(path+'/'+action,data);
+      const result=await ledger<{entry?:Entry}>(path+'/'+action,{...data,preview:true});
+      return impact({preview:true,revision,expense:e.id,title:e.title,currency:e.exchange?.target ?? e.currency,
+        balanceChanges:result.entry ? entryBalanceDelta([e],[{...result.entry,handledAmounts:e.handledAmounts}],e.exchange?.target ?? e.currency) : {}});
+    };
     if(name==='receipts_reopen') return ledger(path+'/reopen',{});
-    if(name==='receipts_people') return ledger(path+'/receipt-people',{add:a.add??[],remove:a.remove??[]});
+    if(name==='receipts_people') return receiptChange('receipt-people',{add:a.add??[],remove:a.remove??[]});
     if(name==='receipts_list') return e.receiptIDs??[];
     if(name==='items_list') {
       return {expense:e.id,title:e.title,currency:e.currency,payer:e.paidBy,closed:e.bill?.closed ?? true,tax:e.bill?.tax ?? 0,tip:e.bill?.tip ?? 0,receiptIDs:e.receiptIDs??[],
@@ -714,20 +589,20 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       return {mimeType:'image/jpeg',data:base64(new Uint8Array(await res.arrayBuffer()))};
     }
     if(name==='receipts_move') return ledger(path+'/receipts/'+a.photo+'/move',{entryID:a.to==='inbox' ? null : a.to});
-    if(name==='items_close') return ledger(path+'/close',{memberIDs:a.participants??members.filter(m=>!m.removed).map(m=>m.id)});
+    if(name==='items_close') return receiptChange('close',{memberIDs:a.participants??members.filter(m=>!m.removed).map(m=>m.id)});
     const item=e.bill?.items.find(i=>i.id===a.item);
     if(!item) throw new HTTPError(404,'Item not found.');
     if(name==='items_assign') {
       const ids=a.participants ?? [];
       const shares=shareMap(ids,a.shares);
       const reset=Object.fromEntries(ids.map(id=>[id,100]));
-      return ledger(path+'/claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,shares:shares??reset});
+      return receiptChange('claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,shares:shares??reset});
     }
     const claimant=a.member??members.find(m=>m.userID===user)!.id;
     const ids=a.action==='remove' ? item.memberIDs.filter(id=>id!==claimant) : [...new Set([...item.memberIDs,claimant])];
     if(a.action==='remove' && a.share!==undefined) throw new InputError('Shares apply when adding a claimant.');
     const shares=a.action!=='remove' && a.share!==undefined ? {[claimant]:weight(a.share)} : undefined;
-    return ledger(path+'/claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,mergeEdits:true,...(shares?{shares}:{})});
+    return receiptChange('claim',{itemID:item.id,original:item.memberIDs,memberIDs:ids,mergeEdits:true,...(shares?{shares}:{})});
   }
   if (name === 'expenses_list') {
     const expenses = entries.filter(e => e.kind === 'expense' || e.kind === 'refund');

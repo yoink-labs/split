@@ -2,7 +2,7 @@ import {saveGroupCategories,visibleCategories} from './categories';
 import { groupKind } from './tripPhases';
 import { activeDisputeResolver, disputeAccess, disputeComment, disputeEvent, disputeRoute, noOpenDispute, openDisputes } from './disputes';
 import { normalizeName } from './names';
-import { historyDatabase, historyEnv, readHistory } from './history';
+import { historyDatabase, historyEnv, readHistory, reviewedRequests } from './history';
 import { knownPerson, knownAccount } from './relationships';
 import { legacyPayment, paymentMethods, saveAccountPayments } from './paymentProfiles';
 import { preserveStatementAmount } from './exchange';
@@ -80,7 +80,11 @@ async function notifyResolved(env:Env,id:string,userID:string) {
 }
 export async function handle(request:Request,env:Env,userID:string):Promise<Response> {
   const url=new URL(request.url), path=url.pathname;
-  const dispute=await disputeRoute(request,env,userID);
+  // Disputes write their own history events. Only attach the CLI transaction
+  // precondition here so the dispute trigger remains the sole history writer.
+  const check=reviewedRequests.get(request);
+  const disputeEnv=check && path.endsWith('/dispute') ? {...env,DB:historyDatabase(env.DB,null,check)} : env;
+  const dispute=await disputeRoute(request,disputeEnv,userID);
   if(dispute) return dispute;
   const history = path.match(/^\/v1\/groups\/([\w-]+)\/history$/);
   if (history) {
@@ -176,12 +180,12 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
             ...(avatarURL?{avatarURL}:{})};
         })};
     });
-    type SnapshotEntryRow={handledAmounts:string;payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number;paymentStatus:string|null;reportedAt:string|null;reporterMemberID:string|null};
+    type SnapshotEntryRow={receiptProcessed:number;handledAmounts:string;payload:string;author:string;recurrence:string|null;photos:string;commentCount:number;likeCount:number;likedByMe:number;paymentStatus:string|null;reportedAt:string|null;reporterMemberID:string|null};
     const handledAmounts = `(SELECT json_group_array(json_object('debtor',debtor,'creditor',creditor,'amount',amount,'currency',currency))
-      FROM expense_handled_amounts WHERE entry_id=e.id AND decision IS NOT 'decline') AS handledAmounts`;
+      FROM expense_handled_amounts WHERE entry_id=e.id AND decision IS NOT 'decline' AND id NOT IN (SELECT report_id FROM handled_amount_reversals)) AS handledAmounts`;
     let entries: SnapshotEntryRow[];
     try {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,EXISTS(SELECT 1 FROM processed_receipts WHERE entry_id=e.id) AS receiptProcessed,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
           SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
             AND h.type='settlement' AND h.action='approve'
         ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
@@ -195,7 +199,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         WHERE m.user_id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries) ORDER BY e.created_at DESC LIMIT 5001`)
         .bind(userID,userID).all<SnapshotEntryRow>()).results;
     } catch {
-      entries=(await env.DB.prepare(`SELECT e.payload,e.author,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
+      entries=(await env.DB.prepare(`SELECT e.payload,e.author,EXISTS(SELECT 1 FROM processed_receipts WHERE entry_id=e.id) AS receiptProcessed,${handledAmounts},CASE WHEN s.status='approved' AND NOT EXISTS (
           SELECT 1 FROM change_history h WHERE h.group_id=e.group_id AND h.expense=e.id
             AND h.type='settlement' AND h.action='approve'
         ) THEN 'settled' ELSE s.status END AS paymentStatus,s.created_at AS reportedAt,reporter.id AS reporterMemberID,(SELECT cadence FROM recurring WHERE entry_id=e.id) AS recurrence,
@@ -213,7 +217,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       const amounts=JSON.parse(e.handledAmounts);
       if (amounts.length) raw.handledAmounts=amounts;
       const entry=resolveEntry(raw,aliases);
-      return {...entry,recurrence:e.recurrence,receiptIDs:JSON.parse(e.photos),
+      return {...entry,...(e.receiptProcessed ? {receiptProcessed:true} : {}),recurrence:e.recurrence,receiptIDs:JSON.parse(e.photos),
         editable:e.author===userID && !entry.combinedCount && !e.paymentStatus,
         commentCount:Number(e.commentCount),likeCount:Number(e.likeCount),likedByMe:Boolean(e.likedByMe),
         ...(e.paymentStatus ? {paymentStatus:e.paymentStatus,reportedAt:e.reportedAt,reporterMemberID:e.reporterMemberID} : {})};
@@ -322,7 +326,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     const updated=validateEntry({...entry,handled:b.handled},(await members(env,row.groupID)).map(m=>m.id),entry.bill);
     const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=?
       AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}
-      AND ${activeGroupMember} AND ${noHandledAmounts}`).bind(JSON.stringify(updated),handled[1],row.payload,row.groupID,userID).run();
+      AND ${activeGroupMember} AND (${b.handled ? noHandledAmounts : '1'})`).bind(JSON.stringify(updated),handled[1],row.payload,row.groupID,userID).run();
     if(!saved.meta.changes) throw new HTTPError(409,'This expense changed. Refresh and try again.');
     if (updated.handled) await notifyHandled(env,updated,userID);
     return json({ok:true});
@@ -608,6 +612,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
       if (profile.email !== invite.recipient_email)
         throw new HTTPError(403,'Sign in with the verified primary email address that received this invitation.');
     }
+    if (b.preview===true) return json({groupID:invite.group_id,memberID:invite.member_id});
     if (invite.member_id) {
       if (!await claimSeat(env.DB,invite.group_id,invite.member_id,userID,digest)) throw new HTTPError(409,'This invitation has expired or has already been claimed.');
     } else {

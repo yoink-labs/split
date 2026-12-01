@@ -12,30 +12,22 @@ Every push to `main` runs `.github/workflows/testflight.yml`, which calls the sh
 
 ## Xcode Cloud (not used)
 
-Once enabled, every push to `main` starts the Xcode Cloud workflow **TestFlight (main)**. It archives the `Split` scheme with Xcode 27.2 (App Store eligible) and its TestFlight Internal Testing post-action adds the build to **Yoink Internal**. The workflow never submits for App Store review or external beta review. Both stay manual in App Store Connect.
+Split does not use Xcode Cloud; keep it off so builds don’t double up. `ci_scripts/ci_post_clone.sh` and `scripts/create-xcode-cloud-workflow.sh` remain only for reference.
 
-- [`ci_scripts/ci_post_clone.sh`](../ci_scripts/ci_post_clone.sh) installs XcodeGen and runs `xcodegen generate`, because `project.yml` is the source of truth and the project must match it.
-- **Build numbers go up automatically.** Xcode Cloud stamps `CFBundleVersion` with its own build number, `CI_BUILD_NUMBER`, when it exports, overriding the project value. Manual builds use numbers through 17, so Split's Xcode Cloud **Next Build Number** must be set to 18. That is the offset. The post-clone script writes `CI_BUILD_NUMBER` into `CURRENT_PROJECT_VERSION` so the archive agrees. It fails the build if the number is 17 or lower rather than produce an upload TestFlight would reject. The committed `'17'` is only the local fallback. Xcode Cloud is not yet enabled for Split (the one-time setup below has not been done), so builds still go up by hand: bump `CURRENT_PROJECT_VERSION` and `LAST_MANUAL_BUILD` in `ci_scripts/ci_post_clone.sh` together in the release PR.
-- `MARKETING_VERSION` in `project.yml` is still bumped by hand in the release PR when the version changes.
-- [`scripts/create-xcode-cloud-workflow.sh`](../scripts/create-xcode-cloud-workflow.sh) creates or updates the workflow through the App Store Connect API (`asc`). The API cannot create the Xcode Cloud product or set the TestFlight post-action, so those two steps happen once in Xcode and App Store Connect.
+## Manual fallback
 
-One-time setup (Admin or App Manager):
+Use this only when the GitHub Actions pipeline can’t run, for example while the Mac Studio runner is offline. Upload to **Yoink Internal** only. The pipeline handles Public Beta and its TestFlight beta review; never submit anything for App Store review.
 
-1. In Xcode 27.2, open `Split.xcodeproj` (run `xcodegen generate` first), choose **Integrate → Create Workflow…**, select the **Split** app, and grant Xcode Cloud access to the `yoink-labs/split` GitHub repository when asked. Finish the onboarding with any workflow; the script replaces it.
-2. In App Store Connect → Split → **Xcode Cloud → Settings → Build Number**, click **Edit** next to *Next Build Number* and set it to one above the latest TestFlight build (**18** after the manual build 17).
-3. Run `scripts/create-xcode-cloud-workflow.sh`, then delete any onboarding workflow you no longer want.
-4. In App Store Connect → Split → **Xcode Cloud → Manage Workflows → TestFlight (main)**, add a **Post-Action → TestFlight Internal Testing** for the *Archive - iOS* action. Select **Yoink Internal** and save. Do not add *TestFlight External Testing* or any App Store post-action.
+**Build number:** use one above the highest build in App Store Connect and pass it at archive time (`CURRENT_PROJECT_VERSION=<n>` on the `xcodebuild` command line). Don’t commit it: the pipeline stamps its own number and never expects a committed bump.
 
-## Manual build (fallback)
-
-Use this only when Xcode Cloud is unavailable. Take the build number from App Store Connect (one above the latest, including Xcode Cloud builds) and commit the release build number and Xcode Cloud floor together before archiving from merged main.
+### With the Undrift certificate
 
 Install Xcode 27.2 with the iOS 27 SDK, XcodeGen and the App Store Connect CLI. The archive script defaults to `/Applications/Xcode-27.app/Contents/Developer`. Set `DEVELOPER_DIR` to the chosen Xcode 27 installation if it lives elsewhere. The script selects the device SDK explicitly. Split still deploys to iOS 18.0.
 
 Use the authorized ASC profile and the existing Undrift distribution identity in the macOS keychain.
 
 ```sh
-scripts/archive-release.sh
+scripts/archive-release.sh CURRENT_PROJECT_VERSION=<n>
 mkdir -p .ade/tmp
 asc --profile default profiles download --id FZ2S8RH4U3 --output .ade/tmp/Split.mobileprovision
 scripts/package-release.sh
@@ -43,16 +35,16 @@ scripts/package-release.sh
 
 The packaging script prints the app's `DTSDKName` and `DTXcode` and requires an iOS 27 device SDK and Xcode 27 before signing. For Xcode 27.2, expect `iphoneos27.2` and `2720`. It also checks the profile’s bundle ID, team and expiry and verifies the signature before creating the IPA.
 
-## API key / automatic signing fallback
+### With the API key and automatic signing
 
 Use this when `asc --profile default` is not set up (`asc auth status` lists the profiles) or the `iPhone Distribution: Undrift LLC (64PUT29XZ8)` identity is missing from the keychain (`security find-identity -v -p codesigning`). Xcode signs in the cloud with the shared App Store Connect API key instead of a local certificate and profile.
 
 - **Key:** ID `QUC787P3AH`, issuer `50bc5a89-eed6-447b-9d44-7f35e6c8fea7`, file `AuthKey_QUC787P3AH.p8`. It usually lives in `~/.appstoreconnect/private_keys/`, which altool also searches, along with `~/private_keys`, `~/.private_keys` and `./private_keys`. Check that it exists with `ls`, never `cat`. If it is missing, run `daex secrets request`. Never commit the `.p8`, a profile or `ExportOptions.plist` secrets.
-- **Check the key can see Split before using it.** With `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY_PATH` set, `asc apps list --output json` must include `6836072005` (`com.yoinklabs.split`). The key must belong to the Undrift LLC team (`64PUT29XZ8`) with the Admin or App Manager role. `QUC787P3AH` ("Yoink ADE Admin", Admin) belongs to Undrift LLC with issuer `50bc5a89-eed6-447b-9d44-7f35e6c8fea7` and does see Split (checked 2026-11-29). An earlier "cannot see Split" result came from the `asc` CLI ignoring the env vars and using its default `ade` profile (WRRA7YU7RA, arul’s personal team), so always pass the key ID, issuer and key path explicitly.
+- **Check the key can see Split before using it:** `xcrun altool --list-apps --apiKey QUC787P3AH --apiIssuer 50bc5a89-eed6-447b-9d44-7f35e6c8fea7` must list `6836072005` (`com.yoinklabs.split`). `QUC787P3AH` is an Undrift LLC Admin key and does (checked 2026-11-30). Don’t check with `asc` and `ASC_*` variables: `asc` takes credentials from its selected profile first (on the Mac Studio, `ade`, arul’s personal team) and uses the variables only for missing fields. Don’t add `asc` profiles for this.
 - **Xcode:** set `DEVELOPER_DIR` to the Xcode 27 install. On the Mac Studio that is `/Applications/Xcode.app/Contents/Developer`, not the scripts' default `Xcode-27.app`. `xcodebuild -version` must report 27.x and `xcodebuild -version -sdk iphoneos SDKVersion` 27.x.
 
-1. Bump `CURRENT_PROJECT_VERSION` in `project.yml` and `LAST_MANUAL_BUILD` in `ci_scripts/ci_post_clone.sh` together. Use one above the latest build in App Store Connect. Commit on merged `main`, then run `xcodegen generate`.
-2. Archive with automatic signing:
+1. Run `xcodegen generate` on up-to-date `main`.
+2. Archive with automatic signing, replacing `<n>` with the build number:
 
    ```sh
    ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_QUC787P3AH.p8
@@ -61,7 +53,7 @@ Use this when `asc --profile default` is not set up (`asc auth status` lists the
    xcodebuild archive -project Split.xcodeproj -scheme Split -configuration Release \
      -sdk iphoneos -destination 'generic/platform=iOS' \
      -archivePath .ade/build/Split.xcarchive "${ASC_AUTH[@]}" \
-     DEVELOPMENT_TEAM=64PUT29XZ8 CODE_SIGN_STYLE=Automatic
+     DEVELOPMENT_TEAM=64PUT29XZ8 CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=<n>
    ```
 
 3. Write a throwaway `ExportOptions.plist` outside the repo (for example in `.ade/tmp/`) with `method` `app-store-connect`, `destination` `upload`, `teamID` `64PUT29XZ8` and `signingStyle` `automatic`. Export, which also uploads:
@@ -74,17 +66,15 @@ Use this when `asc --profile default` is not set up (`asc auth status` lists the
    With `destination` `export` you get `.ade/build/export/Split.ipa` instead. Upload it with `xcrun altool --upload-app -f .ade/build/export/Split.ipa -t ios --apiKey QUC787P3AH --apiIssuer 50bc5a89-eed6-447b-9d44-7f35e6c8fea7`. `notarytool` is not the TestFlight upload tool.
 4. This path does not assign a group. When processing finishes, add the build to **Yoink Internal** only (group `6949ab6e-b7d2-4245-9a72-8a095832113f`) in [TestFlight](https://appstoreconnect.apple.com/apps/6836072005/testflight/ios). Then check the release mailbox for ITMS-90725.
 
-Never submit for App Store review. The GitHub Actions pipeline submits each build for TestFlight beta review in Public Beta (arul’s call, 2026-11-29); don’t do that by hand. Leave Xcode Cloud off so builds don’t double up.
+### Upload a packaged IPA
 
-## Distribute
-
-After the release PR lands, set `SPLIT_IPA` to the path printed by the packaging script. Upload the IPA and wait for processing. The upload script rechecks the IPA’s SDK metadata and targets Yoink Internal only.
+For the certificate path, set `SPLIT_IPA` to the path printed by the packaging script. Upload the IPA and wait for processing. The upload script rechecks the IPA’s SDK metadata and targets Yoink Internal only.
 
 ```sh
 scripts/upload-release.sh "${SPLIT_IPA:?Set SPLIT_IPA to the packaged IPA path}"
 ```
 
-In App Store Connect, confirm that the same version and build finished processing and appears in Yoink Internal. Record the SDK metadata from packaging and check the release mailbox for ITMS-90725 once processing completes. For the public beta, assign the build to Public Beta, set What to Test notes, and submit it for Beta App Review.
+In App Store Connect, confirm that the same version and build finished processing and appears in Yoink Internal. Record the SDK metadata from packaging and check the release mailbox for ITMS-90725 once processing completes. Leave Public Beta to the next pipeline run.
 
 ## QA
 

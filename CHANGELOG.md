@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- The CLI and MCP tools accept every currency the app supports (161, including JPY and CHF) instead of eight. Finance serves a combined expense’s receipt photos, and a card-charge update from an archived member returns a coded `not_active_member` error. `groups breakdown --member` lists expenses the member co-paid without a share.
+
 - iOS crash reporting through Sentry, for TestFlight builds only: errors and crashes, no tracing, replay, screenshots or personal info. Turn it off under You › Privacy › Send crash reports. It stays off in Debug, the Simulator and any build without a DSN.
 
 - Split CLI 0.5.0 previews balance changes before confirmation, records payments between named people, marks receipts processed, and can undo a whole-expense or individual handled report.

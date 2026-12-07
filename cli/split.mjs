@@ -348,7 +348,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
         throw new Error('--category must contain 1 to 120 characters without line breaks.');
       }
       if (type === 'array' || type === 'object') {
-        const expected = '--' + key + ' requires a JSON ' + type + '.';
+        const expected = '--' + flagName(key) + ' requires a JSON ' + type + '.';
         try { values[key] = JSON.parse(value); } catch { throw new Error(expected); }
         if (type === 'array' ? !Array.isArray(values[key])
           : !values[key] || typeof values[key] !== 'object' || Array.isArray(values[key])) throw new Error(expected);

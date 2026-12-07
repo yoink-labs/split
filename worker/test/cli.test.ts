@@ -418,6 +418,10 @@ describe('CLI and MCP', () => {
     const dinner = await run('expenses_add',{group,title:'Dinner, "late"',amount:'100.00',payer:a,payers:[{member:a,amount:'60.00'},{member:b,amount:'40.00'}],participants:[a,b,c],category:'Dining',notes:'=SUM(A1)'});
     expect(dinner.payers).toEqual([{memberID:a,amount:6000},{memberID:b,amount:4000}]);
     await expect(run('expenses_add',{group,title:'Bad',amount:'10.00',payer:a,payers:[{member:a,amount:'5.00'}]})).rejects.toMatchObject({status:422});
+    // A member who only co-paid, with no share, still sees the expense in their breakdown.
+    const taxi = await run('expenses_add',{group,title:'Taxi',amount:'20.00',payer:a,payers:[{member:a,amount:'15.00'},{member:b,amount:'5.00'}],participants:[a,c]});
+    expect((await run('groups_breakdown',{group,member:b}))[0].expenses.map((e:{id:string})=>e.id)).toContain(taxi.id);
+    await run('expenses_delete',{group,expense:taxi.id,yes:true,revision:(await run('expenses_delete',{group,expense:taxi.id})).revision});
 
     const photo = btoa('\xff\xd8\xff' + '\x00'.repeat(64) + '\xff\xd9');
     await expect(run('receipts_add',{group,expense:dinner.id,photos:[btoa('%PDF-1.7 test receipt')]})).rejects.toThrow('PDF receipts are unsupported');

@@ -207,16 +207,8 @@ struct GroupTransactionsView: View {
     }
 
     @ViewBuilder private func shareLabel(_ entry: LedgerEntry) -> some View {
-        if let perspective,
-           let text = MemberPerspective.rowShareSummary(
-               entry: entry,
-               member: perspective,
-               isMe: perspective.userID != nil && perspective.userID == currentUserID
-           ) {
-            Text(text)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(Palette.ink.opacity(0.8))
-                .lineLimit(1)
+        if let perspective {
+            PerspectiveShareText(entry: entry, member: perspective, currentUserID: currentUserID)
         }
     }
 

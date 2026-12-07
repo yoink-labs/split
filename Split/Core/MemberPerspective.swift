@@ -5,15 +5,14 @@ import Foundation
 enum MemberPerspective {
     struct Summary {
         var member: Person
-        var paid: Int64
-        var share: Int64
+        /// Paid, share and categories come from the shared analytics report, in home cents.
+        var report: SpendAnalytics.Report
         var balancesByCurrency: [String: Int64]
         var owes: [Transfer]
         var owedBy: [Transfer]
-        var categories: [CategoryTotal]
-        var approximate: Bool
-        var excludedCount: Int
-        var spendingCount: Int
+
+        var paid: Int64 { report.people.first?.paid ?? 0 }
+        var share: Int64 { report.people.first?.share ?? 0 }
     }
 
     /// Active members plus removed members who still appear in the group's ledger.
@@ -39,58 +38,23 @@ enum MemberPerspective {
         homeCurrency: String,
         project: (LedgerEntry) -> LedgerEntry?
     ) -> Summary {
-        let currencies = Analytics.currencies(in: group, entries: entries)
         var balancesByCurrency: [String: Int64] = [:]
-        var allTransfers: [Transfer] = []
-        for currency in currencies {
-            let values = Ledger.balances(entries, currency: currency)
-            if let value = values[member.id], value != 0 {
+        for currency in Analytics.currencies(in: group, entries: entries) {
+            if let value = Ledger.balances(entries, currency: currency)[member.id], value != 0 {
                 balancesByCurrency[currency] = value
             }
-            let plan = group.simplify == false
-                ? Ledger.directPlan(values, currency: currency)
-                : Ledger.plan(values, currency: currency)
-            allTransfers.append(contentsOf: plan)
         }
-
-        let spending = entries.filter { $0.isSpending && involves($0, memberID: member.id) }
-        var paid: Int64 = 0
-        var share: Int64 = 0
-        var excludedCount = 0
-        var approximate = false
-        var byCategory: [String: Int64] = [:]
-
-        for entry in spending {
-            guard let projected = project(entry) else {
-                excludedCount += 1
-                continue
-            }
-            if entry.currency != homeCurrency {
-                approximate = true
-            }
-            paid += Ledger.paid(projected, by: member.id)
-            let memberShare = Ledger.share(projected, of: member.id)
-            share += memberShare
-            if memberShare != 0 {
-                byCategory[entry.category ?? "General", default: 0] += memberShare
-            }
-        }
-
-        let categories = byCategory
-            .map { CategoryTotal(category: $0.key, amount: $0.value) }
-            .sorted { $0.amount == $1.amount ? $0.category < $1.category : $0.amount > $1.amount }
-
+        let transfers = group.settlePlan(entries)
+        let report = SpendAnalytics.analyze(
+            entries, project: project, home: homeCurrency,
+            filter: .init(person: member.id), people: [member.id]
+        )
         return Summary(
             member: member,
-            paid: paid,
-            share: share,
+            report: report,
             balancesByCurrency: balancesByCurrency,
-            owes: allTransfers.filter { $0.from == member.id },
-            owedBy: allTransfers.filter { $0.to == member.id },
-            categories: categories,
-            approximate: approximate,
-            excludedCount: excludedCount,
-            spendingCount: spending.count
+            owes: transfers.filter { $0.from == member.id },
+            owedBy: transfers.filter { $0.to == member.id }
         )
     }
 
@@ -111,5 +75,15 @@ enum MemberPerspective {
         if paid > 0 && share > 0 { return "\(paidWord) \(fmt(paid)) · \(ownShare) \(fmt(share))" }
         if paid > 0 { return refund ? "\(paidWord) \(fmt(paid))" : "\(paidWord) \(fmt(paid)) · not in split" }
         return "\(ownShare.prefix(1).uppercased())\(ownShare.dropFirst()) \(fmt(share))"
+    }
+}
+
+extension ExpenseGroup {
+    /// The group's settle-up transfers in every currency, simplified unless the group turned that off.
+    func settlePlan(_ entries: [LedgerEntry]) -> [Transfer] {
+        Analytics.currencies(in: self, entries: entries).flatMap { currency in
+            let values = Ledger.balances(entries, currency: currency)
+            return simplify == false ? Ledger.directPlan(values, currency: currency) : Ledger.plan(values, currency: currency)
+        }
     }
 }

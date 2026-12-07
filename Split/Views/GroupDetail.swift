@@ -116,13 +116,10 @@ struct GroupDetail: View {
         return involvement == .involved ? position.involved : position.net < 0
     }
 
-    private func perspectiveMembers(_ group: ExpenseGroup) -> [Person] {
-        MemberPerspective.members(in: group, entries: entries)
-    }
-
+    /// The member the group is viewed as; nil for everyone or when that member is no longer listed.
     private func perspective(in group: ExpenseGroup) -> Person? {
-        guard !viewAsID.isEmpty else { return nil }
-        return perspectiveMembers(group).first { $0.id == viewAsID }
+        guard !viewAsID.isEmpty, let member = group.members.first(where: { $0.id == viewAsID }) else { return nil }
+        return member.removed != true || entries.contains { MemberPerspective.involves($0, memberID: member.id) } ? member : nil
     }
 
     private func ledgerSections(_ group: ExpenseGroup) -> [(String, [LedgerEntry])] {
@@ -131,7 +128,7 @@ struct GroupDetail: View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = entries.filter { entry in
             filter.includes(entry)
-                && (activePerspective == nil || MemberPerspective.involves(entry, memberID: activePerspective!.id))
+                && (activePerspective.map { MemberPerspective.involves(entry, memberID: $0.id) } ?? true)
                 && (group.kind != "trip" || phase == nil || group.phase(for: entry) == phase)
                 && (category.isEmpty || (entry.category ?? "Other") == category)
                 && (payer.isEmpty || entry.allPayers.contains { $0.memberID == payer })
@@ -139,7 +136,7 @@ struct GroupDetail: View {
                     || entry.allPayers.contains { $0.memberID == participant })
                 && (search.isEmpty || [entry.title, entry.notes, entry.category]
                     .compactMap { $0 }.contains { $0.localizedStandardContains(search) })
-                && matches(mine, entry, me: activePerspective?.id ?? me?.id)
+                && matches(mine, entry, me: me?.id)
         }
         if group.kind == "trip" && groupByPhase {
             return group.phaseSections(filtered)
@@ -159,10 +156,16 @@ struct GroupDetail: View {
                         workspacePicker
                             .accessibilityIdentifier("group-workspace")
                             .frame(minHeight: HitTarget.minimum)
+                        let activePerspective = perspective(in: group)
                         if section == .overview || section == .transactions || section == .ledger {
-                            viewAsBar(group)
+                            GroupViewAsMenu(
+                                people: MemberPerspective.members(in: group, entries: entries),
+                                active: activePerspective,
+                                currentUserID: store.currentUserID,
+                                selection: Binding(get: { activePerspective?.id ?? "" }, set: { viewAsID = $0 })
+                            )
                         }
-                        if let activePerspective = perspective(in: group),
+                        if let activePerspective,
                            section == .overview || section == .transactions || section == .ledger {
                             GroupMemberPOVCard(
                                 group: group,
@@ -182,7 +185,7 @@ struct GroupDetail: View {
                         case .transactions:
                             let canCombine = group.members.contains(where: { $0.userID == store.currentUserID && $0.userID != nil && $0.removed != true })
                             GroupTransactionsView(group: group, entries: entries, phase: $phase, groupByPhase: $groupByPhase,
-                                                  perspective: perspective(in: group), currentUserID: store.currentUserID,
+                                                  perspective: activePerspective, currentUserID: store.currentUserID,
                                                   open: { present(.transaction($0)) },
                                                   exportPDF: { present(.exportPDF(group)) },
                                                   combine: canCombine ? { present(.combine(group)) } : nil)
@@ -592,14 +595,15 @@ struct GroupDetail: View {
                 section = .ledger
             }
             .padding(.top, Spacing.xxs)
-            let recentSource = perspective(in: group).map { member in
+            let viewedAs = perspective(in: group)
+            let recentSource = viewedAs.map { member in
                 entries.filter { MemberPerspective.involves($0, memberID: member.id) }
             } ?? entries
             if recentSource.isEmpty {
                 Card {
                     EmptyPanel(
-                        title: perspective(in: group) == nil ? "No expenses yet" : "No activity for this member",
-                        message: perspective(in: group) == nil
+                        title: viewedAs == nil ? "No expenses yet" : "No activity for this member",
+                        message: viewedAs == nil
                             ? "Add a shared expense or save a receipt for later."
                             : "Expenses and payments involving this member appear here.",
                         symbol: "receipt"
@@ -714,49 +718,6 @@ struct GroupDetail: View {
         participant = ""
         mine = .everyone
         query = ""
-    }
-
-    private func viewAsBar(_ group: ExpenseGroup) -> some View {
-        let people = perspectiveMembers(group)
-        let active = perspective(in: group)
-        return HStack(spacing: Spacing.xs) {
-            Text("View as")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-            Menu {
-                Picker("View as", selection: $viewAsID) {
-                    Text("Everyone").tag("")
-                    ForEach(people) { person in
-                        Text(person.userID != nil && person.userID == store.currentUserID ? "\(person.name) (You)" : person.name)
-                            .tag(person.id)
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if let active {
-                        Avatar(name: active.name, size: 20, avatarURL: active.avatarURL)
-                    } else {
-                        Image(systemName: "person.2")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(active?.name ?? "Everyone")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(minHeight: 34)
-                .background(Capsule().fill(active == nil ? Palette.raised : Palette.lime.opacity(0.35)))
-                .overlay(Capsule().stroke(active == nil ? Palette.line : Palette.evergreen.opacity(0.4)))
-            }
-            .accessibilityIdentifier("group-view-as")
-            Spacer(minLength: 0)
-        }
     }
 
     private func entryList(_ items: [LedgerEntry], group: ExpenseGroup, showDate: Bool = false) -> some View {

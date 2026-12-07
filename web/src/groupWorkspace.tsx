@@ -10,18 +10,16 @@ import { PendingPayments } from "./settlements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GroupAnalytics } from "./analyticsView";
-import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
-import { MemberPerspectiveCard } from "./memberPerspectiveCard";
+import { groupPerspectiveMembers, groupPerspectiveParam, groupSuggestedTransfers } from "./groupPerspective";
+import { MemberPerspectiveCard, PerspectivePicker } from "./memberPerspectiveCard";
 import { LedgerSheet } from "./ledgerSheet";
 import { categoryMeta } from "./categories";
 import { Form, useLedger, value } from "./context";
 import {
-  balances,
   buildGroupCSV,
   dateText,
   entryItems,
   entryPayers,
-  groupTransfers,
   memberName,
   memberPath,
   minor,
@@ -707,9 +705,10 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     () => [...new Set([g.currency, ...converted.map((e) => e.currency)])],
     [g.currency, converted],
   );
-  const suggestions = codes.flatMap((currency) =>
-    groupTransfers(g, balances(converted, currency)).map((transfer) => ({ ...transfer, currency })),
-  );
+  const suggestions = useMemo(() => groupSuggestedTransfers(g, entries), [g, entries]);
+  const visibleSuggestions = perspective
+    ? suggestions.filter((t) => t.from === perspective.id || t.to === perspective.id)
+    : suggestions;
   const openReceiptsCount = entries.filter((e) => e.bill && !e.bill.closed && e.bill.items.some((i) => !i.memberIDs.length)).length;
   const openItemsCount = entries.reduce(
     (sum, e) => sum + (e.bill && !e.bill.closed ? e.bill.items.filter((i) => !i.memberIDs.length).length : 0),
@@ -820,24 +819,8 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         </nav>
         <div className="group-section-picker"><Picker label="Group section" value={tab}
           options={tabs.map(id => ({ value: id, label: tabNames[id] }))} onChange={id => setTab(id as Tab)} /></div>
-        {perspectivePeople.length > 0 && (
-          <div className="ws-perspective">
-            <span className="muted">View as</span>
-            <Picker
-              label="View as"
-              value={perspective?.id ?? ""}
-              onChange={selectPerspective}
-              search={perspectivePeople.length > 8}
-              options={[
-                { value: "", label: "Everyone" },
-                ...perspectivePeople.map((person) => ({
-                  value: person.id,
-                  label: person.name,
-                  icon: <Avatar name={person.name} avatarURL={person.avatarURL} size={21} />,
-                })),
-              ]}
-            />
-          </div>
+        {perspectivePeople.length > 0 && ["overview", "transactions", "ledger", "analytics"].includes(tab) && (
+          <PerspectivePicker people={perspectivePeople} value={perspective?.id ?? ""} onChange={selectPerspective} />
         )}
       </div>
 
@@ -857,11 +840,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         />
       )}
 
-      {tab === "overview" && (() => {
-        const visibleSuggestions = perspective
-          ? suggestions.filter((t) => t.from === perspective.id || t.to === perspective.id)
-          : suggestions;
-        return (
+      {tab === "overview" && (
         <GroupOverview group={g} entries={entries} account={me} perspective={perspective}
           category={categoryParam}
           onCategory={category => setTab("overview", category ? { cat: category } : undefined)}
@@ -895,8 +874,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             )}
             <Link className="btn btn-xs" to={`/g/${g.id}?${tabParams("settle")}`}>Open money flow</Link>
           </section>} />
-        );
-      })()}
+      )}
 
       {tab === "analytics" && (
         <GroupAnalytics g={g} entries={entries} demo={query.get("demo")} member={perspective}
@@ -905,7 +883,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
-          g={g} entries={entries} memberID={me?.id} perspective={tab === "transactions" ? perspective : undefined}
+          g={g} entries={entries} memberID={me?.id} perspective={perspective}
           onClearPerspective={() => selectPerspective("")}
           onClearFilters={clearTransactionFilters}
           view={tab === "ledger" ? "summary" : "transactions"}

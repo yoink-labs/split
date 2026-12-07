@@ -54,11 +54,10 @@ export function buildMemberPerspective(
   member: Person,
   project: (entry: Expense) => Expense | null,
   home: string,
-  suggestions?: PerspectiveTransfer[],
+  suggestions: PerspectiveTransfer[],
 ): MemberPerspectiveSummary {
   const report = analyze(entries, project, home, { memberID: member.id, group }, [member.id]);
   const person = report.people[0];
-  const transfers = suggestions ?? groupSuggestedTransfers(group, entries);
   return {
     member,
     paid: person?.paid ?? 0,
@@ -68,8 +67,8 @@ export function buildMemberPerspective(
     pricedCount: report.priced.length,
     entryCount: report.rows.length,
     balances: memberBalances(entries, member.id),
-    owes: transfers.filter((transfer) => transfer.from === member.id),
-    owedBy: transfers.filter((transfer) => transfer.to === member.id),
+    owes: suggestions.filter((transfer) => transfer.from === member.id),
+    owedBy: suggestions.filter((transfer) => transfer.to === member.id),
     categories: report.categories,
   };
 }

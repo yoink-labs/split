@@ -40,17 +40,8 @@ struct GroupCategoryCard: View {
                         .accessibilityHidden(true)
                         VStack(spacing: 9) {
                             ForEach(totals.prefix(4)) { item in
-                                let meta = AnalyticsCategory.meta(item.category)
-                                VStack(spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: meta.symbol).font(.caption.weight(.semibold)).foregroundStyle(meta.tint).frame(width: 16)
-                                        Text(meta.label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text((approximate ? "≈ " : "") + Money.display(item.amount, fx.home))
-                                            .font(.splitAmount(13)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
-                                    }
-                                    ProportionBar(fraction: Double(item.amount) / Double(total), tint: meta.tint, height: 4)
-                                }
+                                CategoryShareRow(category: item.category, amount: item.amount,
+                                                 fraction: Double(item.amount) / Double(total), approximate: approximate)
                             }
                         }
                     }
@@ -83,12 +74,8 @@ struct GroupTransfersCard: View {
     }
 
     var body: some View {
-        let currencies = Analytics.currencies(in: group, entries: entries)
-        let mine = Set(group.members.filter { $0.userID != nil && $0.userID == currentUserID }.map(\.id))
-        let transfers = currencies.flatMap { currency -> [Transfer] in
-            let values = Ledger.balances(entries, currency: currency)
-            return group.simplify == false ? Ledger.directPlan(values, currency: currency) : Ledger.plan(values, currency: currency)
-        }
+        let mine = Set(group.members.filter { $0.isUser(currentUserID) }.map(\.id))
+        let transfers = group.settlePlan(entries)
         .map { (transfer: $0, mine: mine.contains($0.from) || mine.contains($0.to), home: fx.total([$0.currency: $0.amount], in: fx.home).amount) }
         .sorted { ($0.mine ? 1 : 0, $0.home) > ($1.mine ? 1 : 0, $1.home) }
         .map(\.transfer)

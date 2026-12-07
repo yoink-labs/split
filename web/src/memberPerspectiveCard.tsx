@@ -4,6 +4,7 @@ import { categoryChartColor } from "./chartColors";
 import { memberName, money, type Expense, type Group, type Person } from "./data";
 import { buildMemberPerspective, type PerspectiveTransfer } from "./groupPerspective";
 import { useHomeMoney } from "./homeMoney";
+import { Picker } from "./picker";
 import { Avatar } from "./ui";
 
 export function MemberPerspectiveCard({
@@ -31,11 +32,12 @@ export function MemberPerspectiveCard({
 
   const net = home.total(summary.balances);
   const settled = Object.values(summary.balances).every((value) => value === 0);
-  const netTone = settled || net.missing.length || net.amount === 0 ? "" : net.amount > 0 ? "pos" : "neg";
+  const netKnown = !settled && !net.missing.length && net.amount !== 0;
+  const netTone = !netKnown ? "" : net.amount > 0 ? "pos" : "neg";
   const netLabel = settled
     ? "Settled up"
-    : net.missing.length
-      ? "Rate unavailable"
+    : !netKnown
+      ? "Net balance"
       : net.amount > 0
         ? (isMe ? "You’re owed" : "Owed")
         : (isMe ? "You owe" : "Owes");
@@ -166,5 +168,32 @@ export function MemberPerspectiveCard({
         </div>
       </div>
     </section>
+  );
+}
+
+/** The group header's "View as" picker; Everyone clears it. */
+export function PerspectivePicker({ people, value, onChange }: {
+  people: Person[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div className="ws-perspective">
+      <span className="muted">View as</span>
+      <Picker
+        label="View as"
+        value={value}
+        onChange={onChange}
+        search={people.length > 8}
+        options={[
+          { value: "", label: "Everyone" },
+          ...people.map((person) => ({
+            value: person.id,
+            label: person.name,
+            icon: <Avatar name={person.name} avatarURL={person.avatarURL} size={21} />,
+          })),
+        ]}
+      />
+    </div>
   );
 }

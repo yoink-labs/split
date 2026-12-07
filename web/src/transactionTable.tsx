@@ -2,7 +2,8 @@ import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import type { ReactNode } from "react";
 import { signedExpenseShare } from "./analytics";
 import { avatarStyleFor } from "./categories";
-import { moneyCompact, sign, type Expense, type Group } from "./data";
+import { moneyCompact, sign, type Expense, type Group, type Person } from "./data";
+import { memberEntryShareNote } from "./groupPerspective";
 import { entryIsEstimated, useHomeMoney } from "./homeMoney";
 import { LedgerRows, type LedgerRowData } from "./ledgerRows";
 import { ledgerAmountText } from "./ledgerPresentation";
@@ -31,11 +32,12 @@ interface TransactionTableProps {
   /** `compact` uses a shorter frame for panels on the Overview and Analytics tabs. */
   size?: "full" | "compact";
   share?: { memberID: string; label: string };
+  perspective?: { member: Person; isMe: boolean };
 }
 
 export function TransactionTable({
   g, entries, all = entries, label, selectRow, pageSize = 50, inspectedID, onInspect, extra, viewAll, header,
-  empty = "No transactions yet.", size = "full", share,
+  empty = "No transactions yet.", size = "full", share, perspective,
 }: TransactionTableProps) {
   const compact = size === "compact";
   const hasPayments = entries.some(entry => entry.kind === "settlement");
@@ -60,8 +62,10 @@ export function TransactionTable({
       ? signedExpenseShare(sourceEntry, share.memberID)
       : multiplier * sourceEntry.amount;
     const originalCents = cents(entry);
+    const shareNote = perspective ? memberEntryShareNote(entry, perspective.member, perspective.isMe) : null;
     const annotations = [
-      phase && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
+      shareNote && <span key="pov-share" className="ledger-pov-share">{shareNote}</span>,
+      phase && phase !== "during" && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
       compact && refund && <span key="refund-kind" className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>,
       original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
       entry.pendingNote && entry.pending && <span key="pending" className="ledger-pending-note">{entry.pendingNote}</span>,

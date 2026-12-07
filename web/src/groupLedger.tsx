@@ -168,10 +168,15 @@ export function GroupLedger({
           </section>
 
           {canCombine && chosen.length > 0 && <ExpenseCombinations group={g} chosen={chosen} select={select} onInspect={onInspect} />}
-          {sections.map(({ label, rows }) => <TransactionTable
+          {sections.map(({ label, rows }) => {
+            const focusID = perspective?.id ?? memberID;
+            const focusIsMe = !perspective || perspective.id === memberID;
+            const positionHeader = focusIsMe ? "Your position" : `${perspective.name}’s position`;
+            return <TransactionTable
             key={JSON.stringify([label, search, category, payer, person, status, involved, owes, phase, type, from, to, perspective?.id])}
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
+            perspective={perspective ? { member: perspective, isMe: perspective.id === memberID } : undefined}
             selectRow={canCombine ? entry => {
               const checked = selectedIDs.includes(entry.id);
               const disabled = !eligible.has(entry.id) || (!!chosen.length && chosen[0].currency !== entry.currency) || (!checked && chosen.length >= 50);
@@ -183,19 +188,21 @@ export function GroupLedger({
             } : undefined}
             inspectedID={inspectedID} onInspect={onInspect}
             empty={entries.length ? "No transactions match these filters." : "No transactions yet."}
-            extra={memberID ? { header: "Your position", cell: (entry) => {
-              const mine = transactionPosition(entry, memberID);
+            extra={focusID ? { header: positionHeader, cell: (entry) => {
+              const mine = transactionPosition(entry, focusID);
               return mine.net ? (
                 <strong className={mine.net < 0 ? "neg" : "pos"}>
-                  {mine.net < 0 ? "Owe" : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
-                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === memberID && <small className="ledger-position-note">
-                    {entry.refundOf ? "Refund you received for others" : "Credit you’re giving"}
+                  {mine.net < 0 ? (focusIsMe ? "Owe" : "Owes") : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
+                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === focusID && <small className="ledger-position-note">
+                    {entry.refundOf
+                      ? (focusIsMe ? "Refund you received for others" : "Refund received for others")
+                      : (focusIsMe ? "Credit you’re giving" : "Credit given")}
                   </small>}
                   {entry.pending && <small className="muted">Pending</small>}
                 </strong>
               ) : <span className="muted">{entry.handled ? "Handled" : !mine.involved ? "—" : entry.kind === "settlement" ? "Payment" : "Even"}</span>;
             } } : undefined}
-          />)}
+          />; })}
         </>
       )}
     </section>

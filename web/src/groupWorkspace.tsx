@@ -10,17 +10,16 @@ import { PendingPayments } from "./settlements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GroupAnalytics } from "./analyticsView";
-import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
+import { groupPerspectiveMembers, groupPerspectiveParam, groupSuggestedTransfers } from "./groupPerspective";
+import { MemberPerspectiveCard, PerspectivePicker } from "./memberPerspectiveCard";
 import { LedgerSheet } from "./ledgerSheet";
 import { categoryMeta } from "./categories";
 import { Form, useLedger, value } from "./context";
 import {
-  balances,
   buildGroupCSV,
   dateText,
   entryItems,
   entryPayers,
-  groupTransfers,
   memberName,
   memberPath,
   minor,
@@ -183,7 +182,7 @@ function ExpenseDrawer({
         {entry.handled && " · Already handled"}
       </p>
       <div className="drawer-tags">
-        {phase && <span className="tag">{tripPhaseLabels[phase]}</span>}
+        {phase && phase !== "during" && <span className="tag">{tripPhaseLabels[phase]}</span>}
         {refund && <span className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>}
         {entry.pending && <span className="tag tag-pending">Pending</span>}
         {original && <button type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>Refund of {original.title}</button>}
@@ -706,9 +705,10 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
     () => [...new Set([g.currency, ...converted.map((e) => e.currency)])],
     [g.currency, converted],
   );
-  const suggestions = codes.flatMap((currency) =>
-    groupTransfers(g, balances(converted, currency)).map((transfer) => ({ ...transfer, currency })),
-  );
+  const suggestions = useMemo(() => groupSuggestedTransfers(g, entries), [g, entries]);
+  const visibleSuggestions = perspective
+    ? suggestions.filter((t) => t.from === perspective.id || t.to === perspective.id)
+    : suggestions;
   const openReceiptsCount = entries.filter((e) => e.bill && !e.bill.closed && e.bill.items.some((i) => !i.memberIDs.length)).length;
   const openItemsCount = entries.reduce(
     (sum, e) => sum + (e.bill && !e.bill.closed ? e.bill.items.filter((i) => !i.memberIDs.length).length : 0),
@@ -819,11 +819,30 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
         </nav>
         <div className="group-section-picker"><Picker label="Group section" value={tab}
           options={tabs.map(id => ({ value: id, label: tabNames[id] }))} onChange={id => setTab(id as Tab)} /></div>
+        {perspectivePeople.length > 0 && ["overview", "transactions", "ledger", "analytics"].includes(tab) && (
+          <PerspectivePicker people={perspectivePeople} value={perspective?.id ?? ""} onChange={selectPerspective} />
+        )}
       </div>
 
+      {perspective && (tab === "overview" || tab === "ledger" || tab === "transactions") && (
+        <MemberPerspectiveCard
+          group={g}
+          entries={entries}
+          member={perspective}
+          isMe={perspective.id === me?.id}
+          suggestions={suggestions}
+          onClear={() => selectPerspective("")}
+          onSelectCategory={
+            tab === "overview"
+              ? (cat) => setTab("overview", cat ? { cat } : undefined)
+              : (cat) => selectTransactionCategory(cat)
+          }
+        />
+      )}
+
       {tab === "overview" && (
-        <GroupOverview group={g} entries={entries} account={me} perspective={perspective} people={perspectivePeople}
-          category={categoryParam} onPerspective={selectPerspective}
+        <GroupOverview group={g} entries={entries} account={me} perspective={perspective}
+          category={categoryParam}
           onCategory={category => setTab("overview", category ? { cat: category } : undefined)}
           onInspect={setInspectID} inspectedID={inspected?.id}
           dailyMemberID={overviewDailyScope.memberID}
@@ -833,13 +852,13 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
           analytics={`/g/${g.id}?${tabParams("analytics")}`}
           receipts={`/g/${g.id}?${tabParams("receipts")}`} openReceipts={openReceiptsCount} openItems={openItemsCount}
           balances={<section className="card personal-panel" aria-labelledby="overview-owes-title">
-            <h2 id="overview-owes-title">Who owes whom</h2>
-            <p className="muted">{suggestions.length
-              ? `${suggestions.length} simplified ${suggestions.length === 1 ? "transfer" : "transfers"} to settle`
-              : "Everyone is settled up."}</p>
-            {!!suggestions.length && (
+            <h2 id="overview-owes-title">{perspective ? `${perspective.name}’s transfers` : "Who owes whom"}</h2>
+            <p className="muted">{visibleSuggestions.length
+              ? `${visibleSuggestions.length} simplified ${visibleSuggestions.length === 1 ? "transfer" : "transfers"} to settle`
+              : perspective ? `${perspective.name} is settled up.` : "Everyone is settled up."}</p>
+            {!!visibleSuggestions.length && (
               <ul className="bounded-list overview-owes-list">
-                {suggestions.map(t => (
+                {visibleSuggestions.map(t => (
                   <li className="personal-group-row" key={t.currency + "-" + t.from + "-" + t.to}>
                     <strong className="overview-transfer-names">
                       {memberName(g, t.from)} <span className="muted" aria-hidden="true">→</span>{" "}
@@ -864,7 +883,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
       {(tab === "ledger" || tab === "transactions") && (
         <GroupLedger
-          g={g} entries={entries} memberID={me?.id} perspective={tab === "transactions" ? perspective : undefined}
+          g={g} entries={entries} memberID={me?.id} perspective={perspective}
           onClearPerspective={() => selectPerspective("")}
           onClearFilters={clearTransactionFilters}
           view={tab === "ledger" ? "summary" : "transactions"}

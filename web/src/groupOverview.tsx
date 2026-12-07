@@ -8,10 +8,8 @@ import { DailyCostView } from "./dailyCostView";
 import { money, shortDate, type Expense, type Group, type Person } from "./data";
 import { memberBalances, useHomeMoney } from "./homeMoney";
 import { sortMeasuredSpend, type SpendSort } from "./personalSpend";
-import { Picker } from "./picker";
 import { filterTransactions, transactionPayerNames } from "./transactionFilters";
 import { TransactionTable } from "./transactionTable";
-import { Avatar } from "./ui";
 
 function spendingSummary(rows: AnalyticsRow[], currency: string) {
   let amount = 0;
@@ -28,16 +26,14 @@ function spendingSummary(rows: AnalyticsRow[], currency: string) {
 }
 
 export function GroupOverview({
-  group, entries, account, perspective, people, category, onPerspective, onCategory, onInspect, inspectedID,
+  group, entries, account, perspective, category, onCategory, onInspect, inspectedID,
   dailyMemberID, onDailyMember, transactions, detailPath, analytics, receipts, openReceipts, openItems, balances,
 }: {
   group: Group;
   entries: Expense[];
   account?: Person;
   perspective?: Person;
-  people: Person[];
   category: string;
-  onPerspective: (id: string) => void;
   onCategory: (id: string) => void;
   onInspect: (id: string) => void;
   inspectedID?: string;
@@ -146,19 +142,11 @@ export function GroupOverview({
           </div>
           <Link className="btn btn-xs btn-ghost" to={analytics}>Analytics ›</Link>
         </header>
-        <div className="personal-spend-controls overview-perspective">
-          <span className="muted">View as</span>
-          <Picker label="View as" value={perspective?.id ?? ""} onChange={id => {
-            setPaging({ scope: "", page: 0 });
-            onPerspective(id);
-          }} search={people.length > 8}
-            options={[{ value: "", label: "Everyone" }, ...people.map(person => ({
-              value: person.id, label: person.name, icon: <Avatar name={person.name} avatarURL={person.avatarURL} size={21} />,
-            }))]} />
-          {selected && <button className="btn btn-xs" type="button" onClick={() => selectCategory(selected.id)}>
+        {selected && <div className="personal-spend-controls overview-perspective">
+          <button className="btn btn-xs" type="button" onClick={() => selectCategory(selected.id)}>
             <span aria-hidden="true">←</span> All spending
-          </button>}
-        </div>
+          </button>
+        </div>}
         {categories.length ? <SpendingChart rows={categories} centerLabel={selected?.name ?? (perspective ? "Net share" : "Net spend")}
           total={total} format={format} active={selected?.id} onSelect={selectCategory} />
           : <p className="personal-empty muted">{empty}</p>}
@@ -217,6 +205,7 @@ export function GroupOverview({
       <TransactionTable key={perspective?.id} g={group} entries={ledgerEntries} all={entries} size="compact"
         onInspect={onInspect} inspectedID={inspectedID} pageSize={25} label="Group transactions"
         share={perspective && { memberID: perspective.id, label: basis }}
+        perspective={perspective ? { member: perspective, isMe: perspective.id === account?.id } : undefined}
         viewAll={{ to: transactions(), label: "View full transactions" }}
         header={<div>
           <h2 id="overview-ledger-title">Group transactions</h2>

@@ -77,6 +77,7 @@ struct GroupDetail: View {
     @State private var payer = ""
     @State private var participant = ""
     @State private var mine: Involvement = .everyone
+    @State private var viewAsID = ""
 
     private enum Section: String, CaseIterable {
         case overview = "Overview", transactions = "Transactions", ledger = "Ledger", receipts = "Receipts", members = "Members"
@@ -115,11 +116,19 @@ struct GroupDetail: View {
         return involvement == .involved ? position.involved : position.net < 0
     }
 
+    /// The member the group is viewed as; nil for everyone or when that member is no longer listed.
+    private func perspective(in group: ExpenseGroup) -> Person? {
+        guard !viewAsID.isEmpty, let member = group.members.first(where: { $0.id == viewAsID }) else { return nil }
+        return member.removed != true || entries.contains { MemberPerspective.involves($0, memberID: member.id) } ? member : nil
+    }
+
     private func ledgerSections(_ group: ExpenseGroup) -> [(String, [LedgerEntry])] {
         let me = Analytics.me(in: group, userID: store.currentUserID)
+        let activePerspective = perspective(in: group)
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = entries.filter { entry in
             filter.includes(entry)
+                && (activePerspective.map { MemberPerspective.involves(entry, memberID: $0.id) } ?? true)
                 && (group.kind != "trip" || phase == nil || group.phase(for: entry) == phase)
                 && (category.isEmpty || (entry.category ?? "Other") == category)
                 && (payer.isEmpty || entry.allPayers.contains { $0.memberID == payer })
@@ -147,6 +156,25 @@ struct GroupDetail: View {
                         workspacePicker
                             .accessibilityIdentifier("group-workspace")
                             .frame(minHeight: HitTarget.minimum)
+                        let activePerspective = perspective(in: group)
+                        if section == .overview || section == .transactions || section == .ledger {
+                            GroupViewAsMenu(
+                                people: MemberPerspective.members(in: group, entries: entries),
+                                active: activePerspective,
+                                currentUserID: store.currentUserID,
+                                selection: Binding(get: { activePerspective?.id ?? "" }, set: { viewAsID = $0 })
+                            )
+                        }
+                        if let activePerspective,
+                           section == .overview || section == .transactions || section == .ledger {
+                            GroupMemberPOVCard(
+                                group: group,
+                                entries: entries,
+                                member: activePerspective,
+                                currentUserID: store.currentUserID,
+                                onClear: { viewAsID = "" }
+                            )
+                        }
                         switch section {
                         case .overview:
                             overview(group)
@@ -157,6 +185,7 @@ struct GroupDetail: View {
                         case .transactions:
                             let canCombine = group.members.contains(where: { $0.userID == store.currentUserID && $0.userID != nil && $0.removed != true })
                             GroupTransactionsView(group: group, entries: entries, phase: $phase, groupByPhase: $groupByPhase,
+                                                  perspective: activePerspective, currentUserID: store.currentUserID,
                                                   open: { present(.transaction($0)) },
                                                   exportPDF: { present(.exportPDF(group)) },
                                                   combine: canCombine ? { present(.combine(group)) } : nil)
@@ -195,6 +224,7 @@ struct GroupDetail: View {
         .onChange(of: groupID) {
             section = .overview
             groupByPhase = false
+            viewAsID = ""
             clearLedgerFilters()
         }
         .ledgerDestinations()
@@ -565,12 +595,22 @@ struct GroupDetail: View {
                 section = .ledger
             }
             .padding(.top, Spacing.xxs)
-            if entries.isEmpty {
+            let viewedAs = perspective(in: group)
+            let recentSource = viewedAs.map { member in
+                entries.filter { MemberPerspective.involves($0, memberID: member.id) }
+            } ?? entries
+            if recentSource.isEmpty {
                 Card {
-                    EmptyPanel(title: "No expenses yet", message: "Add a shared expense or save a receipt for later.", symbol: "receipt")
+                    EmptyPanel(
+                        title: viewedAs == nil ? "No expenses yet" : "No activity for this member",
+                        message: viewedAs == nil
+                            ? "Add a shared expense or save a receipt for later."
+                            : "Expenses and payments involving this member appear here.",
+                        symbol: "receipt"
+                    )
                 }
             } else {
-                entryList(Array(entries.prefix(5)), group: group, showDate: true)
+                entryList(Array(recentSource.prefix(5)), group: group, showDate: true)
             }
         }
     }
@@ -681,10 +721,11 @@ struct GroupDetail: View {
     }
 
     private func entryList(_ items: [LedgerEntry], group: ExpenseGroup, showDate: Bool = false) -> some View {
-        Card(padding: 0) {
+        let activePerspective = perspective(in: group)
+        return Card(padding: 0) {
             ForEach(items) { entry in
                 Button { present(.receipt(entry)) } label: {
-                    EntryRow(entry: entry, group: group, currentUserID: store.currentUserID, showDate: showDate)
+                    EntryRow(entry: entry, group: group, currentUserID: store.currentUserID, showDate: showDate, perspective: activePerspective)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .contentShape(Rectangle())

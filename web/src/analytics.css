@@ -236,15 +236,6 @@ button.donut-row:hover, .donut-row[data-highlighted="true"] { background: var(--
 .analytics-dates { display: flex; gap: 8px; }
 .analytics-dates .field { flex-direction: row; align-items: center; gap: 6px; font-size: 12.5px; }
 .analytics-dates input { min-height: 32px; }
-.analytics-filter-end {
-  margin-inline-start: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.analytics-scope { font-size: 12px; white-space: nowrap; }
-.analytics-filter-end .picker { min-width: 156px; }
 
 .analytics-card { container-type: inline-size; padding: 14px 16px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .analytics-card.group-spend-panel { container-name: group-spend; padding: 16px 20px; }
@@ -444,8 +435,6 @@ button.donut-row:hover, .donut-row[data-highlighted="true"] { background: var(--
 
 @media (max-width: 720px) {
   .analytics-filters { position: static; }
-  .analytics-filter-end { margin-inline-start: 0; flex: 1 1 100%; justify-content: space-between; }
-  .analytics-filter-end .picker { flex: 1; }
   .analytics-dates { flex: 1 1 100%; }
   .analytics-dates .field { flex: 1; min-width: 0; }
   .analytics-dates input { flex: 1; min-width: 0; font-size: 16px; }

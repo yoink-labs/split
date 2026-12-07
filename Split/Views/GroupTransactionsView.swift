@@ -8,6 +8,8 @@ struct GroupTransactionsView: View {
     let entries: [LedgerEntry]
     @Binding var phase: TripPhase?
     @Binding var groupByPhase: Bool
+    var perspective: Person? = nil
+    var currentUserID: String? = nil
     let open: (LedgerEntry) -> Void
     let exportPDF: () -> Void
     var combine: (() -> Void)? = nil
@@ -23,8 +25,12 @@ struct GroupTransactionsView: View {
     private var wide: Bool { width >= 640 && !dynamicTypeSize.isAccessibilitySize }
 
     private var filtered: [LedgerEntry] {
-        guard group.kind == "trip", let phase else { return entries }
-        return entries.filter { group.phase(for: $0) == phase }
+        var result = entries
+        if let perspective {
+            result = result.filter { MemberPerspective.involves($0, memberID: perspective.id) }
+        }
+        guard group.kind == "trip", let phase else { return result }
+        return result.filter { group.phase(for: $0) == phase }
     }
 
     var body: some View {
@@ -166,6 +172,7 @@ struct GroupTransactionsView: View {
                     Text(entry.isSettlement ? "Paid \(entry.splits.first.flatMap { names[$0.memberID] } ?? "someone")" : entry.title)
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(category(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    shareLabel(entry)
                     phaseLabel(entry)
                 }
             }
@@ -190,6 +197,7 @@ struct GroupTransactionsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                shareLabel(entry)
                 phaseLabel(entry)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,8 +206,14 @@ struct GroupTransactionsView: View {
         }
     }
 
+    @ViewBuilder private func shareLabel(_ entry: LedgerEntry) -> some View {
+        if let perspective {
+            PerspectiveShareText(entry: entry, member: perspective, currentUserID: currentUserID)
+        }
+    }
+
     @ViewBuilder private func phaseLabel(_ entry: LedgerEntry) -> some View {
-        if let phase = group.phase(for: entry) {
+        if let phase = group.phase(for: entry), phase != .during {
             Text(phase.title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
     }

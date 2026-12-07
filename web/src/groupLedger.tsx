@@ -65,6 +65,10 @@ export function GroupLedger({
     : [];
   const hasAdvancedFilters = !!(category || payer || person || phase || status !== "all" || type || from || to || groupByPhase);
   const hasFilters = !!(hasAdvancedFilters || search || involved || owes || perspective);
+  // While the group is viewed as a member, positions and shares follow that member.
+  const focusID = perspective?.id ?? memberID;
+  const focusIsMe = !perspective || perspective.id === memberID;
+  const positionHeader = focusIsMe ? "Your position" : `${perspective.name}’s position`;
   const rangeInvalid = !!(from && to && from > to);
 
   function clearFilters() {
@@ -96,7 +100,7 @@ export function GroupLedger({
       </header>
 
       {view === "summary" ? (
-        <LedgerSummary g={g} entries={entries} memberID={memberID} onCategory={(cat) => {
+        <LedgerSummary g={g} entries={entries} memberID={focusID} shareLabel={focusIsMe ? "Your share" : `${perspective?.name}’s share`} onCategory={(cat) => {
           heading.current?.focus();
           onSelectCategory(cat);
         }} />
@@ -172,6 +176,7 @@ export function GroupLedger({
             key={JSON.stringify([label, search, category, payer, person, status, involved, owes, phase, type, from, to, perspective?.id])}
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
+            perspective={perspective ? { member: perspective, isMe: focusIsMe } : undefined}
             selectRow={canCombine ? entry => {
               const checked = selectedIDs.includes(entry.id);
               const disabled = !eligible.has(entry.id) || (!!chosen.length && chosen[0].currency !== entry.currency) || (!checked && chosen.length >= 50);
@@ -183,13 +188,15 @@ export function GroupLedger({
             } : undefined}
             inspectedID={inspectedID} onInspect={onInspect}
             empty={entries.length ? "No transactions match these filters." : "No transactions yet."}
-            extra={memberID ? { header: "Your position", cell: (entry) => {
-              const mine = transactionPosition(entry, memberID);
+            extra={focusID ? { header: positionHeader, cell: (entry) => {
+              const mine = transactionPosition(entry, focusID);
               return mine.net ? (
                 <strong className={mine.net < 0 ? "neg" : "pos"}>
-                  {mine.net < 0 ? "Owe" : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
-                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === memberID && <small className="ledger-position-note">
-                    {entry.refundOf ? "Refund you received for others" : "Credit you’re giving"}
+                  {mine.net < 0 ? (focusIsMe ? "Owe" : "Owes") : "Owed"} {moneyCompact(Math.abs(mine.net), mine.currency)}
+                  {entry.kind === "refund" && mine.net < 0 && entry.paidBy === focusID && <small className="ledger-position-note">
+                    {entry.refundOf
+                      ? (focusIsMe ? "Refund you received for others" : "Refund received for others")
+                      : (focusIsMe ? "Credit you’re giving" : "Credit given")}
                   </small>}
                   {entry.pending && <small className="muted">Pending</small>}
                 </strong>
@@ -202,10 +209,11 @@ export function GroupLedger({
   );
 }
 
-function LedgerSummary({ g, entries, memberID, onCategory }: {
+function LedgerSummary({ g, entries, memberID, shareLabel, onCategory }: {
   g: Group;
   entries: Expense[];
   memberID?: string;
+  shareLabel: string;
   onCategory: (category: string) => void;
 }) {
   const homeMoney = useHomeMoney();
@@ -243,7 +251,7 @@ function LedgerSummary({ g, entries, memberID, onCategory }: {
                 <div><dt>Expenses</dt><dd>{matching.filter((e) => e.kind === "expense").length}</dd></div>
                 {refundCount > 0 && <div><dt>Refunds</dt><dd>{matching.filter((e) => e.kind === "refund").length}</dd></div>}
                 {!missing && <div><dt>Payments</dt><dd>{entries.length - expenses.length}</dd></div>}
-                {memberID && <div><dt>Your share</dt><dd>{format(myShare)}</dd></div>}
+                {memberID && <div><dt>{shareLabel}</dt><dd>{format(myShare)}</dd></div>}
               </dl>
             </div>
 

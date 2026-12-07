@@ -7,11 +7,9 @@ import { categoryMeta } from "./categories";
 import { categoryChartColor, chartColor } from "./chartColors";
 import { BreakdownDonut, CategoryDonut } from "./categoryDonut";
 import { memberName, moneyCompact, type Expense, type Group, type Person } from "./data";
-import { groupPerspectiveMembers, groupPerspectiveParam } from "./groupPerspective";
+import { groupPerspectiveParam } from "./groupPerspective";
 import { useHomeMoney } from "./homeMoney";
-import { Picker } from "./picker";
 import { TransactionTable } from "./transactionTable";
-import { Avatar } from "./ui";
 import "./analytics.css";
 
 type Range = "all" | "trip" | "30d" | "90d" | "12m" | "custom";
@@ -67,12 +65,13 @@ export function GroupAnalytics({ g, entries, demo, member, onMemberChange, onIns
   const [range, setRange] = useState<Range>("all");
   const [custom, setCustom] = useState({ from: "", to: "" });
   const [grain, setGrain] = useState<Granularity>("week");
-  const [drill, setDrill] = useState<Drill | null>(null);
+  const [drillState, setDrillState] = useState<{ memberID: string; drill: Drill | null }>({ memberID: member?.id ?? "", drill: null });
+  const drill = drillState.memberID === (member?.id ?? "") ? drillState.drill : null;
+  const setDrill = (next: Drill | null) => setDrillState({ memberID: member?.id ?? "", drill: next });
   const drillHeading = useRef<HTMLHeadingElement>(null);
   const drillTrigger = useRef<HTMLElement | null>(null);
 
   const bounds = rangeBounds(range, g, custom);
-  const people = groupPerspectiveMembers(g, entries);
   const data = analyze(entries, homeMoney.project, homeMoney.home, { ...bounds, memberID: member?.id, group: g },
     g.members.map((m) => m.id), grain);
   const format = (amount: number, estimated = data.estimated, signed = false) => homeMoney.format(amount, estimated, signed);
@@ -140,15 +139,6 @@ export function GroupAnalytics({ g, entries, demo, member, onMemberChange, onIns
             </label>
           </div>
         )}
-        <div className="analytics-filter-end">
-          <span className="analytics-scope muted">
-            View as
-          </span>
-          <Picker label="View as" value={member?.id ?? ""} search={people.length > 8} onChange={resetDrill(onMemberChange)}
-            options={[{ value: "", label: "Everyone" }, ...people.map((p) => ({
-              value: p.id, label: p.name, icon: <Avatar name={p.name} avatarURL={p.avatarURL} size={21} />,
-            }))]} />
-        </div>
       </div>
 
       {data.rows.length === 0 ? (

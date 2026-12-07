@@ -17,6 +17,9 @@ struct Person: Codable, Identifiable, Equatable {
         return paymentMethods ?? (payment ?? [:]).sorted { $0.key < $1.key }.map { PaymentMethod(platform: $0.key, handle: $0.value) }
     }
     var removed: Bool?
+
+    /// True when this member is the signed-in account.
+    func isUser(_ userID: String?) -> Bool { self.userID != nil && self.userID == userID }
 }
 struct ExpenseGroup: Codable, Identifiable, Equatable {
     var id: String = UUID().uuidString

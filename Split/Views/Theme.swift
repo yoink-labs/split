@@ -632,6 +632,22 @@ struct PersonBalanceRow: View {
     }
 }
 
+/// The "Paid … · share …" note a row shows while the group is viewed as one member.
+struct PerspectiveShareText: View {
+    let entry: LedgerEntry
+    let member: Person
+    let currentUserID: String?
+
+    var body: some View {
+        if let text = MemberPerspective.rowShareSummary(entry: entry, member: member, isMe: member.isUser(currentUserID)) {
+            Text(text)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Palette.ink.opacity(0.8))
+                .lineLimit(1)
+        }
+    }
+}
+
 struct EntryRow: View {
     @EnvironmentObject private var fx: FXStore
     @EnvironmentObject private var store: ExpenseStore
@@ -641,9 +657,13 @@ struct EntryRow: View {
     var showGroup: Bool = false
     var showDate: Bool = false
     var showSocial: Bool = true
+    var perspective: Person? = nil
     @Environment(\.horizontalSizeClass) private var size
     private var meta: CategoryMeta { CategoryMeta.named(entry.category) }
     private var me: Person? { Analytics.me(in: group, userID: currentUserID) }
+    private var focusMember: Person? { perspective ?? me }
+    /// Without a chosen member the row speaks to the signed-in user, as it always has.
+    private var focusIsMe: Bool { perspective.map { $0.isUser(currentUserID) } ?? true }
     private func name(_ id: String) -> String {
         if let person = group.members.first(where: { $0.id == id }) {
             return person.userID == currentUserID ? "You" : person.name
@@ -718,7 +738,10 @@ struct EntryRow: View {
     }
 
     @ViewBuilder private var statusLine: some View {
-        if let phase = group.phase(for: entry) {
+        if let perspective {
+            PerspectiveShareText(entry: entry, member: perspective, currentUserID: currentUserID)
+        }
+        if let phase = group.phase(for: entry), phase != .during {
             Text(phase.title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
         if entry.isRefund {
@@ -764,19 +787,24 @@ struct EntryRow: View {
     }
 
     @ViewBuilder private var netLine: some View {
-        let (mine, netText) = me.map { fx.entryNet(entry, for: $0.id) } ?? (0, "")
+        let (mine, netText) = focusMember.map { fx.entryNet(entry, for: $0.id) } ?? (0, "")
+        let subject = focusIsMe ? "you" : (focusMember?.name ?? "they")
         if entry.isHandled {
             Label("Handled", systemImage: "checkmark.circle")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Palette.positive)
         } else if entry.isRefund && mine != 0 {
-            Text(mine > 0 ? "you get back \(netText)" : "you owe \(netText)")
+            Text(mine > 0
+                 ? (focusIsMe ? "you get back \(netText)" : "\(subject) gets back \(netText)")
+                 : (focusIsMe ? "you owe \(netText)" : "\(subject) owes \(netText)"))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(mine > 0 ? Palette.positive : Palette.negative)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
         } else if entry.kind == "expense" && mine != 0 {
-            Text(mine > 0 ? "you lent \(netText)" : "you owe \(netText)")
+            Text(mine > 0
+                 ? (focusIsMe ? "you lent \(netText)" : "\(subject) lent \(netText)")
+                 : (focusIsMe ? "you owe \(netText)" : "\(subject) owes \(netText)"))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(mine > 0 ? Palette.positive : Palette.negative)
                 .lineLimit(2)

@@ -27,7 +27,7 @@ export async function financeRoute(request: Request, env: Env, user: string, han
       return json({ error: 'Approve Finance again and allow it to update card charges.', code: 'scope_required' }, 403);
     return chargeRoute(request, env, user, handle, device, charge[1]);
   }
-  const receipt = url.pathname.match(/^\/v1\/integrations\/finance\/receipts\/([\w-]{8,80})\/([\w-]{8,80})$/);
+  const receipt = url.pathname.match(/^\/v1\/integrations\/finance\/receipts\/([\w-]{8,80})\/([\w-]{8,321})$/);
   if (request.method !== 'GET') throw new HTTPError(403, 'Finance has read-only access.');
   if (receipt) {
     const path = '/v1/entries/' + receipt[1] + '/receipts/' + receipt[2];
@@ -157,7 +157,7 @@ async function chargeRoute(request: Request, env: Env, user: string, handle: Led
   const claimed = await env.DB.prepare(`INSERT INTO finance_charge_updates(idempotency_key,token_id,user_id,entry_id,request_hash,
       previous_currency,previous_amount,charged_currency,charged_amount,rate_e8) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
     .bind(scoped, device.id, user, id, hash, entry.exchange?.target ?? null, current, target, charged, rate).run();
-  if (!claimed.meta.changes) return (await replay())!;
+  if (!claimed.meta.changes) return (await replay()) ?? fail(409, 'in_progress', 'This update is still being applied. Try again shortly.');
   try {
     const { recurrence, receiptIDs, editable, commentCount, likeCount, likedByMe, ...original } = entry as Entry & Record<string, unknown>;
     void recurrence; void receiptIDs; void editable; void commentCount; void likeCount; void likedByMe;
@@ -173,6 +173,7 @@ async function chargeRoute(request: Request, env: Env, user: string, handle: Led
   } catch (error) {
     await env.DB.prepare('DELETE FROM finance_charge_updates WHERE idempotency_key=? AND response IS NULL').bind(scoped).run();
     if (error instanceof HTTPError && error.status === 409) return fail(409, 'expense_changed', 'This expense changed in Split. Review the match again.');
+    if (error instanceof HTTPError && error.status === 403) return fail(403, 'not_active_member', error.message);
     throw error;
   }
 }

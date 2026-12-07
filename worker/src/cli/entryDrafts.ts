@@ -4,6 +4,7 @@ import { itemRefund, itemSplit, type Bill } from '../items';
 import { refundRoom, refundsOf } from '../refundMath';
 import { optionalDay } from '../http';
 import { allocate, type Entry, InputError, readStay, reviseNightSplit, spreadLength, type StayDates, validateEntry } from '../ledger';
+import { decimal } from './export';
 import type { Args, Group } from './operationTypes';
 
 // Share multipliers travel as decimals; the ledger stores integer weights where 100 is one share.
@@ -157,8 +158,8 @@ export function makeRefund(a: Args, group: Group, entries: Entry[], original?: E
     const exact = itemRefund(original, a.items);
     const receiver = a.receiver ?? original.paidBy;
     const names = a.items.map(id => original.bill!.items.find(i => i.id === id)!.title).join(', ');
-    return makeRefund({ ...a, items: undefined, amount: (exact.amount / 100).toFixed(2), participants: exact.splits.map(s => s.memberID),
-      values: exact.splits.map(s => (s.amount / 100).toFixed(2)), title: a.title ?? ('Refund: ' + names).slice(0, 120), receiver }, group, entries, original, id, a.items);
+    return makeRefund({ ...a, items: undefined, amount: decimal(exact.amount), participants: exact.splits.map(s => s.memberID),
+      values: exact.splits.map(s => decimal(s.amount)), title: a.title ?? ('Refund: ' + names).slice(0, 120), receiver }, group, entries, original, id, a.items);
   }
   if (!a.amount) throw new InputError('Enter a positive refund amount, or choose items to refund.');
   const amount = minor(a.amount!);

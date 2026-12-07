@@ -44,7 +44,11 @@ export async function client(env = process.env) {
     const status = response.statusCode;
     let result;
     try { result = value ? JSON.parse(value) : undefined; }
-    catch { throw new Error('Split returned an unexpected response (HTTP ' + status + ').'); }
+    catch {
+      const error = new Error('Split returned an unexpected response (HTTP ' + status + ').');
+      error.status = status;
+      throw error;
+    }
     if (status < 200 || status >= 300) {
       const error = new Error(typeof result?.error === 'string' ? result.error : 'Split request failed (HTTP ' + status + ').');
       error.status = status;

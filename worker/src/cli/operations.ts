@@ -540,7 +540,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
         const amount=rows.reduce((sum,e) => sum+(a.member ? e.splits.find(s => s.memberID===a.member)?.amount ?? 0 : e.amount),0);
         return [phase,{ count:rows.length,amount }];
       })) : undefined;
-      return a.member ? {...report,phases,members:report.members.filter(m=>m.id===a.member),expenses:entries.filter(e=>(e.exchange?.target??e.currency)===currency && e.kind==='expense' && (e.paidBy===a.member || e.splits.some(s=>s.memberID===a.member)))} : {...report,phases};
+      return a.member ? {...report,phases,members:report.members.filter(m=>m.id===a.member),expenses:entries.filter(e=>(e.exchange?.target??e.currency)===currency && e.kind==='expense' && (entryPayers(e).some(p=>p.memberID===a.member) || e.splits.some(s=>s.memberID===a.member)))} : {...report,phases};
     });
   }
   if(name==='receipts_inbox') return (await ledger<{receipts:{uploadedBy:string}[]}>('/v1/groups/'+group.id+'/receipts')).receipts

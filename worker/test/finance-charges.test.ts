@@ -92,3 +92,21 @@ it('refuses expenses the viewer did not pay in full or did not record, and USD e
   expect((await send('/v1/integrations/finance/expenses',{},alex)).status).toBe(403);
   expect((await send('/v1/entries/'+dinner.id+'/delete',{},alex)).status).toBe(403);
 });
+
+it('serves a combined expense’s receipt photos, whose IDs exceed 80 characters', async()=>{
+  const jpeg=btoa(String.fromCharCode(255,216,255,224,7,8,255,217));
+  const ids=[crypto.randomUUID(),crypto.randomUUID()];
+  for (const id of ids) {
+    const entry={...dinner,id,exchange:undefined,splits:[{memberID:alexSeat,amount:12500},{memberID:mayaSeat,amount:12500}],photos:[{id:crypto.randomUUID(),data:jpeg}]};
+    expect((await call('alex','/v1/entries',entry)).status).toBe(200);
+  }
+  const preview=await (await call('alex','/v1/groups/'+group+'/combine',{entryIDs:ids,preview:true})).json<{revision:string}>();
+  const {entryID}=await (await call('alex','/v1/groups/'+group+'/combine',{entryIDs:ids,revision:preview.revision})).json<{entryID:string}>();
+  const token=await connect('alex');
+  const feed=await (await send('/v1/integrations/finance/expenses',undefined,token)).json<{expenses:{id:string;receiptIDs:string[]}[]}>();
+  const photos=feed.expenses.find(e=>e.id===entryID)!.receiptIDs;
+  expect(photos).toHaveLength(2);
+  expect(photos[0].length).toBeGreaterThan(80);
+  const image=await send('/v1/integrations/finance/receipts/'+entryID+'/'+photos[0],undefined,token);
+  expect(image.status).toBe(200);
+});

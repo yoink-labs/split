@@ -7,6 +7,7 @@ export async function serve(client) {
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   let version;
   for await (const line of input) {
+    if (!line.trim()) continue;
     let message;
     try { message = JSON.parse(line); }
     catch {

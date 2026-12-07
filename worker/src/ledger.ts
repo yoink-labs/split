@@ -1,20 +1,8 @@
 import { tripPhases, type TripPhase } from './tripPhases';
 import { Exchange, readExchange, settlementEntry } from './exchange';
 import { Bill, itemSplit, readBill, reconcileBill } from './items';
-// Active fiat currencies from the Frankfurter v2 catalog. Keep in sync with Money.currencies.
-export const currencies = `
-  AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF
-  BMD BND BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CMD CNH
-  CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD
-  FKP GBP GEL GGP GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR
-  ILS IMP INR IQD IRR ISK JEP JMD JOD JPY KES KGS KHR KMF KPW
-  KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK
-  MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD
-  OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD
-  SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS
-  TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV
-  WST XAF XCD XCG XDR XOF XPF YER ZAR ZMW ZWG
-`.trim().split(/\s+/);
+import { currencies } from '../../cli/lib/currencies.mjs';
+export { currencies };
 export type SplitMode = 'equal' | 'exact' | 'percent' | 'shares' | 'adjustment' | 'nights';
 export interface StayDates { start: string; end: string }
 export interface Portion { memberID: string; amount: number; nights?: number; stay?: StayDates }

@@ -285,6 +285,9 @@ describe('CLI and MCP', () => {
     expect(preview.after.exchange.statementAmount).toBeUndefined();
     await run('expenses_edit',{...edit,yes:true,revision:preview.revision});
     expect(await run('expenses_show',{group,expense:added.id})).toMatchObject({settlementAmount:2500});
+    // The CLI accepts every currency the Worker supports, not only a short list.
+    const yen = await run('expenses_add',{group,title:'Ramen',amount:'1800.00',currency:'JPY',payer:members[0].id,rate:'0.0067'});
+    expect(yen).toMatchObject({currency:'JPY',amount:180000,settlementAmount:1206});
   });
   it('validates operations, resolves placeholders and preserves the reviewed expense on conflict', async () => {
     const token = await authorize('alex'), outsider = await authorize('maya');

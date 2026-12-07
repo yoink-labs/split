@@ -1,4 +1,5 @@
 // The CLI help, CLI parser and both MCP transports share these tool definitions.
+import { currencies } from './currencies.mjs';
 const text = (description, maxLength = 120) => ({ type: 'string', description, minLength: 1, maxLength });
 const id = description => ({ ...text(description, 80), pattern: '^[a-zA-Z0-9_-]{8,80}$' });
 const money = { ...text('Amount in major currency units, e.g. "12.50".'), pattern: '^(0|[1-9][0-9]{0,9})([.][0-9]{1,2})?$' };
@@ -7,7 +8,7 @@ const group = id('Group ID from groups list.');
 const expense = id('Expense ID from expenses list.');
 const reason = text('Optional reason for the change (up to 500 characters).', 500);
 const member = id('Member ID from members list.');
-const currency = enumeration('Three-letter currency. Defaults to the group currency.', ['USD','ARS','EUR','GBP','BRL','CAD','AUD','MXN']);
+const currency = enumeration('Three-letter currency, e.g. USD, EUR or JPY. Defaults to the group currency.', currencies);
 // Keep in sync with CategoryMeta.all in Split/Core/Categories.swift.
 const categories = ['General', 'Dining', 'Groceries', 'Liquor', 'Rent', 'Home', 'Utilities', 'Transport',
   'Lodging', 'Travel', 'Entertainment', 'Shopping', 'Health', 'Education', 'Gifts', 'Fees', 'Other'];
@@ -112,7 +113,7 @@ export const tools = [
     reset:{type:'boolean',description:'Remove your group override and use your account payment methods here again.'}},['group']),
   op('profile_payment','Show your account payment methods, used in every group without its own override, or replace them with methods.',{methods:paymentMethods},[]),
   op('groups_rate','Set the exchange rate a trip uses for a foreign currency, or "none" to clear it. Only active trip members can change it.',{group,
-    currency:enumeration('Foreign currency to convert from.',['USD','ARS','EUR','GBP','BRL','CAD','AUD','MXN']),
+    currency:enumeration('Foreign currency to convert from.',currencies),
     rate:{...text('Trip currency units per one foreign unit, e.g. "1050.5", or "none".',17),pattern:'^(none|(0|[1-9][0-9]{0,6})([.][0-9]{1,8})?)$'}},['group','currency','rate']),
   op('receipts_process','Mark the receipt on this expense as processed. This never changes balances.',{group,expense},['group','expense']),
   op('expenses_unsettle','Reopen a whole expense previously marked handled. Or undo one handled amount by report ID. Separate payments stay recorded.',{group,expense,report:id('Handled amount report ID from expenses handled-amounts.')},['group','expense']),

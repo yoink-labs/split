@@ -92,7 +92,7 @@ width. The web client shares the same Worker, groups and cent allocations.
 - **Settle up.** Balances suggest payments in the settlement currency or the original currency for entries without a conversion. Any active group member can report a payment after money changes hands. It counts toward balances immediately. The linked recipient can confirm receipt or deny it to reverse the payment. Split never transfers funds.
 - **Use another device.** A Clerk session syncs your groups. **You → Connected computers** approves and revokes CLI/MCP access. The signed-out preview uses fictional data on the device.
 
-Supported currencies are USD, ARS, EUR, GBP, BRL, CAD, AUD, and MXN. Amounts use integer minor units. Largest-remainder allocation preserves every cent.
+Split supports 161 currencies (the active fiat currencies in the Frankfurter catalog) in the app, on the web and in the CLI. Amounts use integer minor units. Largest-remainder allocation preserves every cent.
 
 ## Split on the web
 

@@ -116,7 +116,7 @@ split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json
 split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json --yes --revision "$UNDO_REVISION"
 ```
 
-When people paid something other than their current shares, say what each person already paid. Split then counts only the difference between that and each current share. With one payer, list what each other person sent them. With several payers, the amounts must add up to the total. `expenses handled-baseline` shows these amounts with each person's share and the difference, replaces them with `--paid`, or forgets them with `--clear`. `expenses show` lists the same lines under `handledProgress`. Reopening a handled expense keeps the amounts, and marking it handled again without `--paid` restores them.
+When people paid something other than their current shares, say what each person already paid. Split then counts only the difference between that and each current share. With one payer, list what each other person sent them. If you list a payer, or several people paid, the amounts must add up to the total. `expenses handled-baseline` shows these amounts with each person's share and the difference, replaces them with `--paid`, or forgets them with `--clear`. `expenses show` lists the same lines under `handledProgress`. Reopening a handled expense keeps the amounts, and marking it handled again without `--paid` restores them.
 
 ```sh
 split-finance expenses handled --group "$GROUP" --expense "$EXPENSE" --paid '[{"member":"MEMBER_ID","amount":"79.39"}]'
@@ -151,7 +151,7 @@ split-finance expenses handled-amounts --group "$GROUP" --expense "$EXPENSE" --a
 
 Choose a unique report ID and reuse it if you retry the same report. The expense balance changes immediately. The member owed that amount can confirm it or use `--action decline` to reverse it. Record an outside payment once. A group repayment already recorded in Split stays on the group ledger and has no expense allocation.
 
-For a lodging edit, use `--stays` to update the guest’s dates and check the balance changes in the preview. Use `--night-prices '[{"day":"2026-11-12","amount":"125.00"}]'` to set actual prices for every booked night when the cost is repriced. Without `--night-prices`, a changed total keeps each night's proportion of the old prices. Historical payments remain recorded.
+For a lodging edit, use `--stays` to update the guest’s dates and check the balance changes in the preview. Use `--night-prices '[{"day":"2026-11-12","amount":"125.00"}]'` to set actual prices for every booked night when the cost is repriced. Without `--night-prices`, a changed total keeps each night's proportion of the old prices, and a newly added night starts from their average. Historical payments remain recorded.
 
 ### Group and expense management
 

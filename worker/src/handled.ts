@@ -1,6 +1,7 @@
 import { noOpenDispute } from './disputes';
 import { body, HTTPError, json } from './http';
-import { balances, expenseObligations, InputError, validID, type Entry, type HandledAmount } from './ledger';
+import { balances, baselineFromPaid, carryBaseline, entryBalanceDelta, expenseObligations, handledProgress, InputError, validateEntry, validID, type Entry, type HandledAmount } from './ledger';
+import { activeGroupMember } from './memberEmail';
 import { notifyActivity } from './notifications';
 import { resolveEntry } from './people';
 import { groupAliases } from './refunds';
@@ -146,4 +147,62 @@ export async function handledAmountRoute(request: Request, env: Env, actor: stri
     if (!recorded || !matches(recorded)) throw new HTTPError(409,'This expense changed. Review the remaining amount and try again.');
   }
   return json({ok:true,report:reportID});
+}
+
+/** Amounts already paid, keyed by current member ID. Amount and membership checks belong to baselineFromPaid. */
+function readPaid(value: unknown, aliases: Map<string,string>): Record<string,number> {
+  if (!value || typeof value!=='object' || Array.isArray(value)) throw new InputError('Enter what each person already paid as amounts for group members.');
+  const paid=Object.entries(value).map(([id,amount]) => [aliases.get(id) ?? id,amount]);
+  if (new Set(paid.map(([id]) => id)).size!==paid.length) throw new InputError('List each person once.');
+  return Object.fromEntries(paid);
+}
+
+/**
+ * POST /v1/entries/:id/handled {handled, paid?} marks or reopens an expense.
+ * POST /v1/entries/:id/handled-baseline {paid} | {clear:true} changes what people already paid on a handled one.
+ * Either accepts preview:true, which saves nothing and returns the entry, each person's progress and the balance changes.
+ */
+export async function handledRoute(request: Request, env: Env, actor: string) {
+  const match = new URL(request.url).pathname.match(/^\/v1\/entries\/([\w-]+)\/(handled|handled-baseline)$/);
+  if (!match || request.method !== 'POST') return null;
+  const id=match[1], revising=match[2]==='handled-baseline';
+  const b=await body(request);
+  const clear=b.clear===true, hasPaid=b.paid!==undefined;
+  if (revising ? clear===hasPaid : typeof b.handled!=='boolean')
+    throw new InputError(revising ? 'Supply what each person already paid, or clear it, not both.' : 'Choose whether the expense was already handled.');
+  const handled=revising || b.handled===true;
+  if (!revising && (clear || (hasPaid && !handled))) throw new InputError('Supply amounts already paid only when marking an expense handled.');
+  const row=await env.DB.prepare(`SELECT e.payload,e.group_id AS groupID ${activeExpense}`).bind(actor,id).first<{payload:string;groupID:string}>();
+  if (!row) throw new HTTPError(404,'Expense unavailable.');
+  const entry=JSON.parse(row.payload) as Entry;
+  if (entry.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
+  if (entry.kind!=='expense') throw new InputError('Only expenses can be marked as already handled.');
+  if (revising && !entry.handled) throw new HTTPError(409,'Mark this expense as handled first.');
+  if (Boolean(entry.handled)===handled && !hasPaid && !clear) return json({ok:true});
+  if (handled && !await env.DB.prepare(`SELECT 1 FROM entries WHERE id=? AND ${noHandledAmounts}`).bind(id).first())
+    throw new HTTPError(409,'This expense has individual handled amounts. Review those reports first.');
+  const ids=(await env.DB.prepare('SELECT id FROM members WHERE group_id=?').bind(row.groupID).all<{id:string}>()).results.map(m=>m.id);
+  const aliases=await groupAliases(env.DB,row.groupID);
+  // Keep the stored entry in canonical key order so normal edit retries still match.
+  const validated=validateEntry({...entry,handled},ids,entry.bill);
+  let updated=validated;
+  if (hasPaid) {
+    const resolved=resolveEntry(validated,aliases);
+    const baseline=baselineFromPaid(resolved,readPaid(b.paid,aliases),ids);
+    // Paying exactly the current shares is what a handled expense without a baseline already means.
+    if (JSON.stringify(baseline)!==JSON.stringify(expenseObligations(resolved,true))) updated={...validated,handledBaseline:baseline};
+  } else if (!clear) updated=carryBaseline(entry,validated,ids);
+  const payload=JSON.stringify(updated);
+  if (b.preview===true) {
+    const after=resolveEntry(updated,aliases);
+    return json({entry:after,progress:handledProgress(after) ?? [],
+      balanceChanges:entryBalanceDelta([resolveEntry(entry,aliases)],[after],after.exchange?.target ?? after.currency)});
+  }
+  if (payload===row.payload) return json({ok:true});
+  const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=?
+    AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}
+    AND ${activeGroupMember} AND (${handled ? noHandledAmounts : '1'})`).bind(payload,id,row.payload,row.groupID,actor).run();
+  if (!saved.meta.changes) throw new HTTPError(409,'This expense changed. Refresh and try again.');
+  if (updated.handled && !entry.handled) await notifyHandled(env,updated,actor);
+  return json({ok:true});
 }

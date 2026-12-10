@@ -1,6 +1,6 @@
 import type { Args, Group, Member } from './operationTypes';
-import { makeExpense, makeRefund, minor, paidAmounts, weight, shareMap, timestamp } from './entryDrafts';
-import { entryBalanceDelta, previewGroupWrite, type ImpactInput } from './reviewedWrites';
+import { makeExpense, makeRefund, minor, weight, shareMap, timestamp } from './entryDrafts';
+import { handledRequest, namedProgress, previewGroupWrite, type ImpactInput } from './reviewedWrites';
 import { processReceipt, reverseHandledAmount } from './expenseCorrections';
 import { expenseTripPhase, groupKind, tripPhases } from '../tripPhases';
 import type { openDisputes } from '../disputes';
@@ -16,7 +16,7 @@ import { tools, reviewedWrites } from '../../../cli/lib/catalog.mjs';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { fingerprint, HTTPError } from '../http';
-import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, handledProgress, InputError, nightRate, simplify, validateEntry } from '../ledger';
+import { allocate, balanceLine, balances, dailyCosts, Entry, entryBalanceDelta, entryPayers, expenseBalanceChanges, handledProgress, InputError, nightRate, simplify, validateEntry } from '../ledger';
 
 
 type SnapshotEntry = Entry & { editable: boolean; recurrence: string | null; commentCount: number; likeCount: number; likedByMe: boolean };
@@ -306,23 +306,17 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       comment: a.comment,
     });
   }
-  if(name==='expenses_handled' || name==='expenses_unsettle') {
-    const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
-    if(!e) throw new HTTPError(404,'Expense not found.');
-    const handled = name==='expenses_handled' && a.state !== 'unhandled';
-    await ledger('/v1/entries/'+e.id+'/handled',{handled,...(a.paid ? {paid:paidAmounts(a.paid)} : {})});
-    return { id: e.id, handled };
-  }
-  if (name==='expenses_handled-baseline') {
-    const e = entries.find(x => x.id === a.expense);
-    if (!e) throw new HTTPError(404,'Expense not found.');
-    if (a.paid && a.clear) throw new InputError('Supply amounts already paid, or clear them, not both.');
-    if (a.paid || a.clear) {
-      await ledger('/v1/entries/'+e.id+'/handled-baseline',a.clear ? {clear:true} : {paid:paidAmounts(a.paid!)});
-      return { id: e.id, ...(a.clear ? {cleared:true} : {paid:a.paid}) };
+  if (name==='expenses_handled' || name==='expenses_unsettle' || name==='expenses_handled-baseline') {
+    if (!target) throw new HTTPError(404,'Expense not found.');
+    if (name==='expenses_handled-baseline' && !a.paid && !a.clear) {
+      // A reopened expense keeps its amounts; show them as they will apply once it is handled again.
+      return { expense: target.id, title: target.title, currency: settlementEntry(target).currency, handled: Boolean(target.handled),
+        progress: namedProgress(handledProgress({...target,handled:true}) ?? [], nameOf) };
     }
-    return { expense: e.id, title: e.title, currency: settlementEntry(e).currency, handled: Boolean(e.handled),
-      progress: (handledProgress(e) ?? []).map(p => ({ ...p, name: nameOf(p.memberID) })) };
+    const [path,data] = handledRequest(name,a,target.id);
+    await ledger(path,data);
+    return name==='expenses_handled-baseline' ? { expense: target.id, ...(a.clear ? {cleared:true} : {updated:true}) }
+      : { id: target.id, handled: name==='expenses_handled' && a.state !== 'unhandled' };
   }
   if (name==='expenses_handled-amounts') {
     const e=entries.find(e=>e.id===a.expense);
@@ -525,7 +519,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     if (name === 'expenses_show') {
       const progress = handledProgress(e);
       return { ...e, ...expenseDetails(e),
-        ...(progress ? { handledProgress: progress.map(p => ({ ...p, name: nameOf(p.memberID) })) } : {}),
+        ...(progress ? { handledProgress: namedProgress(progress, nameOf) } : {}),
         splitNames: e.splits.map(p => ({ ...p, name: nameOf(p.memberID) })),
         items: entryItems(e).map(i => ({ id: i.id, title: i.title, gross: i.gross, members: i.portions.filter(p => !i.open).map(p => nameOf(p.memberID)), shares: multipliers(e.bill?.items.find(item => item.id === i.id)?.shares), open: i.open, portions: i.portions })),
         comments: (await ledger<{comments:unknown[]}>(path + '/comments')).comments };

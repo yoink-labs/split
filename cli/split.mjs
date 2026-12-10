@@ -509,7 +509,7 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
     if (tool.name === 'balances' && values.member && !compact) return console.log(describeBalance(result));
     if (tool.name === 'expenses_handled-baseline' && !compact && !result.preview && result.progress) {
       const view = clean(result);
-      return console.log([view.title + (view.handled ? '' : ' (not marked handled)'),
+      return console.log([view.title + (view.handled ? '' : ' (reopened; these amounts apply when it is marked handled again)'),
         ...(view.progress.length ? handledProgressLines(view.progress, view.currency) : ['  No amounts already paid are recorded.'])].join('\n'));
     }
     print(result,compact);

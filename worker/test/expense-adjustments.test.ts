@@ -171,15 +171,21 @@ it('records what each person already paid, lets a member replace it, and keeps i
 
   await apply('expenses_unsettle',{});
   expect(await groupNet()).toEqual({[amine]:18332,[alex]:-6666,[maya]:-11666});
+  expect(await run('expenses_handled-baseline',{})).toMatchObject({handled:false,
+    progress:expect.arrayContaining([expect.objectContaining({memberID:maya,alreadyPaid:10000,difference:1666})])});
   await apply('expenses_handled',{});
   expect(await groupNet()).toEqual({[amine]:1666,[alex]:0,[maya]:-1666});
-  expect((await run('expenses_handled-baseline',{}) as {progress:unknown[]}).progress).toHaveLength(3);
 
   await apply('expenses_handled-baseline',{clear:true});
   expect(await groupNet()).toEqual({});
   expect((await current()).handledBaseline).toBeUndefined();
+});
+
+it('needs amounts that add up when several people paid',()=>{
   const several={...lodging,payers:[{memberID:amine,amount:20001},{memberID:maya,amount:10000}]};
   expect(()=>baselineFromPaid(several,{[alex]:5000},[amine,alex,maya])).toThrow('add up to the total');
+  expect(()=>baselineFromPaid(lodging,{[alex]:30002},[amine,alex,maya])).toThrow('more than the total');
+  expect(()=>baselineFromPaid(lodging,{[amine]:1,[alex]:5000},[amine,alex,maya])).toThrow('add up to the total');
   expect(baselineFromPaid(several,{[amine]:20001,[alex]:5000,[maya]:5000},[amine,alex,maya]))
     .toEqual([{debtor:alex,creditor:maya,amount:5000,currency:'USD'}]);
 });

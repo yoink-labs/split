@@ -2,7 +2,7 @@ import { civilDateText, recordedDay } from "./dates";
 import type { PaymentMethod } from '../../worker/src/paymentTypes';
 export type { PaymentMethod } from '../../worker/src/paymentTypes';
 import type { Entry } from "../../worker/src/ledger";
-import { balanceLine, entryPayers, simplify } from "../../worker/src/ledger";
+import { balanceLine, entryPayers, handledLines, simplify } from "../../worker/src/ledger";
 import { settlementEntry } from "../../worker/src/exchange";
 
 export {
@@ -326,7 +326,7 @@ export function rawTransfers(entries: Expense[], currency: string) {
     if (raw.handled && !raw.handledBaseline) continue;
     const e = settlementEntry(raw);
     if (e.currency !== currency) continue;
-    for (const line of [...(raw.handledAmounts ?? []), ...(raw.handled ? raw.handledBaseline ?? [] : [])])
+    for (const line of handledLines(raw))
       if (line.currency === currency) add(line.creditor,line.debtor,line.amount);
     const payers = entryPayers(e);
     const total = e.amount;

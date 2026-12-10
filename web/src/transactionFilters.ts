@@ -1,4 +1,4 @@
-import { balanceLine } from "../../worker/src/ledger";
+import { balanceLine, handledLines } from "../../worker/src/ledger";
 import { recordedDay } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { categoryMeta } from "./categories";
@@ -22,7 +22,7 @@ export function transactionPayerNames(g: Group, entry: Expense) {
 
 export function transactionPosition(entry: Expense, id?: string) {
   const involved = !!id && ([...entryPayers(entry), ...entry.splits].some(part=>part.memberID===id) ||
-    [...(entry.handledAmounts ?? []), ...(entry.handled ? entry.handledBaseline ?? [] : [])].some(line=>line.debtor===id || line.creditor===id));
+    handledLines(entry).some(line=>line.debtor===id || line.creditor===id));
   if (!involved || !id || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
   const { amount, currency }=balanceLine(entry,id);
   return { involved, net:amount, currency };

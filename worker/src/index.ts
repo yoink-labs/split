@@ -19,10 +19,10 @@ import { combinationRoute } from './combinations';
 import { cliRoute } from './cli/routes';
 import { financeRoute } from './finance';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { balances, baselineFromPaid, currencies, entryPayers, handledProgress, InputError, usableBaseline, validID, expenseObligations, expenseBalanceChanges, reviseNightSplit, validateEntry, type Entry } from './ledger';
+import { carryBaseline, currencies, entryPayers, InputError, validID, expenseObligations, expenseBalanceChanges, reviseNightSplit, validateEntry, type Entry } from './ledger';
 import { importSplitwise } from './splitwiseImport';
 import { groupAliases, hasRefunds, pendingRoute, refundedExpenseGuard, refundGuard } from './refunds';
-import { handledAmountRoute, handledReportRoute, noHandledAmounts, notifyHandled } from './handled';
+import { handledAmountRoute, handledReportRoute, handledRoute, noHandledAmounts, notifyHandled } from './handled';
 import { recordSettlement, respondToSettlement } from './settlements';
 import { deliverDigests, emailGroupInvite, emailLinkRoute, notifyActivity, preferencesRoute, type ActivityEvent } from './notifications';
 import { renderSignInReminder } from './emailTemplate';
@@ -309,59 +309,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
   if(amountReport) return amountReport;
   const handledReport=await handledReportRoute(request,env,userID);
   if(handledReport) return handledReport;
-  // /handled marks or unmarks an expense. /handled-baseline replaces what people already paid on a handled one.
-  const handled=path.match(/^\/v1\/entries\/([\w-]+)\/(handled|handled-baseline)$/);
-  if(handled && request.method==='POST') {
-    const b=await body(request);
-    const revising=handled[2]==='handled-baseline';
-    if(revising ? (b.paid===undefined)===(b.clear!==true) : typeof b.handled!=='boolean')
-      throw new InputError(revising ? 'Supply what each person already paid, or clear it.' : 'Choose whether the expense was already handled.');
-    if(!revising && b.paid!==undefined && !b.handled) throw new InputError('Amounts already paid apply only to a handled expense.');
-    const row=await env.DB.prepare(`SELECT e.payload,e.group_id AS groupID FROM entries e
-      JOIN members m ON m.group_id=e.group_id AND m.user_id=? AND m.removed_at IS NULL
-      WHERE e.id=? AND e.id NOT IN (SELECT entry_id FROM deleted_entries)`)
-      .bind(userID,handled[1]).first<{payload:string;groupID:string}>();
-    if(!row) throw new HTTPError(404,'Expense unavailable.');
-    const entry=JSON.parse(row.payload) as Entry;
-    if(entry.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
-    if(entry.kind!=='expense') throw new InputError('Only expenses can be marked as already handled.');
-    if(revising && !entry.handled) throw new HTTPError(409,'Mark this expense as handled first.');
-    const state=revising || b.handled as boolean;
-    if(!revising && Boolean(entry.handled)===state && b.paid===undefined) return json({ok:true});
-    const ids=(await members(env,row.groupID)).map(m=>m.id);
-    const aliases=await groupAliases(env.DB,row.groupID);
-    // Keep the stored entry in canonical key order so normal edit retries still match.
-    const updated=validateEntry({...entry,handled:state},ids,entry.bill);
-    // Unmarking keeps the baseline in the payload, where balances ignore it, so marking again restores it.
-    let baseline=b.clear===true ? undefined : !state ? entry.handledBaseline : usableBaseline(entry,ids);
-    if(b.paid!==undefined) {
-      const resolved=resolveEntry(updated,aliases);
-      const paid=b.paid && typeof b.paid==='object' && !Array.isArray(b.paid)
-        ? Object.fromEntries(Object.entries(b.paid).map(([id,amount])=>[aliases.get(id) ?? id,amount])) : b.paid;
-      baseline=baselineFromPaid(resolved,paid,ids);
-      // Paying exactly the current shares is what a handled expense without a baseline already means.
-      if(JSON.stringify(baseline)===JSON.stringify(expenseObligations(resolved,true))) baseline=undefined;
-    }
-    if(baseline) updated.handledBaseline=baseline;
-    const payload=JSON.stringify(updated);
-    if(b.preview===true) {
-      const before=resolveEntry(entry,aliases), after=resolveEntry(updated,aliases);
-      const currency=after.exchange?.target ?? after.currency;
-      const start=balances([before],currency), end=balances([after],currency);
-      return json({entry:after,progress:handledProgress(after) ?? [],balanceChanges:Object.fromEntries(
-        [...new Set([...Object.keys(start),...Object.keys(end)])].flatMap(id=>{
-          const change=(end[id] ?? 0)-(start[id] ?? 0);
-          return change ? [[id,change]] : [];
-        }))});
-    }
-    if(payload===row.payload) return json({ok:true});
-    const saved=await env.DB.prepare(`UPDATE entries SET payload=? WHERE id=? AND payload=?
-      AND id NOT IN (SELECT entry_id FROM deleted_entries) AND ${noOpenDispute}
-      AND ${activeGroupMember} AND (${state ? noHandledAmounts : '1'})`).bind(payload,handled[1],row.payload,row.groupID,userID).run();
-    if(!saved.meta.changes) throw new HTTPError(409,'This expense changed. Refresh and try again.');
-    if (updated.handled && !entry.handled) await notifyHandled(env,updated,userID);
-    return json({ok:true});
-  }
+  const handledChange=await handledRoute(request,env,userID);
+  if(handledChange) return handledChange;
   const restore = path.match(/^\/v1\/entries\/([\w-]+)\/restore$/);
   if (restore && request.method === 'POST') {
     await body(request);
@@ -468,7 +417,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
           updated.handledBaseline=baseline;
         if ((updated.exchange?.target ?? updated.currency)!==(canonical.exchange?.target ?? canonical.currency))
           throw new InputError('Keep the settlement currency of this handled expense.');
-      } else if (canonical.handledBaseline && !updated.handled) updated.handledBaseline=canonical.handledBaseline;
+      } else updated=carryBaseline(canonical,updated,ids);
       if(updated.exchange && updated.exchange.target!==canonical.exchange?.target &&
         updated.exchange.target!==await env.DB.prepare('SELECT currency FROM groups WHERE id=?').bind(saved.group_id).first('currency')) throw new InputError('Use the group settlement currency.');
       if((updated.exchange || updated.bill || updated.spread) && await env.DB.prepare('SELECT 1 FROM recurring WHERE entry_id=?').bind(updated.id).first()) throw new InputError('Stop the recurring schedule before itemizing, converting, or spreading this expense over days.');

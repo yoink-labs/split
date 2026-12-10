@@ -3,7 +3,7 @@ import { resolveEntry } from '../people';
 import { HTTPError } from '../http';
 import { balances, expenseBalanceChanges, InputError, type Entry } from '../ledger';
 import { adjustedEntry } from '../refundMath';
-import { makeExpense, makeRefund, minor } from './entryDrafts';
+import { makeExpense, makeRefund, minor, paidAmounts } from './entryDrafts';
 import type { Args, Group } from './operationTypes';
 
 export type ImpactInput = { currency?:string; balanceChanges:Record<string,number>; [field:string]:unknown };
@@ -36,6 +36,15 @@ export async function previewGroupWrite({name,a,intent,group,entries,target,user
   const {photos, ...args} = intent;
   const plan = {preview:true,operation:name,revision,arguments:args,...(photos ? {photoCount:photos.length} : {}),
     ...(target ? {expense:target.id,title:target.title,currency:target.exchange?.target ?? target.currency} : {})};
+  if (target && (name==='expenses_handled-baseline' || (name==='expenses_handled' && a.paid))) {
+    if (a.paid && a.clear) throw new InputError('Supply amounts already paid, or clear them, not both.');
+    const revising=name==='expenses_handled-baseline';
+    if (!revising && a.state==='unhandled') throw new InputError('Amounts already paid apply only to a handled expense.');
+    const result=await ledger<{progress:{memberID:string}[];balanceChanges:Record<string,number>}>(
+      '/v1/entries/'+target.id+(revising ? '/handled-baseline' : '/handled'),
+      {preview:true,...(revising ? {} : {handled:true}),...(a.clear ? {clear:true} : {paid:paidAmounts(a.paid!)})});
+    return impact({...plan,progress:result.progress.map(p=>({...p,name:nameOf(p.memberID)})),balanceChanges:result.balanceChanges});
+  }
   if (target && (name==='expenses_unsettle' || name==='expenses_handled')) {
     const handled=name==='expenses_handled' && a.state!=='unhandled';
     if (!target.handled && handled && target.handledAmounts?.length)

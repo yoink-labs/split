@@ -106,8 +106,10 @@ export async function readHistory(db: D1Database, group: string, user: string, q
     }
     where.push(key === 'type' && value === 'receipt'
       ? "(type=? OR (type='expense' AND (action='receipt-people' OR json_extract(previous,'$.bill') IS NOT json_extract(current,'$.bill'))))"
-      : key + '=?');
+      // A linked refund is filed under its original expense; its own ID is the entity.
+      : key === 'expense' ? '(expense=? OR entity=?)' : key + '=?');
     args.push(value);
+    if (key === 'expense') args.push(value);
   }
   const from = optionalDay(query.get('from'), 'start date');
   const to = optionalDay(query.get('to'), 'end date');

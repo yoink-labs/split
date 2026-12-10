@@ -112,9 +112,9 @@ it('lets CLI and MCP manage the inbox',async()=>{
   expect(await cmd('receipts_get',{photo:added.uploaded[0]})).toEqual({mimeType:'image/jpeg',data:big});
   await expect(cmd('receipts_inbox',{},'sam')).rejects.toThrow('Group not found');
   await cmd('receipts_pair',{photo:added.uploaded[0],expense:'expense-one'});
-  expect(await cmd('receipts_list',{expense:'expense-one'})).toEqual(added.uploaded);
+  expect(await cmd('receipts_list',{expense:'expense-one'})).toMatchObject({receiptIDs:added.uploaded});
   await cmd('receipts_move',{photo:added.uploaded[0],expense:'expense-one',to:'expense-two'});
-  expect(await cmd('receipts_list',{expense:'expense-two'})).toEqual(added.uploaded);
+  expect(await cmd('receipts_list',{expense:'expense-two'})).toMatchObject({receiptIDs:added.uploaded});
   await cmd('receipts_move',{photo:added.uploaded[0],expense:'expense-two',to:'inbox'});
   expect(await cmd('receipts_inbox',{})).toHaveLength(1);
   await cmd('receipts_delete',{photo:added.uploaded[0]});

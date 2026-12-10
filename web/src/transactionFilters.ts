@@ -22,7 +22,7 @@ export function transactionPayerNames(g: Group, entry: Expense) {
 
 export function transactionPosition(entry: Expense, id?: string) {
   const involved = !!id && ([...entryPayers(entry), ...entry.splits].some(part=>part.memberID===id) ||
-    [...(entry.handledAmounts ?? []), ...(entry.handledBaseline ?? [])].some(line=>line.debtor===id || line.creditor===id));
+    [...(entry.handledAmounts ?? []), ...(entry.handled ? entry.handledBaseline ?? [] : [])].some(line=>line.debtor===id || line.creditor===id));
   if (!involved || !id || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
   const { amount, currency }=balanceLine(entry,id);
   return { involved, net:amount, currency };

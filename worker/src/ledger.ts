@@ -172,6 +172,59 @@ export function expenseObligations(entry: Entry, includeHandled = false): Handle
     ({debtor:from,creditor:to,amount,currency}));
 }
 
+/**
+ * Turn "what each person already paid toward this expense" into baseline transfer lines.
+ * Amounts are minor units of the settlement currency. With one payer, everyone else's amount is
+ * what they sent the payer, who covers the rest. With several payers the amounts must add up to
+ * the total so each payer's part is known.
+ */
+export function baselineFromPaid(entry: Entry, paid: unknown, memberIDs: string[]): HandledAmount[] {
+  const values = paid && typeof paid==='object' && !Array.isArray(paid) ? Object.entries(paid as Record<string,unknown>) : [];
+  if (!values.length || values.some(([id,amount]) => !memberIDs.includes(id) || !Number.isSafeInteger(amount) ||
+      (amount as number)<0 || (amount as number)>100_000_000_000))
+    throw new InputError('Enter what each person already paid as amounts for group members.');
+  const settled = settlementEntry(entry), payers = entryPayers(settled);
+  const balance: Record<string,number> = {};
+  const move = (id: string, amount: number) => { balance[id]=(balance[id] ?? 0)+amount; };
+  if (payers.length===1) {
+    for (const [id,amount] of values) if (id!==payers[0].memberID) { move(id,-(amount as number)); move(payers[0].memberID,amount as number); }
+  } else {
+    if (values.reduce((sum,[,amount]) => sum+(amount as number),0)!==settled.amount)
+      throw new InputError('With several payers, the amounts already paid must add up to the total exactly.');
+    for (const p of payers) move(p.memberID,p.amount);
+    for (const [id,amount] of values) move(id,-(amount as number));
+  }
+  return transferPlan(balance).map(({from,to,amount}) => ({debtor:from,creditor:to,amount,currency:settled.currency}));
+}
+
+/** A baseline kept on an unsettled expense applies again only while it still fits the expense. */
+export function usableBaseline(entry: Entry, memberIDs: string[]): HandledAmount[] | undefined {
+  const currency = entry.exchange?.target ?? entry.currency;
+  return entry.handledBaseline?.every(line => line.currency===currency && memberIDs.includes(line.debtor) && memberIDs.includes(line.creditor))
+    ? entry.handledBaseline : undefined;
+}
+
+/** validateEntry drops the baseline, so writes that revalidate a stored entry put it back. */
+export function carryBaseline<T extends Entry>(stored: Pick<Entry,'handledBaseline'>, next: T): T {
+  return stored.handledBaseline ? {...next,handledBaseline:stored.handledBaseline} : next;
+}
+
+/**
+ * Per person on a handled expense with a baseline: what they already paid, their current share,
+ * and the difference they still owe (positive) or get back (negative). The difference is exactly
+ * the expense's effect on their balance.
+ */
+export function handledProgress(entry: Entry) {
+  if (!entry.handled || !entry.handledBaseline) return undefined;
+  const settled = settlementEntry(entry), net = balances([entry],settled.currency);
+  const ids = [...new Set([...settled.splits.map(s => s.memberID),...entryPayers(settled).map(p => p.memberID),
+    ...entry.handledBaseline.flatMap(line => [line.debtor,line.creditor])])];
+  return ids.map(memberID => {
+    const share = settled.splits.find(s => s.memberID===memberID)?.amount ?? 0, owed = -(net[memberID] ?? 0);
+    return {memberID,alreadyPaid:share-owed,share,difference:owed};
+  });
+}
+
 
 
 const millisecondsPerDay = 86_400_000;
@@ -251,6 +304,11 @@ export function reviseNightSplit<T extends Pick<Entry,'amount'|'splits'|'spread'
     const difference=after.amount-Object.values(prices).reduce((sum,p)=>sum+p,0);
     if (difference>0 && added.length===1 && after.amount>before.amount && difference===after.amount-before.amount)
       prices[added[0].day]=difference;
+    // Carried prices follow a changed total in proportion; only prices the caller typed must match exactly.
+    else if (difference!==0) {
+      const carried=Object.values(prices), scaled=allocate(after.amount,carried.some(p=>p>0) ? carried : carried.map(()=>1),100_000_000_000,366);
+      prices=Object.fromEntries(next.map(({day},i)=>[day,scaled[i]]));
+    }
   }
   const canonical=readNightPrices(prices,next,after.amount);
   const shares=pricedNightShares(next,canonical,after.splits.length);

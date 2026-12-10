@@ -1,5 +1,5 @@
 import type { Args, Group, Member } from './operationTypes';
-import { makeExpense, makeRefund, minor, weight, shareMap, timestamp } from './entryDrafts';
+import { makeExpense, makeRefund, minor, paidAmounts, weight, shareMap, timestamp } from './entryDrafts';
 import { entryBalanceDelta, previewGroupWrite, type ImpactInput } from './reviewedWrites';
 import { processReceipt, reverseHandledAmount } from './expenseCorrections';
 import { expenseTripPhase, groupKind, tripPhases } from '../tripPhases';
@@ -16,7 +16,7 @@ import { tools, reviewedWrites } from '../../../cli/lib/catalog.mjs';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker';
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { fingerprint, HTTPError } from '../http';
-import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, InputError, nightRate, simplify, validateEntry } from '../ledger';
+import { allocate, balanceLine, balances, dailyCosts, Entry, entryPayers, expenseBalanceChanges, handledProgress, InputError, nightRate, simplify, validateEntry } from '../ledger';
 
 
 type SnapshotEntry = Entry & { editable: boolean; recurrence: string | null; commentCount: number; likeCount: number; likedByMe: boolean };
@@ -63,6 +63,13 @@ function base64(bytes:Uint8Array) {
   for(const byte of bytes) raw+=String.fromCharCode(byte);
   return btoa(raw);
 }
+/** Full entry ID for a typed ID or a unique prefix of an expense or refund. Unknown IDs pass through. */
+function entryID(entries: Entry[], typed: string) {
+  if (entries.some(e => e.id === typed)) return typed;
+  const matches = entries.filter(e => e.kind !== 'settlement' && e.id.startsWith(typed));
+  if (matches.length > 1) throw new InputError('This expense ID prefix matches multiple expenses. Use a longer prefix or the full ID.');
+  return matches[0]?.id ?? typed;
+}
 export async function operate(name: string, input: unknown, env: Env, user: string, handle: LedgerHandler) {
   const validate = validators.get(name);
   if (!validate) throw new HTTPError(404, 'Unknown Split command.');
@@ -71,7 +78,8 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   if (name==='payments_record') name='settle_up';
   const a = checked.data;
   const reviewing = reviewedWrites.has(name)
-    && (!['expenses_handled-amounts','expenses_handled-response'].includes(name) || a.action);
+    && (!['expenses_handled-amounts','expenses_handled-response'].includes(name) || a.action)
+    && (name!=='expenses_handled-baseline' || a.paid || a.clear);
   let check: {group:string; version:number} | undefined;
   let revision: string | undefined;
   const {yes, revision: supplied, preview: _preview, ...intent} = a;
@@ -91,6 +99,8 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   }
   if (name === 'history') {
     const query = new URLSearchParams();
+    // History keeps deleted expenses, so an ID the snapshot does not know is passed through as typed.
+    if (a.expense) a.expense = entryID((await ledger<{entries:Entry[]}>('/v1/snapshot')).entries.filter(e=>e.groupID===a.group), a.expense);
     for (const key of ['expense', 'member', 'before'] as const) if (a[key]) query.set(key, a[key]!);
     return ledger('/v1/groups/' + a.group + '/history?' + query);
   }
@@ -236,6 +246,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     ...(entry.exchange ? { settlementAmount: settlementEntry(entry).amount } : {})
   });
   const entries = snapshot.entries.filter(e=>e.groupID===group.id);
+  if (a.expense) a.expense = entryID(entries, a.expense);
   const target = entries.find(e=>e.id===(a.expense ?? a.settlement));
   function impact(plan: ImpactInput) {
     const currency=plan.currency ?? group!.currency;
@@ -299,12 +310,24 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const e = snapshot.entries.find(x => x.groupID === group.id && x.id === a.expense);
     if(!e) throw new HTTPError(404,'Expense not found.');
     const handled = name==='expenses_handled' && a.state !== 'unhandled';
-    await ledger('/v1/entries/'+e.id+'/handled',{handled});
+    await ledger('/v1/entries/'+e.id+'/handled',{handled,...(a.paid ? {paid:paidAmounts(a.paid)} : {})});
     return { id: e.id, handled };
   }
-  if (name==='expenses_handled-amounts') {
-    const e=snapshot.entries.find(e=>e.id===a.expense && e.groupID===group.id && e.kind==='expense');
+  if (name==='expenses_handled-baseline') {
+    const e = entries.find(x => x.id === a.expense);
     if (!e) throw new HTTPError(404,'Expense not found.');
+    if (a.paid && a.clear) throw new InputError('Supply amounts already paid, or clear them, not both.');
+    if (a.paid || a.clear) {
+      await ledger('/v1/entries/'+e.id+'/handled-baseline',a.clear ? {clear:true} : {paid:paidAmounts(a.paid!)});
+      return { id: e.id, ...(a.clear ? {cleared:true} : {paid:a.paid}) };
+    }
+    return { expense: e.id, title: e.title, currency: settlementEntry(e).currency, handled: Boolean(e.handled),
+      progress: (handledProgress(e) ?? []).map(p => ({ ...p, name: nameOf(p.memberID) })) };
+  }
+  if (name==='expenses_handled-amounts') {
+    const e=entries.find(e=>e.id===a.expense);
+    if (e?.kind==='refund') throw new InputError('A refund cannot be handled.' + (e.refundOf ? ' Use the original expense ' + e.refundOf + '.' : ''));
+    if (!e || e.kind!=='expense') throw new HTTPError(404,'Expense not found.');
     return ledger('/v1/entries/'+e.id+'/handled-amounts',a.action ? {
       action:a.action,report:a.report,amount:a.amount===undefined ? undefined : minor(a.amount),creditor:a.receiver,currency:a.currency,
     } : undefined);
@@ -496,16 +519,13 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     return exportGroup(viewer, group, entries, a.format ?? 'ledger', comments, settlements);
   }
   if (['expenses_show','expenses_like','comments_list','comments_add','comments_delete','receipts_add'].includes(name)) {
-    let e = entries.find(e => e.id === a.expense);
-    if (!e && name === 'expenses_show') {
-      const matches = entries.filter(entry => entry.kind === 'expense' && entry.id.startsWith(a.expense));
-      if (matches.length > 1) throw new InputError('This expense ID prefix matches multiple expenses. Use a longer prefix or the full ID.');
-      [e] = matches;
-    }
+    const e = entries.find(e => e.id === a.expense);
     if (!e) throw new HTTPError(404, 'Expense not found.');
     const path = '/v1/entries/' + e.id;
     if (name === 'expenses_show') {
+      const progress = handledProgress(e);
       return { ...e, ...expenseDetails(e),
+        ...(progress ? { handledProgress: progress.map(p => ({ ...p, name: nameOf(p.memberID) })) } : {}),
         splitNames: e.splits.map(p => ({ ...p, name: nameOf(p.memberID) })),
         items: entryItems(e).map(i => ({ id: i.id, title: i.title, gross: i.gross, members: i.portions.filter(p => !i.open).map(p => nameOf(p.memberID)), shares: multipliers(e.bill?.items.find(item => item.id === i.id)?.shares), open: i.open, portions: i.portions })),
         comments: (await ledger<{comments:unknown[]}>(path + '/comments')).comments };
@@ -579,7 +599,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     };
     if(name==='receipts_reopen') return ledger(path+'/reopen',{});
     if(name==='receipts_people') return receiptChange('receipt-people',{add:a.add??[],remove:a.remove??[]});
-    if(name==='receipts_list') return e.receiptIDs??[];
+    if(name==='receipts_list') return {expense:e.id,title:e.title,receiptIDs:e.receiptIDs??[]};
     if(name==='items_list') {
       return {expense:e.id,title:e.title,currency:e.currency,payer:e.paidBy,closed:e.bill?.closed ?? true,tax:e.bill?.tax ?? 0,tip:e.bill?.tip ?? 0,receiptIDs:e.receiptIDs??[],
         items:entryItems(e).map(i=>({id:i.id,title:i.title,amount:i.amount,gross:i.gross,memberIDs:i.open ? [] : i.portions.map(p=>p.memberID),shares:multipliers(e.bill?.items.find(item=>item.id===i.id)?.shares),open:i.open,portions:i.portions}))};
@@ -623,7 +643,9 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     const lines = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).flatMap(e => {
       const line = balanceLine(e, a.member);
       if (!line.amount) return [];
+      const paidAlready = handledProgress(e)?.find(p => p.memberID === a.member);
       return [{
+        ...(paidAlready ? { alreadyPaid: paidAlready.alreadyPaid, share: paidAlready.share } : {}),
         id: e.id, title: e.title, kind: e.kind, ...line, date: e.createdAt,
         from: people((e.kind === 'refund' || e.kind === 'settlement' ? entryPayers(e) : e.splits).map(p => p.memberID)),
         to: people((e.kind === 'refund' || e.kind === 'settlement' ? e.splits : entryPayers(e)).map(p => p.memberID)),

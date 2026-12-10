@@ -5,7 +5,7 @@ const id = description => ({ ...text(description, 80), pattern: '^[a-zA-Z0-9_-]{
 const money = { ...text('Amount in major currency units, e.g. "12.50".'), pattern: '^(0|[1-9][0-9]{0,9})([.][0-9]{1,2})?$' };
 const enumeration = (description, values) => ({ type: 'string', description, enum: values });
 const group = id('Group ID from groups list.');
-const expense = id('Expense ID from expenses list.');
+const expense = id('Expense or refund ID from expenses list, or a unique prefix of at least eight characters.');
 const reason = text('Optional reason for the change (up to 500 characters).', 500);
 const member = id('Member ID from members list.');
 const currency = enumeration('Three-letter currency, e.g. USD, EUR or JPY. Defaults to the group currency.', currencies);
@@ -54,6 +54,11 @@ const payerSplit = {
   items: { type: 'object', properties: { member, amount: money }, required: ['member', 'amount'], additionalProperties: false },
   minItems: 1, maxItems: 50
 };
+const paid = {
+  type: 'array', description: 'What each person already paid toward the expense, in its settlement currency: [{"member":"ID","amount":"79.39"}, ...]. With one payer, list what each other person sent them. With several payers the amounts must add up to the total.',
+  items: { type: 'object', properties: { member, amount: money }, required: ['member', 'amount'], additionalProperties: false },
+  minItems: 1, maxItems: 50
+};
 const allocation = {
   chargedAmount: { ...text('Actual card charge in settlement currency, e.g. "24.37". Use "none" on edit to clear the override.'), pattern:'^(none|[0-9]{1,10}([.][0-9]{1,2})?)$' },
   rate: { ...text('Group currency per 1 unit of expense currency. For a BRL expense in a USD group, --rate 0.18 means 1 BRL = 0.18 USD. On add, a saved trip rate is used when available.'), pattern:'^[0-9]{1,8}([.][0-9]{1,8})?$' },
@@ -92,7 +97,7 @@ const confirmation = {
 const paymentMethods = {type:'array',description:'Payment methods, e.g. [{"platform":"Venmo","handle":"maya-r","preferred":true}]. An empty array clears them. Replaces the older handles.',maxItems:20,
       items:{type:'object',properties:{platform:text('Platform name.',60),handle:text('Username, link or account.',500),preferred:{type:'boolean',description:'Mark one method as preferred.'}},required:['platform','handle'],additionalProperties:false}};
 export const reviewedWrites = new Set([
-  'expenses_handled', 'expenses_unsettle', 'expenses_handled-amounts', 'expenses_handled-response',
+  'expenses_handled', 'expenses_handled-baseline', 'expenses_unsettle', 'expenses_handled-amounts', 'expenses_handled-response',
   'expenses_pending', 'expenses_resolve', 'refunds_add', 'expenses_add', 'expenses_uncombine',
   'items_claim', 'items_assign', 'items_close', 'receipts_people', 'members_link', 'members_remove',
   'groups_leave', 'join', 'invitations_accept', 'expenses_dispute', 'disputes_dismiss', 'disputes_withdraw',
@@ -117,7 +122,8 @@ export const tools = [
     rate:{...text('Trip currency units per one foreign unit, e.g. "1050.5", or "none".',17),pattern:'^(none|(0|[1-9][0-9]{0,6})([.][0-9]{1,8})?)$'}},['group','currency','rate']),
   op('receipts_process','Mark the receipt on this expense as processed. This never changes balances.',{group,expense},['group','expense']),
   op('expenses_unsettle','Reopen a whole expense previously marked handled. Or undo one handled amount by report ID. Separate payments stay recorded.',{group,expense,report:id('Handled amount report ID from expenses handled-amounts.')},['group','expense']),
-  op('expenses_handled','Mark an entire expense handled outside Split or reopen it. This affects every outstanding share. For receipt review use receipts process. For a payment use payments record.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled'])},['group','expense']),
+  op('expenses_handled','Mark an entire expense handled outside Split or reopen it. This affects every outstanding share. For receipt review use receipts process. For a payment use payments record.',{group,expense,state:enumeration('Defaults to handled.',['handled','unhandled']),paid:{...paid,description:paid.description+' Omit when everyone paid their current share.'}},['group','expense']),
+  op('expenses_handled-baseline','Show, replace or clear what each person already paid on a handled expense. Balances then count only the difference from each current share. Omit paid and clear to show the current amounts.',{group,expense,paid,clear:{type:'boolean',description:'Forget the amounts already paid, so the handled expense is left out of balances again.'}},['group','expense']),
   op('expenses_handled-amounts','See what you owe on an expense, report an amount handled, or confirm or deny receipt.',{
     group,expense,report:text('Unique report ID. Reuse it when retrying the same report.',80),
     action:enumeration('Omit to list report options and responses.',['report','approve','decline']),
@@ -137,7 +143,7 @@ export const tools = [
     participants:list('Refund: member IDs to credit. Defaults to everyone who shared the expense, in proportion to their shares.',member),
     values:{...listValues(),description:'Refund: exact credits in participant order. They must sum to the amount. Omit to split in proportion to shares.'},
     reason, title:text('Refund description. Defaults to "Refund: <expense title>".')},['group','expense','action']),
-  op('history','List recorded group changes, newest first. Filter by expense or actor member ID.', { group, expense, member, before: {...text('Cursor from the previous page.', 16), pattern: '^[0-9]+$'} }, ['group'], true),
+  op('history','List recorded group changes, newest first. Filter by expense, refund or actor member ID.', { group, expense, member, before: {...text('Cursor from the previous page.', 16), pattern: '^[0-9]+$'} }, ['group'], true),
   op('refunds_add','Record a refund of an expense or a standalone credit. A refund lowers the shares of the people credited and the balance of whoever received the money. Linked refunds cannot exceed the original amount or any one person’s share.',{group, reason,
     expense:{...expense,description:'Original expense ID. Omit for a standalone credit.'},
     amount:{...money,description:'Refunded amount. Omit when refunding items.'}, receiver:{...member,description:'Who received the money back, or who is giving the credit. Defaults to the original payer.'},
@@ -157,7 +163,7 @@ export const tools = [
   op('items_close','As payer, assign remaining purchases to the selected members or everyone and close the receipt.',{group,expense,participants:list('Members for remaining items.',member)},['group','expense']),
   op('receipts_reopen','Reopen a closed itemized receipt without changing its assignments.',{group,expense},['group','expense']),
   op('receipts_people','Add or remove people across receipt items. A photo-only expense uses an equal direct split.',{group,expense,add:list('Members to add.',member),remove:list('Members to remove.',member)},['group','expense']),
-  op('receipts_list','List receipt photo IDs on an expense.',{group,expense},['group','expense'],true),
+  op('receipts_list','List receipt photo IDs on an expense, as { expense, title, receiptIDs }.',{group,expense},['group','expense'],true),
   op('receipts_get','Read one private receipt photo as base64 JPEG. Omit expense to read a receipt from the group inbox.',{group,expense,photo:{...text('Receipt photo ID.',321),pattern:'^[a-zA-Z0-9_-]{8,321}$'}},['group','photo'],true),
   op('receipts_inbox','List receipts uploaded to the group inbox that are not paired with an expense yet.',{group},['group'],true),
   op('receipts_upload','Upload receipt photos to the group inbox to pair with an expense later.',{group,photos:receiptPhotos,note:text('Optional note shown in the inbox, e.g. "Taxi to the airport".',200)},['group','photos']),

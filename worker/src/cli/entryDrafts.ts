@@ -24,6 +24,11 @@ export function minor(value: string) {
   const [whole, fraction = ''] = value.split('.');
   return Number(whole) * 100 + Number(fraction.padEnd(2,'0'));
 }
+/** {memberID: minor units} from the CLI's [{member, amount}] list of amounts already paid. */
+export function paidAmounts(paid: {member:string;amount:string}[]) {
+  if (new Set(paid.map(p=>p.member)).size!==paid.length) throw new InputError('List each person once.');
+  return Object.fromEntries(paid.map(p=>[p.member,minor(p.amount)]));
+}
 export function makeExpense(a: Args, group: Group, old?: Entry): Entry {
   const ids = group.members.map(m => m.id);
   const activeIDs = group.members.filter(m => !m.removed).map(m => m.id);

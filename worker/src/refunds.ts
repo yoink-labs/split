@@ -1,7 +1,7 @@
 import { noOpenDispute } from './disputes';
 // Refunds, credits and pending expenses. See docs/REFUNDS_AND_PENDING.md.
 import { HTTPError, json, body } from './http';
-import { Entry, entryPayers, InputError, validateEntry } from './ledger';
+import { carryBaseline, Entry, entryPayers, InputError, validateEntry } from './ledger';
 import { adjustedEntry, refundRoom } from './refundMath';
 import { resolveEntry } from './people';
 import { itemRefund } from './items';
@@ -137,7 +137,7 @@ export async function pendingRoute(request: Request, env: Env, user: string): Pr
     if (b.note !== undefined && b.note !== null && typeof b.note !== 'string') throw new InputError('Write a pending note of up to 500 characters.');
     const {pending: _p, pendingNote: _n, ...rest} = entry;
     const note = b.note === undefined ? entry.pendingNote : b.note;
-    const next = validateEntry({...rest, ...(b.pending ? {pending: true, ...(note ? {pendingNote: note} : {})} : {})}, ids, entry.bill);
+    const next = carryBaseline(entry, validateEntry({...rest, ...(b.pending ? {pending: true, ...(note ? {pendingNote: note} : {})} : {})}, ids, entry.bill));
     if (JSON.stringify(next) === row.payload) return json({ok: true, pending: b.pending});
     await save(next);
     return json({ok: true, pending: b.pending});
@@ -146,7 +146,7 @@ export async function pendingRoute(request: Request, env: Env, user: string): Pr
   if (b.action === 'confirm') {
     if (!entry.pending) return json({ok: true});
     const {pending: _p, pendingNote: _n, ...rest} = entry;
-    await save(validateEntry(rest, ids, entry.bill));
+    await save(carryBaseline(entry, validateEntry(rest, ids, entry.bill)));
     return json({ok: true});
   }
   if (b.action === 'adjust') {
@@ -155,7 +155,7 @@ export async function pendingRoute(request: Request, env: Env, user: string): Pr
       if (entry.amount === b.amount) return json({ok: true});
       throw new HTTPError(409, 'This entry is no longer pending. Edit it instead.');
     }
-    const next = validateEntry(adjustedEntry(entry, b.amount as number, b.statementAmount), ids);
+    const next = carryBaseline(entry, validateEntry(adjustedEntry(entry, b.amount as number, b.statementAmount), ids));
     const guard = await refundedExpenseGuard(env.DB, next, aliases);
     await save(next, guard);
     return json({ok: true, amount: next.amount});
@@ -172,7 +172,7 @@ export async function pendingRoute(request: Request, env: Env, user: string): Pr
     }
     if (!entry.pending) throw new HTTPError(409, 'This entry is no longer pending. Record a refund instead.');
     const {pending: _p, pendingNote: _n, ...rest} = entry;
-    const confirmed = validateEntry(rest, ids, entry.bill);
+    const confirmed = carryBaseline(entry, validateEntry(rest, ids, entry.bill));
     // The refund is inserted against the current original and its refunds; clearing pending
     // only happens if that insert landed, so both commit or neither does.
     const guard = (await refundGuard(env.DB, refund, aliases, row.payload))!;

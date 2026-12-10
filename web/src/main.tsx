@@ -1,4 +1,4 @@
-import { expenseObligations, type HandledAmount } from "../../worker/src/ledger";
+import { expenseObligations, recordedBaseline, type HandledAmount } from "../../worker/src/ledger";
 import { localDay } from "./dates";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
@@ -780,13 +780,18 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
           {...e,handledAmounts:reports.filter(r=>r.decision!=="decline")} : e)}));
         return {ok:true} as T;
       }
-      const handled = path.match(/^\/v1\/entries\/([\w-]+)\/handled$/);
+      const handled = path.match(/^\/v1\/entries\/([\w-]+)\/(handled|handled-baseline)$/);
       if (handled && body) {
-        const setting = (body as { handled: boolean }).handled;
-        setData((prev) => ({
-          ...prev,
-          entries: prev.entries.map((entry) => entry.id === handled[1] ? { ...entry, handled: setting || undefined } : entry),
-        }));
+        // Mirrors the Worker: amounts already paid become the baseline, and reopening keeps it for next time.
+        const input = body as { handled?: boolean; paid?: Record<string, number>; clear?: boolean };
+        const entry = data.entries.find((e) => e.id === handled[1]);
+        if (!entry) throw new Error("Expense unavailable.");
+        const next = { ...entry, handled: handled[2] === "handled-baseline" || input.handled || undefined };
+        const members = data.groups.find((g) => g.id === entry.groupID)?.members.map((m) => m.id) ?? [];
+        // Computed before the state update so a refused amount reaches the form as an error.
+        const saved = input.clear ? { ...next, handledBaseline: undefined }
+          : input.paid ? { ...next, handledBaseline: recordedBaseline(next, input.paid, members) } : next;
+        setData((prev) => ({ ...prev, entries: prev.entries.map((e) => e.id === saved.id ? saved : e) }));
         return { ok: true } as T;
       }
 

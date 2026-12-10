@@ -272,8 +272,10 @@ struct MemberCharges: View {
         } else {
             detail = "Expense paid by \(payer)"
         }
+        let paid = Ledger.handledProgress(entry)?.first { $0.memberID == statement.person.id }
+            .map { " · Already paid \(Money.display($0.alreadyPaid, settled.currency)) of a \(Money.display($0.share, settled.currency)) share" } ?? ""
         return LedgerRow(title: entry.title,
-                         detail: detail + (entry.isPending ? " · Pending" : ""),
+                         detail: detail + (entry.isPending ? " · Pending" : "") + paid,
                          value: Money.text(amount, settled.currency, signed: true),
                          valueTint: amount > 0 ? Palette.positive : Palette.negative, detailLineLimit: 3) {
             EntryBadge(title: entry.title, category: entry.category, size: 40)

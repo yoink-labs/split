@@ -57,6 +57,34 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 8_500, "alex": -8_500])
     }
 
+    func testHandledProgressMatchesBalancesAndSurvivesReopening() throws {
+        var stay = LedgerEntry(groupID: "trip", title: "Cabin", amount: 30_001, currency: "USD", paidBy: "amine",
+                               splits: [Portion(memberID: "amine", amount: 11_669), Portion(memberID: "alex", amount: 6_666),
+                                        Portion(memberID: "maya", amount: 11_666)])
+        stay.handled = true
+        stay.handledBaseline = try Ledger.baseline(for: stay, paid: ["alex": 5_000, "maya": 11_666])
+        XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 1_666, "alex": -1_666, "maya": 0])
+        let recorded = [
+            HandledProgress(memberID: "amine", alreadyPaid: 13_335, share: 11_669),
+            HandledProgress(memberID: "alex", alreadyPaid: 5_000, share: 6_666),
+            HandledProgress(memberID: "maya", alreadyPaid: 11_666, share: 11_666),
+        ]
+        XCTAssertEqual(Ledger.handledProgress(stay), recorded)
+        XCTAssertEqual(recorded.map(\.difference), [-1_666, 1_666, 0])
+        // A reopened expense counts in full but keeps its amounts for the next time it is handled.
+        stay.handled = nil
+        XCTAssertNil(Ledger.handledProgress(stay))
+        XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 18_332, "alex": -6_666, "maya": -11_666])
+        XCTAssertEqual(Ledger.paidStartingAmounts(stay).map(\.amount), recorded.map(\.alreadyPaid))
+        // Paying exactly the current shares stores nothing; a total above the bill is refused.
+        XCTAssertNil(try Ledger.recordedBaseline(for: stay, paid: ["alex": 6_666, "maya": 11_666]))
+        XCTAssertThrowsError(try Ledger.baseline(for: stay, paid: ["alex": 30_002]))
+        // An amount reported afterwards counts as paid too, so the lines keep matching the balance.
+        stay.handled = true
+        stay.handledAmounts = [HandledAmount(debtor: "alex", creditor: "amine", currency: "USD", amount: 1_000)]
+        XCTAssertEqual(Ledger.handledProgress(stay)?.first { $0.memberID == "alex" }, HandledProgress(memberID: "alex", alreadyPaid: 6_000, share: 6_666))
+    }
+
     func testCSVImportAndExport() throws {
         let csv="Date,Description,Category,Cost,Currency,Alex,Maya\r\n2025-01-10,\"Lunch, downtown\",Dining,10.00,USD,3.00,-3.00"
         let row=try XCTUnwrap(LedgerCSV.parse(csv,defaultCurrency:"ARS").first)

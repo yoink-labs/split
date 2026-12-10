@@ -45,6 +45,7 @@ import { GroupLedger } from "./groupLedger";
 import { GroupOverview } from "./groupOverview";
 import { PendingPanel, PendingSummary } from "./pending";
 import { RefundForm } from "./refundForm";
+import { HandledProgress, PaidAmountsForm, paidStepPeople } from "./handledPaid";
 import { pendingView, refundRoom, refundsOf } from "../../worker/src/refundMath";
 import { GroupMembers } from "./groupMembers";
 import { GroupSettings } from "./groupSettings";
@@ -88,6 +89,7 @@ function ExpenseDrawer({
   const [handledBusy, setHandledBusy] = useState(false);
   const [handledError, setHandledError] = useState("");
   const [refunding, setRefunding] = useState(false);
+  const [confirmingPaid, setConfirmingPaid] = useState(false);
   const refund = entry.kind === "refund";
   const original = refund && entry.refundOf ? entries.find((e) => e.id === entry.refundOf) : undefined;
   const linked = entry.kind === "expense" ? refundsOf(entries, entry.id) : [];
@@ -109,6 +111,10 @@ function ExpenseDrawer({
     g.members.some((person) => person.userID === user && !person.removed);
 
   const canSetHandled = canManageHandled && !entry.pending;
+  // Nobody to ask about when the single payer is the only person on the expense.
+  const paidStep = paidStepPeople(entry).length > 0;
+  // The step shows only while the expense can still be marked handled, so nothing stays hidden behind it.
+  const askingPaid = confirmingPaid && canSetHandled && !entry.handledAmounts?.length;
   const handledResponsePath = `/v1/entries/${entry.id}/handled-response`;
   useEffect(() => {
     let alive = true;
@@ -234,9 +240,23 @@ function ExpenseDrawer({
 
             {canManageHandled && <HandledAmounts entry={entry} group={g} />}
             {canSetHandled && !entry.handledAmounts?.length && (
-              <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy} onClick={() => void changeHandled()}>
-                {entry.handled ? "Include in balances" : "Mark as handled"}
-              </button>
+              askingPaid ? (
+                <div style={{ marginTop: 12 }}>
+                  <PaidAmountsForm entry={entry} group={g} close={() => setConfirmingPaid(false)} />
+                </div>
+              ) : (
+                <>
+                  <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy}
+                    onClick={() => entry.handled || !paidStep ? void changeHandled() : setConfirmingPaid(true)}>
+                    {entry.handled ? "Include in balances" : "Mark as handled"}
+                  </button>
+                  {entry.handled && paidStep && (
+                    <button className="btn btn-sm" style={{ marginTop: 10, marginLeft: 8 }} onClick={() => setConfirmingPaid(true)}>
+                      Edit what was paid
+                    </button>
+                  )}
+                </>
+              )
             )}
             {handledReport?.canRespond && (
               <div>
@@ -247,7 +267,7 @@ function ExpenseDrawer({
             )}
             {handledReport?.decision === "approve" && <p className="muted">You confirmed this expense was handled.</p>}
             {handledError && <p className="error-banner" role="alert">{handledError}</p>}
-            {entry.kind === "expense" && !refunding && room && room.total > 0 && (
+            {entry.kind === "expense" && !refunding && !askingPaid && room && room.total > 0 && (
               <button className="btn btn-sm" style={{ marginTop: 10, marginLeft: canSetHandled ? 8 : 0 }} onClick={() => setRefunding(true)}>
                 Refund…
               </button>
@@ -349,9 +369,11 @@ function ExpenseDrawer({
             </div>
           )}
 
+          <HandledProgress entry={entry} group={g} />
+
           {/* Paid by */}
           <div>
-            <h4 style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 8 }}>
+            <h4 className="drawer-section-title">
               {refund ? "Received by" : entry.kind === "settlement" ? "Paid by" : payers.length > 1 ? "Paid by (Multiple payers)" : "Paid by"}
             </h4>
             <div className="panel">
@@ -361,7 +383,7 @@ function ExpenseDrawer({
                   <Link className="row" key={p.memberID} to={memberPath(g, p.memberID)} onClick={onClose}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
                       <Avatar name={m?.name ?? "?"} avatarURL={m?.avatarURL} size={26} />
-                      <strong style={{ fontSize: 13.5, color: "var(--ink)" }}>{m?.name ?? "Member"}</strong>
+                      <strong className="drawer-row-name">{m?.name ?? "Member"}</strong>
                     </span>
                     <b className="num" style={{ color: "var(--ink)" }}>{homeMoney.portion(entry, p.memberID, true)}</b>
                   </Link>
@@ -372,7 +394,7 @@ function ExpenseDrawer({
 
           {/* Split with */}
           <div>
-            <h4 style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 8 }}>
+            <h4 className="drawer-section-title">
               {refund ? "Credited to" : entry.kind === "settlement" ? "Paid to" : entry.splits.some(s => s.nights !== undefined) ? "Split by nights" : `Split with (${entry.splitMode})`}
             </h4>
             {entry.spread && <p className="muted">First day {entry.spread.start} · End date {entry.spread.end} (excluded)</p>}
@@ -383,7 +405,7 @@ function ExpenseDrawer({
                   <Link className="row" key={s.memberID} to={memberPath(g, s.memberID)} onClick={onClose}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
                       <Avatar name={m?.name ?? "?"} avatarURL={m?.avatarURL} size={26} />
-                      <strong style={{ fontSize: 13.5, color: "var(--ink)" }}>{m?.name ?? "Member"}</strong>
+                      <strong className="drawer-row-name">{m?.name ?? "Member"}</strong>
                     </span>
                     <span style={{ textAlign: "right" }}>
                       {s.stay && <small className="muted">{s.stay.start} to {s.stay.end}<br /></small>}
@@ -417,7 +439,7 @@ function ExpenseDrawer({
           }} />
           {/* Comments */}
           <div>
-            <h4 style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 8 }}>
+            <h4 className="drawer-section-title">
               Comments ({comments.length})
             </h4>
             <div className="comment-list" style={{ marginBottom: 10 }}>

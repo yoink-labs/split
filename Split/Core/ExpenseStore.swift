@@ -817,19 +817,39 @@ private struct ActiveInviteResponse: Decodable {
         await sync()
     }
 
-    func setHandled(_ entry: LedgerEntry, handled: Bool) async throws {
+    /// Marks an expense handled or reopens it. `paid` says what each person already paid, in the
+    /// settlement currency; leave it out when everyone paid their current share. A reopened
+    /// expense keeps its amounts, and they apply again when it is marked handled without new ones.
+    func setHandled(_ entry: LedgerEntry, handled: Bool, paid: [String: Int64]? = nil) async throws {
         if demo {
-            var next = state
-            guard let index = next.snapshot.entries.firstIndex(where: { $0.id == entry.id }) else {
-                throw LedgerError.invalid("Expense unavailable.")
+            try updateDemo(entry.id) { stored in
+                stored.handled = handled ? true : nil
+                if let paid { stored.handledBaseline = try Ledger.recordedBaseline(for: stored, paid: paid) }
             }
-            next.snapshot.entries[index].handled = handled ? true : nil
-            try persist(next)
             return
         }
-        _ = try await post("/v1/entries/\(entry.id)/handled", JSONEncoder().encode(["handled": handled]))
+        _ = try await post("/v1/entries/\(entry.id)/handled", JSONEncoder().encode(HandledChange(handled: handled, paid: paid)))
         try await waitForSync()
         await sync()
+    }
+
+    /// Replaces what each person already paid on a handled expense.
+    func setHandledBaseline(_ entry: LedgerEntry, paid: [String: Int64]) async throws {
+        if demo {
+            try updateDemo(entry.id) { stored in
+                guard stored.isHandled else { throw LedgerError.invalid("Mark this expense as handled first.") }
+                stored.handledBaseline = try Ledger.recordedBaseline(for: stored, paid: paid)
+            }
+            return
+        }
+        _ = try await post("/v1/entries/\(entry.id)/handled-baseline", JSONEncoder().encode(HandledChange(handled: nil, paid: paid)))
+        try await waitForSync()
+        await sync()
+    }
+
+    private struct HandledChange: Encodable {
+        let handled: Bool?
+        let paid: [String: Int64]?
     }
 
     /// Marks an expense or refund pending (with an optional note), or confirms it.
@@ -880,10 +900,10 @@ private struct ActiveInviteResponse: Decodable {
         await sync()
     }
 
-    private func updateDemo(_ id: String, _ change: (inout LedgerEntry) -> Void) throws {
+    private func updateDemo(_ id: String, _ change: (inout LedgerEntry) throws -> Void) throws {
         var next = state
         guard let index = next.snapshot.entries.firstIndex(where: { $0.id == id }) else { throw LedgerError.invalid("Expense unavailable.") }
-        change(&next.snapshot.entries[index])
+        try change(&next.snapshot.entries[index])
         try persist(next)
     }
 

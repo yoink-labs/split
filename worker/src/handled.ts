@@ -1,6 +1,6 @@
 import { noOpenDispute } from './disputes';
 import { body, HTTPError, json } from './http';
-import { balances, baselineFromPaid, carryBaseline, entryBalanceDelta, expenseObligations, handledProgress, InputError, validateEntry, validID, type Entry, type HandledAmount } from './ledger';
+import { balances, carryBaseline, entryBalanceDelta, expenseObligations, handledProgress, InputError, recordedBaseline, validateEntry, validID, type Entry, type HandledAmount } from './ledger';
 import { activeGroupMember } from './memberEmail';
 import { notifyActivity } from './notifications';
 import { resolveEntry } from './people';
@@ -187,10 +187,8 @@ export async function handledRoute(request: Request, env: Env, actor: string) {
   const validated=validateEntry({...entry,handled},ids,entry.bill);
   let updated=validated;
   if (hasPaid) {
-    const resolved=resolveEntry(validated,aliases);
-    const baseline=baselineFromPaid(resolved,readPaid(b.paid,aliases),ids);
-    // Paying exactly the current shares is what a handled expense without a baseline already means.
-    if (JSON.stringify(baseline)!==JSON.stringify(expenseObligations(resolved,true))) updated={...validated,handledBaseline:baseline};
+    const baseline=recordedBaseline(resolveEntry(validated,aliases),readPaid(b.paid,aliases),ids);
+    if (baseline) updated={...validated,handledBaseline:baseline};
   } else if (!clear) updated=carryBaseline(entry,validated,ids);
   const payload=JSON.stringify(updated);
   if (b.preview===true) {

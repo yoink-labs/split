@@ -39,6 +39,7 @@ struct EntryDetails: View {
     @State private var liking = false
     @State private var likeError: String?
     @State private var refunding = false
+    @State private var confirmingPaid = false
     @State private var resolvingRefund = false
     @State private var markingPending = false
     @State private var adjusting = false
@@ -162,6 +163,9 @@ struct EntryDetails: View {
                     // above it because they change it. Edge cases follow.
                     if let bill = entry.bill, bill.openCount > 0 { purchasesCard(bill) }
                     breakdown
+                    if let progress = Ledger.handledProgress(entry) {
+                        HandledProgressCard(progress: progress, currency: entry.settling.currency, meID: me?.id, name: personName)
+                    }
                     if let bill = entry.bill, bill.openCount == 0 {
                         purchasesCard(bill)
                     } else if entry.bill == nil, let item = try? Consumption.items(entry).first {
@@ -253,6 +257,7 @@ struct EntryDetails: View {
         }
         .sheet(item: $disputeAction) { action in DisputeReplySheet(entryID: entry.id, action: action) }
         .sheet(isPresented: $refunding) { RefundComposer(group: liveGroup, original: entry) }
+        .sheet(isPresented: $confirmingPaid) { PaidAmountsSheet(entry: entry) }
         .sheet(isPresented: $resolvingRefund) { RefundComposer(group: liveGroup, original: entry, resolving: true) }
         .sheet(isPresented: $markingPending) { PendingSheet(entry: entry) }
         .sheet(isPresented: $adjusting) { AdjustAmountSheet(entry: entry) }
@@ -828,12 +833,22 @@ struct EntryDetails: View {
                 }
                 if canSetHandled && dispute == nil && entry.handledAmounts?.isEmpty != false {
                     Button {
-                        Task { await toggleHandled() }
+                        // Marking handled first confirms what each person already paid, when there is anyone to ask about.
+                        if entry.isHandled || paidStepPeople.isEmpty { Task { await toggleHandled() } } else { confirmingPaid = true }
                     } label: {
                         Label(entry.isHandled ? "Include in balances" : "Mark as handled", systemImage: "checkmark.circle")
                     }
                     .buttonStyle(GhostButton())
                     .disabled(working)
+                    .accessibilityIdentifier("entry-handled")
+                    if entry.isHandled && !paidStepPeople.isEmpty {
+                        Button { confirmingPaid = true } label: {
+                            Label("Edit what was paid", systemImage: "pencil")
+                        }
+                        .buttonStyle(GhostButton())
+                        .disabled(working)
+                        .accessibilityIdentifier("entry-paid-amounts")
+                    }
                 }
                 if let me, let handledDetails {
                     ForEach(handledDetails.reports.filter { $0.debtor == me.id || $0.creditor == me.id }) { report in
@@ -1017,6 +1032,8 @@ struct EntryDetails: View {
             self.error = error.localizedDescription
         }
     }
+
+    private var paidStepPeople: [String] { PaidAmountsSheet.people(for: entry) }
 
     private func toggleHandled() async {
         guard !working else { return }

@@ -426,7 +426,7 @@ describe('CLI and MCP', () => {
     const photo = btoa('\xff\xd8\xff' + '\x00'.repeat(64) + '\xff\xd9');
     await expect(run('receipts_add',{group,expense:dinner.id,photos:[btoa('%PDF-1.7 test receipt')]})).rejects.toThrow('PDF receipts are unsupported');
     const attached = await run('receipts_add',{group,expense:dinner.id,photos:[photo]});
-    expect(await run('receipts_list',{group,expense:dinner.id})).toEqual(attached.attached);
+    expect(await run('receipts_list',{group,expense:dinner.id.slice(0,8)})).toEqual({expense:dinner.id,title:dinner.title,receiptIDs:attached.attached});
 
     const comment = await run('comments_add',{group,expense:dinner.id,text:'I had the wine'});
     await run('expenses_like',{group,expense:dinner.id});

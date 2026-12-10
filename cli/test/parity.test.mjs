@@ -70,6 +70,23 @@ test('member balances print signed lines and preserve linked refund IDs in JSON'
   assert.deepEqual(JSON.parse((await run([...args, '--json'])).out), statement);
 });
 
+test('handled-baseline sends the amounts already paid and prints each person’s progression', async t => {
+  const view = { expense: 'expense-0001', title: 'Casa', currency: 'USD', handled: true, progress: [
+    { memberID: 'amine', name: 'Amine', alreadyPaid: 13335, share: 11669, difference: -1666 },
+    { memberID: 'alex', name: 'Alex', alreadyPaid: 5000, share: 6666, difference: 1666 },
+  ] };
+  const run = await session(t, () => view);
+  const args = ['expenses', 'handled-baseline', '--group', 'group-0001', '--expense', 'expense-0001'];
+  const set = await run([...args, '--paid', '[{"member":"alex-0001","amount":"50.00"}]', '--json']);
+  assert.deepEqual(set.calls, [{ name: 'expenses_handled-baseline',
+    arguments: { group: 'group-0001', expense: 'expense-0001', paid: [{ member: 'alex-0001', amount: '50.00' }], yes: false } }]);
+  assert.equal((await run(args)).out, [
+    'Casa',
+    '  Amine: already paid USD 133.35 · share USD 116.69 · gets back USD 16.66',
+    '  Alex: already paid USD 50.00 · share USD 66.66 · owes USD 16.66',
+  ].join('\n'));
+});
+
 test('import plans read as plain language and never hide unlinked matches', () => {
   const text = describeImport(plan);
   assert.match(text, /9 entries \(8 expenses, 1 payments\) from 2026-11-12 to 2026-11-18/);

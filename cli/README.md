@@ -116,12 +116,21 @@ split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json
 split-finance expenses unsettle --group "$GROUP" --expense "$BEST_VIEW" --json --yes --revision "$UNDO_REVISION"
 ```
 
+When people paid something other than their current shares, say what each person already paid. Split then counts only the difference between that and each current share. With one payer, list what each other person sent them. If you list a payer, or several people paid, the amounts must add up to the total. `expenses handled-baseline` shows these amounts with each person's share and the difference, replaces them with `--paid`, or forgets them with `--clear`. `expenses show` lists the same lines under `handledProgress`. Reopening a handled expense keeps the amounts, and marking it handled again without `--paid` restores them.
+
+```sh
+split-finance expenses handled --group "$GROUP" --expense "$EXPENSE" --paid '[{"member":"MEMBER_ID","amount":"79.39"}]'
+split-finance expenses handled-baseline --group "$GROUP" --expense "$EXPENSE"
+split-finance expenses handled-baseline --group "$GROUP" --expense "$EXPENSE" --paid '[{"member":"MEMBER_ID","amount":"61.34"}]'
+split-finance expenses handled-baseline --group "$GROUP" --expense "$EXPENSE" --clear
+```
+
 A whole-expense undo restores the outstanding shares of an expense marked handled, including marks from older clients. For a specific handled amount, list `expenses handled-amounts` and add `--report REPORT_ID` to both undo commands. The reporter or creditor can reverse that report even after approval. The original report, decision, reversal and independent payments remain in the ledger history. Group payments have no expense allocation, so undo never matches payments by amount or name.
 
 
 Use `groups create --kind trip --start YYYY-MM-DD --end YYYY-MM-DD` for a scheduled trip or `--kind home` for an ongoing group. Use `groups update --kind` to change the type. In a trip, `expenses add` and `expenses edit` accept `--phase pre|during|post` to override the date-based phase. On edit, `--phase auto` restores the automatic phase. Use the same phase values with `expenses list` to filter the list. The matching MCP tools accept a `phase` argument. Pass `--reason` on a group type or expense phase edit to include a reason in `split-finance history`.
 
-The expense list includes the date, payer names and a `shortID` accepted by `expenses show`. Foreign expenses use a saved trip rate when available. To override it, pass the group currency per unit of expense currency, for example `--currency BRL --rate 0.18` in a USD group. Without either rate, the result warns that the expense uses a separate balance. The `exchange` object records the rate, source and rate date. Imported expenses keep their original transaction date. A rate provider can return an earlier published date on weekends or holidays.
+The expense list includes the date, payer names and a `shortID`. Every `--expense` flag accepts that `shortID`, or any unique prefix of at least eight characters, for expenses and refunds. `history --expense` with a refund's ID returns that refund's own changes. Foreign expenses use a saved trip rate when available. To override it, pass the group currency per unit of expense currency, for example `--currency BRL --rate 0.18` in a USD group. Without either rate, the result warns that the expense uses a separate balance. The `exchange` object records the rate, source and rate date. Imported expenses keep their original transaction date. A rate provider can return an earlier published date on weekends or holidays.
 
 Any active group member can edit a group expense. Only the recorder can delete it. Preview first. Pass the returned revision to commit that exact change. A stale revision fails. Edit previews show both expense states, including attached receipt photos and the recurrence schedule. Use `--json` for machine-readable output. A confirmed edit prints just the result. A confirmed deletion also prints only its result. Use `--category Lodging` for overnight stays. The category flag also accepts custom labels from the group. The recorder can recategorize a refund with a category-only edit.
 
@@ -142,7 +151,7 @@ split-finance expenses handled-amounts --group "$GROUP" --expense "$EXPENSE" --a
 
 Choose a unique report ID and reuse it if you retry the same report. The expense balance changes immediately. The member owed that amount can confirm it or use `--action decline` to reverse it. Record an outside payment once. A group repayment already recorded in Split stays on the group ledger and has no expense allocation.
 
-For a lodging edit, use `--stays` to update the guest’s dates and check the balance changes in the preview. Use `--night-prices '[{"day":"2026-11-12","amount":"125.00"}]'` to set actual prices for every booked night when the cost is repriced. Historical payments remain recorded.
+For a lodging edit, use `--stays` to update the guest’s dates and check the balance changes in the preview. Use `--night-prices '[{"day":"2026-11-12","amount":"125.00"}]'` to set actual prices for every booked night when the cost is repriced. Without `--night-prices`, a changed total keeps each night's proportion of the old prices, and a newly added night starts from their average. Historical payments remain recorded.
 
 ### Group and expense management
 
@@ -262,7 +271,7 @@ split-finance items claim --group GROUP_ID --expense EXPENSE_ID --item ITEM_ID -
 split-finance receipts reopen --group GROUP_ID --expense EXPENSE_ID
 split-finance receipts people --group GROUP_ID --expense EXPENSE_ID --add '["MEMBER_ID"]'
 split-finance items close --group GROUP_ID --expense EXPENSE_ID --participants '["MEMBER_ID"]'
-split-finance receipts list --group GROUP_ID --expense EXPENSE_ID
+split-finance receipts list --group GROUP_ID --expense EXPENSE_ID   # { expense, title, receiptIDs }
 split-finance receipts get --group GROUP_ID --expense EXPENSE_ID --photo PHOTO_ID
 split-finance receipts upload --group GROUP_ID --photo receipt.jpg --note "Taxi"   # to the group inbox
 split-finance receipts inbox --group GROUP_ID

@@ -91,6 +91,11 @@ function expensePortions(entry, portions, names = {}) {
 const expensePayers = entry => entry.payerNames ?? entry.payers ?? [{ memberID: entry.paidBy, amount: entry.amount }];
 const expenseSplitMode = entry => entry.splits.some(p => p.nights !== undefined || p.stay) ? 'nights' : entry.splitMode;
 const stayText = stay => `${stay.start} to ${stay.end} (check-out)`;
+// One line per person on a handled expense: what they already paid, their share now, and the difference.
+function handledProgressLines(progress, currency) {
+  return progress.map(p => `  ${p.name}: already paid ${amountText(p.alreadyPaid, currency)} · share ${amountText(p.share, currency)} · ` +
+    (p.difference > 0 ? 'owes ' + amountText(p.difference, currency) : p.difference < 0 ? 'gets back ' + amountText(-p.difference, currency) : 'even'));
+}
 function describeExpense(entry, names = {}, receipts = entry.receiptIDs?.join(', ') || 'none') {
   const money = (cents, currency = entry.currency) => amountText(cents, currency);
   const splits = entry.splitNames ?? entry.splits;
@@ -502,6 +507,11 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
       return;
     }
     if (tool.name === 'balances' && values.member && !compact) return console.log(describeBalance(result));
+    if (tool.name === 'expenses_handled-baseline' && !compact && !result.preview && result.progress) {
+      const view = clean(result);
+      return console.log([view.title + (view.handled ? '' : ' (reopened; these amounts apply when it is marked handled again)'),
+        ...(view.progress.length ? handledProgressLines(view.progress, view.currency) : ['  No amounts already paid are recorded.'])].join('\n'));
+    }
     print(result,compact);
   } catch (error) {
     if (compact && (argv.includes('--yes') || argv.includes('-y')) && argv.some(arg=>arg==='--revision' || arg.startsWith('--revision=')))

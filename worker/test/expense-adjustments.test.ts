@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { expect, it } from 'vitest';
 import { handle } from '../src/index';
 import { operate } from '../src/cli/operations';
-import { balances, expenseObligations, type Entry } from '../src/ledger';
+import { balances, baselineFromPaid, expenseObligations, type Entry } from '../src/ledger';
 
 const groupID='fictional-lodging', amine='seat-amine', alex='seat-alex', maya='seat-maya', observer='seat-observer';
 const call=(user:string,path:string,data?:unknown) => handle(new Request('https://split.test'+path,
@@ -143,4 +143,71 @@ it('pins a legacy handled balance to its historical shares and retains it across
   await apply({...args,amount:'330.01',nightPrices:Object.entries({...lodging.nightPrices,'2026-11-13':13000}).map(([day,amount])=>({day,amount:(amount/100).toFixed(2)}))});
   expect(await groupNet()).toEqual({[amine]:3667,[alex]:-4334,[maya]:667});
   expect((await current()).handledBaseline?.map(p=>p.amount).sort((a,b)=>a-b)).toEqual([6666,11666]);
+});
+
+it('records what each person already paid, lets a member replace it, and keeps it across unsettle',async()=>{
+  await setup();
+  const run=(name:string,input:object,user='observer')=>operate(name,{group:groupID,expense:'expense-',...input},env,user,handle);
+  const apply=async(name:string,input:object)=>{
+    const preview=await run(name,input) as {revision:string;people:{memberID:string;change:number}[]};
+    await run(name,{...input,yes:true,revision:preview.revision});
+    return preview;
+  };
+  const paid=(alexPaid:string,mayaPaid:string)=>[{member:alex,amount:alexPaid},{member:maya,amount:mayaPaid}];
+
+  // Alex had sent 50.00 of a 66.66 share, so only his 16.66 difference is outstanding.
+  const preview=await apply('expenses_handled',{paid:paid('50.00','116.66')});
+  expect(preview.people.map(p=>[p.memberID,p.change]).sort()).toEqual([[alex,5000],[amine,-16666],[maya,11666]].sort());
+  expect(await groupNet()).toEqual({[amine]:1666,[alex]:-1666,[maya]:0});
+  expect(await run('expenses_show',{})).toMatchObject({handledProgress:expect.arrayContaining([
+    {memberID:alex,name:'Alex',alreadyPaid:5000,share:6666,difference:1666},
+    {memberID:amine,name:'Amine',alreadyPaid:13335,share:11669,difference:-1666},
+  ])});
+
+  await expect(call('unrelated',expensePath+'/handled-baseline',{paid:{[alex]:1}})).rejects.toMatchObject({status:404});
+  await expect(call('alex',expensePath+'/handled-baseline',{paid:{'seat-nobody':1}})).rejects.toThrow('group members');
+  await apply('expenses_handled-baseline',{paid:paid('66.66','100.00')});
+  expect(await groupNet()).toEqual({[amine]:1666,[alex]:0,[maya]:-1666});
+
+  await apply('expenses_unsettle',{});
+  expect(await groupNet()).toEqual({[amine]:18332,[alex]:-6666,[maya]:-11666});
+  expect(await run('expenses_handled-baseline',{})).toMatchObject({handled:false,
+    progress:expect.arrayContaining([expect.objectContaining({memberID:maya,alreadyPaid:10000,difference:1666})])});
+  await apply('expenses_handled',{});
+  expect(await groupNet()).toEqual({[amine]:1666,[alex]:0,[maya]:-1666});
+
+  await apply('expenses_handled-baseline',{clear:true});
+  expect(await groupNet()).toEqual({});
+  expect((await current()).handledBaseline).toBeUndefined();
+});
+
+it('needs amounts that add up when several people paid',()=>{
+  const several={...lodging,payers:[{memberID:amine,amount:20001},{memberID:maya,amount:10000}]};
+  expect(()=>baselineFromPaid(several,{[alex]:5000},[amine,alex,maya])).toThrow('add up to the total');
+  expect(()=>baselineFromPaid(lodging,{[alex]:30002},[amine,alex,maya])).toThrow('more than the total');
+  expect(()=>baselineFromPaid(lodging,{[amine]:1,[alex]:5000},[amine,alex,maya])).toThrow('add up to the total');
+  expect(baselineFromPaid(several,{[amine]:20001,[alex]:5000,[maya]:5000},[amine,alex,maya]))
+    .toEqual([{debtor:alex,creditor:maya,amount:5000,currency:'USD'}]);
+});
+
+it('finds a linked refund by ID prefix and by its own history',async()=>{
+  await setup();
+  const refund={id:'refund-lodging-0001',groupID,title:'Refund: cabin',amount:300,paidBy:amine,currency:'USD',kind:'refund',
+    refundOf:lodging.id,splitMode:'exact',createdAt:lodging.createdAt,splits:[amine,alex,maya].map(memberID=>({memberID,amount:100}))};
+  expect((await call('amine','/v1/entries',refund)).status).toBe(200);
+  const run=(name:string,input:object={})=>operate(name,{group:groupID,expense:'refund-l',...input},env,'amine',handle);
+  expect(await run('expenses_show')).toMatchObject({id:refund.id,kind:'refund'});
+  expect(await run('receipts_list')).toEqual({expense:refund.id,title:refund.title,receiptIDs:[]});
+  await expect(run('expenses_handled-amounts')).rejects.toThrow('Use the original expense '+lodging.id);
+  expect((await run('history') as {events:{entity:string}[]}).events.map(e=>e.entity)).toEqual([refund.id]);
+});
+
+it('scales carried night prices when only the total changes',async()=>{
+  await setup();
+  const args={group:groupID,expense:lodging.id,amount:'330.01'};
+  const {revision}=await operate('expenses_edit',args,env,'amine',handle) as {revision:string};
+  await operate('expenses_edit',{...args,yes:true,revision},env,'amine',handle);
+  const saved=await current();
+  expect(saved.nightPrices).toEqual({'2026-11-12':11001,'2026-11-13':11000,'2026-11-14':11000});
+  expect(saved.splits.map(s=>s.amount)).toEqual([12835,7334,12832]);
 });

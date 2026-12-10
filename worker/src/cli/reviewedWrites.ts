@@ -1,9 +1,9 @@
 import { groupAliases } from '../refunds';
 import { resolveEntry } from '../people';
 import { HTTPError } from '../http';
-import { balances, expenseBalanceChanges, InputError, type Entry } from '../ledger';
+import { balances, entryBalanceDelta, expenseBalanceChanges, type handledProgress, InputError, type Entry } from '../ledger';
 import { adjustedEntry } from '../refundMath';
-import { makeExpense, makeRefund, minor } from './entryDrafts';
+import { makeExpense, makeRefund, minor, paidAmounts } from './entryDrafts';
 import type { Args, Group } from './operationTypes';
 
 export type ImpactInput = { currency?:string; balanceChanges:Record<string,number>; [field:string]:unknown };
@@ -22,12 +22,14 @@ interface PreviewContext {
   impact: (plan:ImpactInput)=>ImpactInput;
 }
 
-export function entryBalanceDelta(before:Entry[],after:Entry[],currency:string) {
-  const start=balances(before,currency), end=balances(after,currency);
-  return Object.fromEntries([...new Set([...Object.keys(start),...Object.keys(end)])].flatMap(id=>{
-    const amount=(end[id] ?? 0)-(start[id] ?? 0);
-    return amount ? [[id,amount]] : [];
-  }));
+type Progress = NonNullable<ReturnType<typeof handledProgress>>;
+export const namedProgress = (progress: Progress, nameOf: (id:string)=>string) => progress.map(p=>({...p,name:nameOf(p.memberID)}));
+
+/** Path and body for marking an expense handled or changing what was already paid on it. */
+export function handledRequest(name: string, a: Args, expense: string, preview=false): [string, object] {
+  const paid={...(a.paid ? {paid:paidAmounts(a.paid)} : {}),...(a.clear ? {clear:true} : {}),...(preview ? {preview} : {})};
+  return name==='expenses_handled-baseline' ? ['/v1/entries/'+expense+'/handled-baseline',paid]
+    : ['/v1/entries/'+expense+'/handled',{handled:name==='expenses_handled' && a.state!=='unhandled',...paid}];
 }
 
 export async function previewGroupWrite({name,a,intent,group,entries,target,user,env,revision,ledger,impact}:PreviewContext) {
@@ -36,6 +38,11 @@ export async function previewGroupWrite({name,a,intent,group,entries,target,user
   const {photos, ...args} = intent;
   const plan = {preview:true,operation:name,revision,arguments:args,...(photos ? {photoCount:photos.length} : {}),
     ...(target ? {expense:target.id,title:target.title,currency:target.exchange?.target ?? target.currency} : {})};
+  if (target && (name==='expenses_handled-baseline' || (name==='expenses_handled' && a.paid))) {
+    // The route validates the request and computes the change, so the preview and the write cannot disagree.
+    const result=await ledger<{progress:Progress;balanceChanges:Record<string,number>}>(...handledRequest(name,a,target.id,true));
+    return impact({...plan,progress:namedProgress(result.progress,nameOf),balanceChanges:result.balanceChanges});
+  }
   if (target && (name==='expenses_unsettle' || name==='expenses_handled')) {
     const handled=name==='expenses_handled' && a.state!=='unhandled';
     if (!target.handled && handled && target.handledAmounts?.length)

@@ -604,3 +604,7 @@
   .group-ledger .txn-check input { width: 17px; height: 17px; }
   .group-ledger .ledger-filter-top input[type="search"] { flex-basis: 140px; font-size: 16px; }
 }
+
+/* Expense drawer: section headings and the name on each person row. */
+.drawer-section-title { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+.drawer-row-name { font-size: 13.5px; color: var(--ink); }

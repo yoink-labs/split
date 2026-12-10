@@ -10,27 +10,38 @@ struct HandledProgress: Identifiable, Equatable {
     /// Positive: they still owe this. Negative: they get it back. Equals the expense's effect on their balance.
     var difference: Int64 { share - alreadyPaid }
     var id: String { memberID }
+
+    /// "Owes $1.00", "Gets back $1.00" or "Settled"; `isMe` switches to "Owe" and "Get back".
+    func differenceText(currency: String, isMe: Bool) -> String {
+        if difference > 0 { return "\(isMe ? "Owe" : "Owes") \(Money.display(difference, currency))" }
+        if difference < 0 { return "\(isMe ? "Get" : "Gets") back \(Money.display(-difference, currency))" }
+        return "Settled"
+    }
 }
 
 extension Ledger {
     /// Per person: already paid, current share and the difference, in the settlement currency.
-    /// Nil unless the expense has recorded amounts. A reopened expense keeps them unused;
-    /// pass `assumingHandled` to see them as they will apply when it is marked handled again.
-    static func handledProgress(_ entry: LedgerEntry, assumingHandled: Bool = false) -> [HandledProgress]? {
-        guard let baseline = entry.handledBaseline, entry.isHandled || assumingHandled else { return nil }
+    /// Nil unless the expense is handled and has recorded amounts.
+    static func handledProgress(_ entry: LedgerEntry) -> [HandledProgress]? {
+        guard entry.isHandled, let baseline = entry.handledBaseline else { return nil }
         let settled = entry.settling
-        var seen = Set<String>()
-        let ids = (settled.splits.map(\.memberID) + settled.allPayers.map(\.memberID) + baseline.flatMap { [$0.debtor, $0.creditor] })
-            .filter { seen.insert($0).inserted }
-        return ids.map { id in
-            var paid = settled.allPayers.filter { $0.memberID == id }.reduce(0) { $0 + $1.amount }
-            for line in baseline where line.currency == settled.currency {
-                if line.debtor == id { paid += line.amount }
-                if line.creditor == id { paid -= line.amount }
+        return distinct(settled.splits.map(\.memberID) + settled.allPayers.map(\.memberID) + baseline.flatMap { [$0.debtor, $0.creditor] })
+            .map { id in
+                let share = Ledger.share(settled, of: id)
+                return HandledProgress(memberID: id, alreadyPaid: share + Ledger.net(settled, for: id), share: share)
             }
-            let share = settled.splits.filter { $0.memberID == id }.reduce(0) { $0 + $1.amount }
-            return HandledProgress(memberID: id, alreadyPaid: paid, share: share)
+    }
+
+    /// What the "already paid" step starts from: the amounts on record (also the ones a reopened
+    /// expense kept), or each person's current share when there are none or they no longer fit.
+    static func paidStartingAmounts(_ entry: LedgerEntry) -> [(id: String, amount: Int64)] {
+        var assumed = entry
+        assumed.handled = true
+        if let recorded = handledProgress(assumed), recorded.allSatisfy({ $0.alreadyPaid >= 0 }) {
+            return recorded.map { ($0.memberID, $0.alreadyPaid) }
         }
+        let settled = entry.settling
+        return distinct(settled.allPayers.map(\.memberID) + settled.splits.map(\.memberID)).map { ($0, Ledger.share(settled, of: $0)) }
     }
 
     /// Transfer lines for "what each person already paid", matching the Worker's rule: with one
@@ -55,8 +66,25 @@ extension Ledger {
         var balance: [String: Int64] = [:]
         for payer in payers { balance[payer.memberID, default: 0] += payer.amount }
         for (id, amount) in amounts { balance[id, default: 0] -= amount }
-        return plan(balance, currency: settled.currency).map {
-            HandledAmount(debtor: $0.from, creditor: $0.to, currency: $0.currency, amount: $0.amount)
-        }
+        return lines(plan(balance, currency: settled.currency))
+    }
+
+    /// The baseline to store for these amounts. Paying exactly the current shares stores none:
+    /// that is what a handled expense already means.
+    static func recordedBaseline(for entry: LedgerEntry, paid: [String: Int64]) throws -> [HandledAmount]? {
+        let baseline = try baseline(for: entry, paid: paid)
+        var open = entry
+        open.handled = nil
+        open.handledBaseline = nil
+        return baseline == lines(simplify([open], currency: entry.settling.currency)) ? nil : baseline
+    }
+
+    private static func lines(_ transfers: [Transfer]) -> [HandledAmount] {
+        transfers.map { HandledAmount(debtor: $0.from, creditor: $0.to, currency: $0.currency, amount: $0.amount) }
+    }
+
+    private static func distinct(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
     }
 }

@@ -163,7 +163,9 @@ struct EntryDetails: View {
                     // above it because they change it. Edge cases follow.
                     if let bill = entry.bill, bill.openCount > 0 { purchasesCard(bill) }
                     breakdown
-                    if let progress = Ledger.handledProgress(entry) { handledProgressCard(progress) }
+                    if let progress = Ledger.handledProgress(entry) {
+                        HandledProgressCard(progress: progress, currency: entry.settling.currency, meID: me?.id, name: personName)
+                    }
                     if let bill = entry.bill, bill.openCount == 0 {
                         purchasesCard(bill)
                     } else if entry.bill == nil, let item = try? Consumption.items(entry).first {
@@ -722,35 +724,6 @@ struct EntryDetails: View {
         }
     }
 
-    private func handledProgressCard(_ progress: [HandledProgress]) -> some View {
-        let currency = entry.settling.currency
-        return Card {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: "Already paid outside Split", subtitle: "Only the difference from each share counts")
-                ForEach(progress) { line in
-                    HStack(spacing: 10) {
-                        Avatar(name: personName(line.memberID), size: 32)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(displayName(line.memberID))
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Palette.ink)
-                            Text("Paid \(Money.display(line.alreadyPaid, currency)) · share \(Money.display(line.share, currency))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(line.difference > 0 ? "\((displayName(line.memberID) == "You") ? "Owe" : "Owes") \(Money.display(line.difference, currency))"
-                             : line.difference < 0 ? "\((displayName(line.memberID) == "You") ? "Get" : "Gets") back \(Money.display(-line.difference, currency))" : "Even")
-                            .font(.splitAmount(14))
-                            .foregroundStyle(line.difference > 0 ? Palette.negative : line.difference < 0 ? Palette.positive : .secondary)
-                    }
-                    .frame(minHeight: 40)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
-    }
-
     private func notesCard(_ notes: String) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -860,15 +833,15 @@ struct EntryDetails: View {
                 }
                 if canSetHandled && dispute == nil && entry.handledAmounts?.isEmpty != false {
                     Button {
-                        // Marking handled first confirms what each person already paid.
-                        if entry.isHandled { Task { await toggleHandled() } } else { confirmingPaid = true }
+                        // Marking handled first confirms what each person already paid, when there is anyone to ask about.
+                        if entry.isHandled || paidStepPeople.isEmpty { Task { await toggleHandled() } } else { confirmingPaid = true }
                     } label: {
                         Label(entry.isHandled ? "Include in balances" : "Mark as handled", systemImage: "checkmark.circle")
                     }
                     .buttonStyle(GhostButton())
                     .disabled(working)
                     .accessibilityIdentifier("entry-handled")
-                    if entry.isHandled {
+                    if entry.isHandled && !paidStepPeople.isEmpty {
                         Button { confirmingPaid = true } label: {
                             Label("Edit what was paid", systemImage: "pencil")
                         }
@@ -1059,6 +1032,8 @@ struct EntryDetails: View {
             self.error = error.localizedDescription
         }
     }
+
+    private var paidStepPeople: [String] { PaidAmountsSheet.people(for: entry) }
 
     private func toggleHandled() async {
         guard !working else { return }

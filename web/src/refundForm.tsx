@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { Form, useLedger } from "./context";
-import { allocate, grossItems, memberName, minor, money, stamp, type Expense, type Group } from "./data";
+import { allocate, grossItems, memberName, minor, money, stamp, type Expense, type Group, decimalAmount } from "./data";
 import { itemRefund } from "../../worker/src/items";
 import { Picker } from "./picker";
 import { proportionalCredits, refundProblem, refundRoom, refundsOf } from "../../worker/src/refundMath";
 
 type CreditMode = "proportional" | "equal" | "exact" | "items";
-const cents = (amount: number) => (amount / 100).toFixed(2);
 
 /**
  * Records a refund of `original`, or a standalone credit when there is no original. With
@@ -29,7 +28,7 @@ export function RefundForm({ g, original, entries, resolve = false, onDone, onCa
     ? g.members.filter((m) => (room!.members[m.id] ?? 0) > 0)
     : g.members.filter((m) => !m.removed);
   const [title, setTitle] = useState(original ? `Refund: ${original.title}`.slice(0, 120) : "Credit");
-  const [amountText, setAmountText] = useState(room ? cents(Math.max(0, room.total)) : "");
+  const [amountText, setAmountText] = useState(room ? decimalAmount(Math.max(0, room.total)) : "");
   const [receiver, setReceiver] = useState(original?.paidBy ?? me?.id ?? g.members[0]?.id ?? "");
   const [mode, setMode] = useState<CreditMode>(original ? "proportional" : "equal");
   const [selected, setSelected] = useState<string[]>(() =>
@@ -107,7 +106,7 @@ export function RefundForm({ g, original, entries, resolve = false, onDone, onCa
           <label className="field">
             Amount ({currency})
             {mode === "items"
-              ? <input type="text" value={amount ? cents(amount) : ""} readOnly placeholder="Choose items" aria-describedby="refund-items-note" />
+              ? <input type="text" value={amount ? decimalAmount(amount) : ""} readOnly placeholder="Choose items" aria-describedby="refund-items-note" />
               : <input type="text" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} required placeholder="0.00" />}
           </label>
         </div>

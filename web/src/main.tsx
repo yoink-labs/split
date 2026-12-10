@@ -1,4 +1,4 @@
-import { baselineFromPaid, expenseObligations, type HandledAmount } from "../../worker/src/ledger";
+import { expenseObligations, recordedBaseline, type HandledAmount } from "../../worker/src/ledger";
 import { localDay } from "./dates";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
@@ -784,18 +784,14 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
       if (handled && body) {
         // Mirrors the Worker: amounts already paid become the baseline, and reopening keeps it for next time.
         const input = body as { handled?: boolean; paid?: Record<string, number>; clear?: boolean };
-        const setting = handled[2] === "handled-baseline" || input.handled;
-        setData((prev) => ({
-          ...prev,
-          entries: prev.entries.map((entry) => {
-            if (entry.id !== handled[1]) return entry;
-            const next = { ...entry, handled: setting || undefined };
-            if (input.clear) return { ...next, handledBaseline: undefined };
-            if (!input.paid) return next;
-            const baseline = baselineFromPaid(next, input.paid, Object.keys(input.paid));
-            return { ...next, handledBaseline: JSON.stringify(baseline) === JSON.stringify(expenseObligations(next, true)) ? undefined : baseline };
-          }),
-        }));
+        const entry = data.entries.find((e) => e.id === handled[1]);
+        if (!entry) throw new Error("Expense unavailable.");
+        const next = { ...entry, handled: handled[2] === "handled-baseline" || input.handled || undefined };
+        const members = data.groups.find((g) => g.id === entry.groupID)?.members.map((m) => m.id) ?? [];
+        // Computed before the state update so a refused amount reaches the form as an error.
+        const saved = input.clear ? { ...next, handledBaseline: undefined }
+          : input.paid ? { ...next, handledBaseline: recordedBaseline(next, input.paid, members) } : next;
+        setData((prev) => ({ ...prev, entries: prev.entries.map((e) => e.id === saved.id ? saved : e) }));
         return { ok: true } as T;
       }
 

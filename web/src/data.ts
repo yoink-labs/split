@@ -274,6 +274,9 @@ export const memberName = (g: Group, id: string) =>
 export const memberPath = (g: Group, id: string) => "/g/" + g.id + "/m/" + id;
 export const entryPath = (e: Expense) => "/g/" + e.groupID + "/e/" + e.id;
 
+/** Cents as the plain decimal text an amount field holds, e.g. 1250 → "12.50". */
+export const decimalAmount = (amount: number) => (amount / 100).toFixed(2);
+
 export function minor(input: string) {
   if (!/^\d{1,10}(?:[.,]\d{0,2})?$/.test(input.trim()))
     throw new Error("Enter an amount with up to two decimal places.");

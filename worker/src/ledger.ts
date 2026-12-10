@@ -210,6 +210,12 @@ export function baselineFromPaid(entry: Entry, paid: Record<string,number>, memb
 }
 
 
+/** The baseline to store for these amounts. Paying exactly the current shares stores none: that is what handled already means. */
+export function recordedBaseline(entry: Entry, paid: Record<string,number>, memberIDs: string[]): HandledAmount[] | undefined {
+  const baseline = baselineFromPaid(entry,paid,memberIDs);
+  return JSON.stringify(baseline)===JSON.stringify(expenseObligations(entry,true)) ? undefined : baseline;
+}
+
 /**
  * validateEntry drops the baseline, so a write that revalidates a stored entry puts it back. An
  * unsettled expense keeps its baseline unused, and settling it again applies it. A baseline that

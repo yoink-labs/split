@@ -57,6 +57,27 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 8_500, "alex": -8_500])
     }
 
+    func testHandledProgressMatchesBalancesAndSurvivesReopening() throws {
+        var stay = LedgerEntry(groupID: "trip", title: "Cabin", amount: 30_001, currency: "USD", paidBy: "amine",
+                               splits: [Portion(memberID: "amine", amount: 11_669), Portion(memberID: "alex", amount: 6_666),
+                                        Portion(memberID: "maya", amount: 11_666)])
+        stay.handled = true
+        stay.handledBaseline = try Ledger.baseline(for: stay, paid: ["alex": 5_000, "maya": 11_666])
+        XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 1_666, "alex": -1_666, "maya": 0])
+        XCTAssertEqual(Ledger.handledProgress(stay), [
+            HandledProgress(memberID: "amine", alreadyPaid: 13_335, share: 11_669),
+            HandledProgress(memberID: "alex", alreadyPaid: 5_000, share: 6_666),
+            HandledProgress(memberID: "maya", alreadyPaid: 11_666, share: 11_666),
+        ])
+        XCTAssertEqual(Ledger.handledProgress(stay)?.map(\.difference), [-1_666, 1_666, 0])
+        stay.handled = nil
+        XCTAssertNil(Ledger.handledProgress(stay))
+        XCTAssertEqual(Ledger.handledProgress(stay, assumingHandled: true)?.count, 3)
+        XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 18_332, "alex": -6_666, "maya": -11_666])
+        XCTAssertThrowsError(try Ledger.baseline(for: stay, paid: ["alex": 30_002]))
+        XCTAssertThrowsError(try Ledger.baseline(for: stay, paid: ["amine": 1, "alex": 5_000]))
+    }
+
     func testCSVImportAndExport() throws {
         let csv="Date,Description,Category,Cost,Currency,Alex,Maya\r\n2025-01-10,\"Lunch, downtown\",Dining,10.00,USD,3.00,-3.00"
         let row=try XCTUnwrap(LedgerCSV.parse(csv,defaultCurrency:"ARS").first)

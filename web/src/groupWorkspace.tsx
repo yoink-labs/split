@@ -45,6 +45,7 @@ import { GroupLedger } from "./groupLedger";
 import { GroupOverview } from "./groupOverview";
 import { PendingPanel, PendingSummary } from "./pending";
 import { RefundForm } from "./refundForm";
+import { HandledProgress, PaidAmountsForm } from "./handledPaid";
 import { pendingView, refundRoom, refundsOf } from "../../worker/src/refundMath";
 import { GroupMembers } from "./groupMembers";
 import { GroupSettings } from "./groupSettings";
@@ -88,6 +89,7 @@ function ExpenseDrawer({
   const [handledBusy, setHandledBusy] = useState(false);
   const [handledError, setHandledError] = useState("");
   const [refunding, setRefunding] = useState(false);
+  const [confirmingPaid, setConfirmingPaid] = useState(false);
   const refund = entry.kind === "refund";
   const original = refund && entry.refundOf ? entries.find((e) => e.id === entry.refundOf) : undefined;
   const linked = entry.kind === "expense" ? refundsOf(entries, entry.id) : [];
@@ -234,9 +236,23 @@ function ExpenseDrawer({
 
             {canManageHandled && <HandledAmounts entry={entry} group={g} />}
             {canSetHandled && !entry.handledAmounts?.length && (
-              <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy} onClick={() => void changeHandled()}>
-                {entry.handled ? "Include in balances" : "Mark as handled"}
-              </button>
+              confirmingPaid ? (
+                <div style={{ marginTop: 12 }}>
+                  <PaidAmountsForm entry={entry} group={g} close={() => setConfirmingPaid(false)} />
+                </div>
+              ) : (
+                <>
+                  <button className="btn btn-sm" style={{ marginTop: 10 }} disabled={handledBusy}
+                    onClick={() => entry.handled ? void changeHandled() : setConfirmingPaid(true)}>
+                    {entry.handled ? "Include in balances" : "Mark as handled"}
+                  </button>
+                  {entry.handled && (
+                    <button className="btn btn-sm" style={{ marginTop: 10, marginLeft: 8 }} onClick={() => setConfirmingPaid(true)}>
+                      Edit what was paid
+                    </button>
+                  )}
+                </>
+              )
             )}
             {handledReport?.canRespond && (
               <div>
@@ -247,7 +263,7 @@ function ExpenseDrawer({
             )}
             {handledReport?.decision === "approve" && <p className="muted">You confirmed this expense was handled.</p>}
             {handledError && <p className="error-banner" role="alert">{handledError}</p>}
-            {entry.kind === "expense" && !refunding && room && room.total > 0 && (
+            {entry.kind === "expense" && !refunding && !confirmingPaid && room && room.total > 0 && (
               <button className="btn btn-sm" style={{ marginTop: 10, marginLeft: canSetHandled ? 8 : 0 }} onClick={() => setRefunding(true)}>
                 Refund…
               </button>
@@ -348,6 +364,8 @@ function ExpenseDrawer({
               </button>
             </div>
           )}
+
+          <HandledProgress entry={entry} group={g} />
 
           {/* Paid by */}
           <div>

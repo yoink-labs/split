@@ -39,6 +39,7 @@ struct EntryDetails: View {
     @State private var liking = false
     @State private var likeError: String?
     @State private var refunding = false
+    @State private var confirmingPaid = false
     @State private var resolvingRefund = false
     @State private var markingPending = false
     @State private var adjusting = false
@@ -162,6 +163,7 @@ struct EntryDetails: View {
                     // above it because they change it. Edge cases follow.
                     if let bill = entry.bill, bill.openCount > 0 { purchasesCard(bill) }
                     breakdown
+                    if let progress = Ledger.handledProgress(entry) { handledProgressCard(progress) }
                     if let bill = entry.bill, bill.openCount == 0 {
                         purchasesCard(bill)
                     } else if entry.bill == nil, let item = try? Consumption.items(entry).first {
@@ -253,6 +255,7 @@ struct EntryDetails: View {
         }
         .sheet(item: $disputeAction) { action in DisputeReplySheet(entryID: entry.id, action: action) }
         .sheet(isPresented: $refunding) { RefundComposer(group: liveGroup, original: entry) }
+        .sheet(isPresented: $confirmingPaid) { PaidAmountsSheet(entry: entry) }
         .sheet(isPresented: $resolvingRefund) { RefundComposer(group: liveGroup, original: entry, resolving: true) }
         .sheet(isPresented: $markingPending) { PendingSheet(entry: entry) }
         .sheet(isPresented: $adjusting) { AdjustAmountSheet(entry: entry) }
@@ -719,6 +722,35 @@ struct EntryDetails: View {
         }
     }
 
+    private func handledProgressCard(_ progress: [HandledProgress]) -> some View {
+        let currency = entry.settling.currency
+        return Card {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeader(title: "Already paid outside Split", subtitle: "Only the difference from each share counts")
+                ForEach(progress) { line in
+                    HStack(spacing: 10) {
+                        Avatar(name: personName(line.memberID), size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(displayName(line.memberID))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Palette.ink)
+                            Text("Paid \(Money.display(line.alreadyPaid, currency)) · share \(Money.display(line.share, currency))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(line.difference > 0 ? "\((displayName(line.memberID) == "You") ? "Owe" : "Owes") \(Money.display(line.difference, currency))"
+                             : line.difference < 0 ? "\((displayName(line.memberID) == "You") ? "Get" : "Gets") back \(Money.display(-line.difference, currency))" : "Even")
+                            .font(.splitAmount(14))
+                            .foregroundStyle(line.difference > 0 ? Palette.negative : line.difference < 0 ? Palette.positive : .secondary)
+                    }
+                    .frame(minHeight: 40)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
     private func notesCard(_ notes: String) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
@@ -828,12 +860,22 @@ struct EntryDetails: View {
                 }
                 if canSetHandled && dispute == nil && entry.handledAmounts?.isEmpty != false {
                     Button {
-                        Task { await toggleHandled() }
+                        // Marking handled first confirms what each person already paid.
+                        if entry.isHandled { Task { await toggleHandled() } } else { confirmingPaid = true }
                     } label: {
                         Label(entry.isHandled ? "Include in balances" : "Mark as handled", systemImage: "checkmark.circle")
                     }
                     .buttonStyle(GhostButton())
                     .disabled(working)
+                    .accessibilityIdentifier("entry-handled")
+                    if entry.isHandled {
+                        Button { confirmingPaid = true } label: {
+                            Label("Edit what was paid", systemImage: "pencil")
+                        }
+                        .buttonStyle(GhostButton())
+                        .disabled(working)
+                        .accessibilityIdentifier("entry-paid-amounts")
+                    }
                 }
                 if let me, let handledDetails {
                     ForEach(handledDetails.reports.filter { $0.debtor == me.id || $0.creditor == me.id }) { report in

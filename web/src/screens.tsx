@@ -1,5 +1,5 @@
 import { FormPicker, Picker } from "./picker";
-import { balanceLine } from "../../worker/src/ledger";
+import { balanceLine, handledProgress } from "../../worker/src/ledger";
 import { GroupTypePicker } from "./tripFields";
 import { DiscoverySetting } from "./people";
 import { PaymentEditor, PaymentOptions, personPaymentMethods } from "./paymentMethods";
@@ -313,12 +313,14 @@ export function MemberScreen() {
                     : entry.kind === "refund"
                       ? `${entry.refundOf ? "Refund" : "Credit"} from ${payer}${original ? ` · Refund of ${original}` : ""}`
                       : `Expense paid by ${payer}`;
+                  const paid = handledProgress(entry)?.find(line => line.memberID === s.person.id);
                   return (
                     <Link key={entry.id} to={entryPath(entry)} className="ledger-item member-balance-row">
                       <CategoryIcon category={entry.category} settlement={entry.kind === "settlement"} />
                       <div>
                         <div className="ledger-title">{entry.title}</div>
-                        <div className="ledger-meta">{shortDate(entry.createdAt)} · {detail}{entry.pending && " · Pending"}</div>
+                        <div className="ledger-meta">{shortDate(entry.createdAt)} · {detail}{entry.pending && " · Pending"}
+                          {paid && ` · Already paid ${money(paid.alreadyPaid, currency)} of a ${money(paid.share, currency)} share`}</div>
                       </div>
                       <strong className={amount > 0 ? "pos" : "neg"}>{amount > 0 ? "+" : "−"}{money(Math.abs(amount), currency)}</strong>
                     </Link>

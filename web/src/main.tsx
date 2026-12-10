@@ -1,4 +1,4 @@
-import { expenseObligations, type HandledAmount } from "../../worker/src/ledger";
+import { baselineFromPaid, expenseObligations, type HandledAmount } from "../../worker/src/ledger";
 import { localDay } from "./dates";
 import { DisputesScreen } from "./disputes";
 import { SplitLogo } from "./ui";
@@ -780,12 +780,21 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
           {...e,handledAmounts:reports.filter(r=>r.decision!=="decline")} : e)}));
         return {ok:true} as T;
       }
-      const handled = path.match(/^\/v1\/entries\/([\w-]+)\/handled$/);
+      const handled = path.match(/^\/v1\/entries\/([\w-]+)\/(handled|handled-baseline)$/);
       if (handled && body) {
-        const setting = (body as { handled: boolean }).handled;
+        // Mirrors the Worker: amounts already paid become the baseline, and reopening keeps it for next time.
+        const input = body as { handled?: boolean; paid?: Record<string, number>; clear?: boolean };
+        const setting = handled[2] === "handled-baseline" || input.handled;
         setData((prev) => ({
           ...prev,
-          entries: prev.entries.map((entry) => entry.id === handled[1] ? { ...entry, handled: setting || undefined } : entry),
+          entries: prev.entries.map((entry) => {
+            if (entry.id !== handled[1]) return entry;
+            const next = { ...entry, handled: setting || undefined };
+            if (input.clear) return { ...next, handledBaseline: undefined };
+            if (!input.paid) return next;
+            const baseline = baselineFromPaid(next, input.paid, Object.keys(input.paid));
+            return { ...next, handledBaseline: JSON.stringify(baseline) === JSON.stringify(expenseObligations(next, true)) ? undefined : baseline };
+          }),
         }));
         return { ok: true } as T;
       }

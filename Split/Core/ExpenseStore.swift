@@ -817,19 +817,56 @@ private struct ActiveInviteResponse: Decodable {
         await sync()
     }
 
-    func setHandled(_ entry: LedgerEntry, handled: Bool) async throws {
+    /// Marks an expense handled or reopens it. `paid` says what each person already paid, in the
+    /// settlement currency; leave it out when everyone paid their current share. A reopened
+    /// expense keeps its amounts, and they apply again when it is marked handled without new ones.
+    func setHandled(_ entry: LedgerEntry, handled: Bool, paid: [String: Int64]? = nil) async throws {
         if demo {
-            var next = state
-            guard let index = next.snapshot.entries.firstIndex(where: { $0.id == entry.id }) else {
-                throw LedgerError.invalid("Expense unavailable.")
+            try changeDemoEntry(entry) { stored in
+                stored.handled = handled ? true : nil
+                if let paid { stored.handledBaseline = try Self.recordedBaseline(stored, paid: paid) }
             }
-            next.snapshot.entries[index].handled = handled ? true : nil
-            try persist(next)
             return
         }
-        _ = try await post("/v1/entries/\(entry.id)/handled", JSONEncoder().encode(["handled": handled]))
+        var fields: [String: Any] = ["handled": handled]
+        if let paid { fields["paid"] = paid }
+        _ = try await post("/v1/entries/\(entry.id)/handled", JSONSerialization.data(withJSONObject: fields))
         try await waitForSync()
         await sync()
+    }
+
+    /// Replaces what each person already paid on a handled expense, or forgets it when `paid` is nil.
+    func setHandledBaseline(_ entry: LedgerEntry, paid: [String: Int64]?) async throws {
+        if demo {
+            try changeDemoEntry(entry) { stored in
+                stored.handledBaseline = try paid.flatMap { try Self.recordedBaseline(stored, paid: $0) }
+            }
+            return
+        }
+        let fields: [String: Any] = paid.map { ["paid": $0] } ?? ["clear": true]
+        _ = try await post("/v1/entries/\(entry.id)/handled-baseline", JSONSerialization.data(withJSONObject: fields))
+        try await waitForSync()
+        await sync()
+    }
+
+    /// Paying exactly the current shares needs no record: that is what handled already means.
+    private static func recordedBaseline(_ entry: LedgerEntry, paid: [String: Int64]) throws -> [HandledAmount]? {
+        let baseline = try Ledger.baseline(for: entry, paid: paid)
+        var unhandled = entry
+        unhandled.handled = nil
+        unhandled.handledBaseline = nil
+        let current = Ledger.simplify([unhandled], currency: entry.settling.currency)
+            .map { HandledAmount(debtor: $0.from, creditor: $0.to, currency: $0.currency, amount: $0.amount) }
+        return baseline == current ? nil : baseline
+    }
+
+    private func changeDemoEntry(_ entry: LedgerEntry, _ change: (inout LedgerEntry) throws -> Void) throws {
+        var next = state
+        guard let index = next.snapshot.entries.firstIndex(where: { $0.id == entry.id }) else {
+            throw LedgerError.invalid("Expense unavailable.")
+        }
+        try change(&next.snapshot.entries[index])
+        try persist(next)
     }
 
     /// Marks an expense or refund pending (with an optional note), or confirms it.

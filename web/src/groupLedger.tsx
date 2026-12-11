@@ -7,6 +7,7 @@ import { breakdown, isSpend, memberPath, moneyCompact, type Expense, type Group,
 import { TransactionTable } from "./transactionTable";
 import { filterTransactions, transactionCategory, transactionPosition, type TransactionStatus, type TransactionType } from "./transactionFilters";
 import { useHomeMoney } from "./homeMoney";
+import { handledTitle } from "./handledStatus";
 import { canCombineExpense } from "../../worker/src/combinationMath";
 import { ExpenseCombinations } from "./expenseCombinations";
 import { useLedger } from "./context";
@@ -200,7 +201,7 @@ export function GroupLedger({
                   </small>}
                   {entry.pending && <small className="muted">Pending</small>}
                 </strong>
-              ) : <span className="muted">{entry.handled ? "Handled" : !mine.involved ? "—" : entry.kind === "settlement" ? "Payment" : "Even"}</span>;
+              ) : <span className="muted">{entry.handled ? handledTitle(entry) : !mine.involved ? "—" : entry.kind === "settlement" ? "Payment" : "Even"}</span>;
             } } : undefined}
           />)}
         </>

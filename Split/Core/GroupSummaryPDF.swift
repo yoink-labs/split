@@ -42,7 +42,7 @@ enum GroupSummaryPDF {
         if let memberID {
             writer.text("Personal report for \(name(memberID))", .body)
             if sections.history {
-                writer.text("Outlined transactions involve you. Shaded rows show your share or payment.", .detail)
+                writer.text("Only transactions that involve you are listed. Shaded rows show your share or payment.", .detail)
             }
         }
         let kind = switch group.kind { case "trip": "Trip"; case "home": "Household"; case "friend": "Friends"; default: "Group" }
@@ -98,7 +98,9 @@ enum GroupSummaryPDF {
         }
         guard sections.history else { return writer.finish(showRateNote: showsConversion) }
 
-        renderHistory(rows, layout: layout, home: home, writer: writer, name: name, memberID: memberID)
+        // A personal report lists only what the member paid, shared or received.
+        let history = memberID.map { id in rows.filter { involves($0.recorded, id) } } ?? rows
+        renderHistory(history, layout: layout, home: home, writer: writer, name: name, memberID: memberID)
         return writer.finish(showRateNote: showsConversion)
     }
 
@@ -241,7 +243,7 @@ enum GroupSummaryPDF {
         if layout == .summary, memberID == nil, !rows.isEmpty {
             writer.section("Expense and payment history")
             for (entry, projected) in rows {
-                let status = (entry.isSettlement ? " (payment)" : entry.isRefund ? " (refund)" : entry.isHandled ? " (handled)" : "")
+                let status = (entry.isSettlement ? " (payment)" : entry.isRefund ? " (refund)" : Ledger.handledStatus(entry).map { " (\($0.title.lowercased()))" } ?? "")
                     + (entry.isPending ? " (pending)" : "")
                 let original = Money.text(entry.signedAmount, entry.currency)
                 let override = chargedAmountLabel(entry)
@@ -265,7 +267,7 @@ enum GroupSummaryPDF {
             let (entry, projected) = row
             let date = displayDay(entry.day)
             let kind = entry.isSettlement ? "Payment" : entry.isRefund ? "Refund" : (entry.category ?? "Expense")
-            let status = (entry.isHandled ? "  /  Already handled" : "")
+            let status = (Ledger.handledStatus(entry).map { "  /  " + $0.detail } ?? "")
                 + (entry.isPending ? "  /  Pending" + (entry.pendingNote.map { ": " + $0 } ?? "") : "")
             let override = chargedAmountLabel(entry)
             let approximate = (override == nil ? entry.currency : entry.settling.currency) != home
@@ -293,7 +295,7 @@ enum GroupSummaryPDF {
             let total = line(entry.isSettlement ? "Payment amount" : entry.isRefund ? "Refund amount" : "Expense total", entry.amount, projected?.amount)
             let paid = Dictionary(entry.allPayers.map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
             let shares = Dictionary(entry.splits.map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
-            let involved = memberID.map { paid[$0] != nil || shares[$0] != nil } ?? false
+            let involved = memberID.map { involves(entry, $0) } ?? false
             if involved && !entry.isSettlement {
                 header += writer.lines("Split method: \(entry.bill == nil ? entry.splitMode.title : "By item")", .detail)
             }
@@ -376,6 +378,11 @@ enum GroupSummaryPDF {
                 writer.rule()
             }
         }
+    }
+
+    /// Whether the member paid, shares in or received this entry.
+    private static func involves(_ entry: LedgerEntry, _ memberID: String) -> Bool {
+        entry.allPayers.contains { $0.memberID == memberID } || entry.splits.contains { $0.memberID == memberID }
     }
 
     private static func displayDay(_ day: String) -> String {

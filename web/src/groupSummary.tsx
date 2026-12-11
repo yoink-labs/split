@@ -25,6 +25,7 @@ import {
 } from "./data";
 import { fx, rateText, sourceLabel } from "./fx";
 import { downloadReportPDF } from "./groupSummaryPDF";
+import { handledDetail, handledTitle } from "./handledStatus";
 import { homeRate, memberBalances, useHomeMoney } from "./homeMoney";
 
 type Mode = "summary" | "detailed" | "receipts";
@@ -261,9 +262,13 @@ export function GroupSummary() {
   const format = homeMoney.format;
   const expenses = entries.filter((e) => e.kind === "expense" || e.kind === "refund");
   const payments = entries.filter((e) => e.kind === "settlement");
-  const receipts = personal ? entries : expenses;
+  // A personal report lists only what the member paid, shared or received.
+  const history = personal
+    ? entries.filter((e) => [...entryPayers(e), ...e.splits].some((p) => p.memberID === personal.id))
+    : entries;
+  const receipts = personal ? history : expenses;
   const projected = new Map(entries.map((e) => [e.id, homeMoney.project(e)] as const));
-  const visibleEntries = !included("history") ? [] : mode === "receipts" ? receipts : entries;
+  const visibleEntries = !included("history") ? [] : mode === "receipts" ? receipts : history;
   const unrated = visibleEntries.filter((e) => !projected.get(e.id));
   const spendRated = expenses.every((e) => projected.get(e.id));
   const foreign = visibleEntries.some((e) => e.currency !== home);
@@ -532,7 +537,7 @@ export function GroupSummary() {
           <div className="sum-kicker">Split · {reportTitle}</div>
           <h1 className="sum-title">{g.name}</h1>
           {personal && <p className="sum-for">Personal report for {person(personal.id)}</p>}
-          {personal && included("history") && <p className="sum-small">Outlined transactions involve you. Shaded rows show your share or payment.</p>}
+          {personal && included("history") && <p className="sum-small">Only transactions that involve you are listed. Shaded rows show your share or payment.</p>}
           {g.description && <p className="sum-desc">{g.description}</p>}
           <dl className="sum-meta">
             <Meta label="Kind">{kindLabel(g)}</Meta>
@@ -596,7 +601,7 @@ export function GroupSummary() {
                             <span className="sum-orig">
                               {e.category ?? "Uncategorized"}
                               {e.bill && " · Itemized"}
-                              {e.handled && " · Already handled"}
+                              {e.handled && ` · ${handledTitle(e)}`}
                               {e.kind === "refund" && (e.refundOf ? " · Refund" : " · Credit")}
                               {e.pending && ` · Pending${e.pendingNote ? ": " + e.pendingNote : ""}`}
                             </span>
@@ -629,8 +634,8 @@ export function GroupSummary() {
         {included("history") && (mode === "detailed" || (mode === "summary" && personal)) && (
           <section className="sum-section">
             <h2 className="sum-h2">Ledger</h2>
-            {entries.length === 0 && <p className="sum-small">No entries yet.</p>}
-            {entries.map((e) => (
+            {history.length === 0 && <p className="sum-small">No entries yet.</p>}
+            {history.map((e) => (
               <LedgerEntry key={e.id} person={person} e={e} home={home} projected={projected.get(e.id) ?? null} format={format} self={personal?.id} />
             ))}
           </section>
@@ -805,7 +810,7 @@ function EntryHead({ person, e, home, projected, format }: EntryProps) {
           {refund ? <> · {e.refundOf ? "Refund" : "Credit"} received by {peopleList(payers, person)}</>
             : !payment && <> · Paid by {peopleList(payers, person)}</>}
           {e.exchange?.statementAmount !== undefined && ` · Charged amount override ${money(e.exchange.statementAmount, e.exchange.target)}`}
-          {e.handled && " · Already handled (not in balances)"}
+          {e.handled && ` · ${handledDetail(e)}`}
           {e.pending && ` · Pending${e.pendingNote ? ": " + e.pendingNote : ""} (in balances)`}
           {e.bill && !e.bill.closed && e.bill.items.some((i) => !i.memberIDs.length) && " · Receipt still open"}
         </span>
@@ -1060,7 +1065,7 @@ function ConsumptionSection({ g, expenses, projected, home, format, person, only
                         <td>
                           <span className="sum-indent">
                             {l.itemID ? <>{e.title} › {l.title}</> : e.title}
-                            <span className="sum-orig">{dateText(e.createdAt)}{e.bill ? " · Itemized" : " · Share of expense"}{e.handled && " · Already handled"}</span>
+                            <span className="sum-orig">{dateText(e.createdAt)}{e.bill ? " · Itemized" : " · Share of expense"}{e.handled && ` · ${handledTitle(e)}`}</span>
                           </span>
                         </td>
                         {PART_COLUMNS.map(({ key }) => <td className="r" key={key}>{amount([l], key)}</td>)}

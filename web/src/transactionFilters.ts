@@ -1,5 +1,6 @@
 import { balanceLine, handledLines } from "../../worker/src/ledger";
 import { recordedDay } from "./dates";
+import { handledTitle } from "./handledStatus";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { categoryMeta } from "./categories";
 import { entryPayers, memberName, settlementEntry, sign, type Expense, type Group } from "./data";
@@ -88,7 +89,7 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
       original && `of ${original.title}`,
       entry.kind === "refund" && (entry.refundOf ? "Refund" : "Credit"),
       entry.pending && "Pending", entry.pending && entry.pendingNote,
-      entry.handled && "Handled", !!entry.combinedCount && "Combined",
+      entry.handled && "Handled", entry.handled && handledTitle(entry), !!entry.combinedCount && "Combined",
       hasReceipt && "Has receipt", open > 0 && `${open} open · Needs claiming`,
       recurring && `Recurring · ${recurring}`,
       entryPhase && tripPhaseLabels[entryPhase],

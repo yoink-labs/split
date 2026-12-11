@@ -173,6 +173,7 @@ struct GroupTransactionsView: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Text(category(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     shareLabel(entry)
+                    handledLabel(entry)
                     phaseLabel(entry)
                 }
             }
@@ -198,6 +199,7 @@ struct GroupTransactionsView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 shareLabel(entry)
+                handledLabel(entry)
                 phaseLabel(entry)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,6 +212,10 @@ struct GroupTransactionsView: View {
         if let perspective {
             PerspectiveShareText(entry: entry, member: perspective, currentUserID: currentUserID)
         }
+    }
+
+    @ViewBuilder private func handledLabel(_ entry: LedgerEntry) -> some View {
+        if let status = Ledger.handledStatus(entry) { HandledBadge(status: status) }
     }
 
     @ViewBuilder private func phaseLabel(_ entry: LedgerEntry) -> some View {

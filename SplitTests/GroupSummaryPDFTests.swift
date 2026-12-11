@@ -84,7 +84,12 @@ final class GroupSummaryPDFTests: XCTestCase {
         XCTAssertTrue(text.contains(Money.text(750, "USD")))
         XCTAssertTrue(text.contains("USD rate unavailable"))
         XCTAssertTrue(text.contains(Money.text(1001, "EUR")))
-        XCTAssertTrue(text.contains("Already handled"))
+        XCTAssertTrue(text.contains("Resolved: handled outside Split, not in balances"))
+        // A personal report skips entries the member didn't pay, share in or receive.
+        let mine = try XCTUnwrap(PDFDocument(data: GroupSummaryPDF.render(
+            group: group, entries: [expense, unrated], fx: fx, memberID: "three"))?.string)
+        XCTAssertTrue(mine.contains(expense.title))
+        XCTAssertFalse(mine.contains(unrated.title))
         XCTAssertTrue(text.contains("Trip expense 29"))
         XCTAssertTrue(text.contains("Dinner and museum with friends."))
         XCTAssertTrue(text.contains("Market dumplings"))

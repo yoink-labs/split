@@ -5,6 +5,7 @@ import { avatarStyleFor } from "./categories";
 import { moneyCompact, sign, type Expense, type Group, type Person } from "./data";
 import { memberEntryShareNote } from "./groupPerspective";
 import { entryIsEstimated, useHomeMoney } from "./homeMoney";
+import { handledDetail, handledTitle } from "./handledStatus";
 import { LedgerRows, type LedgerRowData } from "./ledgerRows";
 import { ledgerAmountText } from "./ledgerPresentation";
 import { openItems, transactionPayerNames, transactionTitle } from "./transactionFilters";
@@ -70,7 +71,7 @@ export function TransactionTable({
       original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
       entry.pendingNote && entry.pending && <span key="pending" className="ledger-pending-note">{entry.pendingNote}</span>,
       !!entry.combinedCount && <span key="combined" className="tag">Combined</span>,
-      entry.handled && <span key="handled" className="tag tag-pos">Handled</span>,
+      entry.handled && <span key="handled" className="tag tag-pos" title={handledDetail(entry)}>{handledTitle(entry)}</span>,
       open > 0 && <span key="open" className="tag tag-warn">{open} open</span>,
       !open && (entry.bill || !!entry.receiptIDs?.length) && <span key="receipt" className="tag">Receipt</span>,
       !!entry.commentCount && <span key="comments">{entry.commentCount} {entry.commentCount === 1 ? "comment" : "comments"}</span>,

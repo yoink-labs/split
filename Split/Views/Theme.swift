@@ -557,6 +557,20 @@ struct PendingBadge: View {
     }
 }
 
+/// Marks a handled expense: "Resolved" when it no longer changes balances.
+struct HandledBadge: View {
+    var status: HandledStatus
+    var body: some View {
+        Label(status.title, systemImage: status == .resolved ? "checkmark.seal.fill" : "checkmark.circle")
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Palette.positive.opacity(0.14), in: Capsule())
+            .foregroundStyle(Palette.positive)
+            .lineLimit(1)
+            .accessibilityLabel(status.detail)
+    }
+}
+
 struct CategoryBadge: View {
     var category: String?
     var size: CGFloat = 34
@@ -789,10 +803,8 @@ struct EntryRow: View {
     @ViewBuilder private var netLine: some View {
         let (mine, netText) = focusMember.map { fx.entryNet(entry, for: $0.id) } ?? (0, "")
         let subject = focusIsMe ? "you" : (focusMember?.name ?? "they")
-        if entry.isHandled {
-            Label("Handled", systemImage: "checkmark.circle")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Palette.positive)
+        if let handled = Ledger.handledStatus(entry) {
+            HandledBadge(status: handled)
         } else if entry.isRefund && mine != 0 {
             Text(mine > 0
                  ? (focusIsMe ? "you get back \(netText)" : "\(subject) gets back \(netText)")

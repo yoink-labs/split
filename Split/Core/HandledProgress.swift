@@ -88,3 +88,35 @@ extension Ledger {
         return ids.filter { seen.insert($0).inserted }
     }
 }
+
+/// How a handled expense sits against balances.
+enum HandledStatus: Equatable {
+    /// Paid outside Split: it no longer changes anyone's balance.
+    case resolved
+    /// Handled, but what people already paid differs from their shares, so the difference still counts.
+    case differenceOpen
+
+    /// Short label for lists: "Resolved" or "Handled · difference open".
+    var title: String {
+        switch self {
+        case .resolved: "Resolved"
+        case .differenceOpen: "Handled · difference open"
+        }
+    }
+
+    /// Longer label for reports.
+    var detail: String {
+        switch self {
+        case .resolved: "Resolved: handled outside Split, not in balances"
+        case .differenceOpen: "Handled outside Split: only the difference from what was already paid counts in balances"
+        }
+    }
+}
+
+extension Ledger {
+    /// Nil unless the expense is handled.
+    static func handledStatus(_ entry: LedgerEntry) -> HandledStatus? {
+        guard entry.isHandled else { return nil }
+        return handledProgress(entry)?.contains { $0.difference != 0 } == true ? .differenceOpen : .resolved
+    }
+}

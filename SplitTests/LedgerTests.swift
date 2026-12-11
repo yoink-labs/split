@@ -62,6 +62,7 @@ final class LedgerTests: XCTestCase {
                                splits: [Portion(memberID: "amine", amount: 11_669), Portion(memberID: "alex", amount: 6_666),
                                         Portion(memberID: "maya", amount: 11_666)])
         stay.handled = true
+        XCTAssertEqual(Ledger.handledStatus(stay), .resolved)
         stay.handledBaseline = try Ledger.baseline(for: stay, paid: ["alex": 5_000, "maya": 11_666])
         XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 1_666, "alex": -1_666, "maya": 0])
         let recorded = [
@@ -71,9 +72,11 @@ final class LedgerTests: XCTestCase {
         ]
         XCTAssertEqual(Ledger.handledProgress(stay), recorded)
         XCTAssertEqual(recorded.map(\.difference), [-1_666, 1_666, 0])
+        XCTAssertEqual(Ledger.handledStatus(stay), .differenceOpen)
         // A reopened expense counts in full but keeps its amounts for the next time it is handled.
         stay.handled = nil
         XCTAssertNil(Ledger.handledProgress(stay))
+        XCTAssertNil(Ledger.handledStatus(stay))
         XCTAssertEqual(Ledger.balances([stay], currency: "USD"), ["amine": 18_332, "alex": -6_666, "maya": -11_666])
         XCTAssertEqual(Ledger.paidStartingAmounts(stay).map(\.amount), recorded.map(\.alreadyPaid))
         // Paying exactly the current shares stores nothing; a total above the bill is refused.

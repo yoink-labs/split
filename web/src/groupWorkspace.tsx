@@ -1,5 +1,5 @@
-import type { HandledAmount } from "../../worker/src/ledger";
-import { instantText } from "./dates";
+import type { Entry, HandledAmount } from "../../worker/src/ledger";
+import { instantText, paymentStamp } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { Picker } from "./picker";
 import { nightRate } from "../../worker/src/ledger";
@@ -18,6 +18,9 @@ import { Form, useLedger, value } from "./context";
 import {
   buildGroupCSV,
   dateText,
+  decimalAmount,
+  paymentBalance,
+  validatePayment,
   entryItems,
   entryPayers,
   memberName,
@@ -27,7 +30,6 @@ import {
   moneyCompact,
   settlementEntry,
   shortDate,
-  stamp,
   tripRangeText,
   type Expense,
   type ExpenseComment,
@@ -535,8 +537,7 @@ function SettlePaymentForm({
   to: suggestedTo,
   amount: owed,
   currency: owedIn,
-  open,
-  pending,
+  converted,
   onDone,
 }: {
   g: Group;
@@ -544,8 +545,7 @@ function SettlePaymentForm({
   to?: string;
   amount?: number;
   currency: string;
-  open: string[];
-  pending: number;
+  converted: Entry[];
   onDone: () => void;
 }) {
   const { save, user } = useLedger();
@@ -555,11 +555,11 @@ function SettlePaymentForm({
   const [currency, setCurrency] = useState(owedIn);
   const homeMoney = useHomeMoney();
   useRates([currency], homeMoney.home);
-  const [text, setText] = useState(owed === undefined ? "" : (owed / 100).toFixed(2));
+  const [text, setText] = useState(owed === undefined ? "" : decimalAmount(owed));
   const [exchange, setExchange] = useState<Exchange | null>(null);
-  const [day] = useState(() => stamp());
+  const [day] = useState(() => paymentStamp(new Date()));
   const [paymentID] = useState(() => crypto.randomUUID());
-  const converts = currency !== g.currency && !open.includes(currency);
+  const { converts, target, pending } = paymentBalance(g.currency, currency, converted);
 
   let typed: number | null = null;
   try {
@@ -575,12 +575,10 @@ function SettlePaymentForm({
         submit={async () => {
           if (!from || !to || from === to) throw new Error("Choose two different group members.");
           const amount = minor(text);
-          if (amount <= 0) throw new Error("Enter a payment greater than zero.");
-          if (owed !== undefined && currency === owedIn && amount > owed)
-            throw new Error("Enter an amount up to the outstanding balance.");
           if (converts && !exchange)
             throw new Error("Wait for the rate, or enter your own rate.");
-          if (pending && !confirm(`${pending} pending ${pending === 1 ? "entry" : "entries"} in ${owedIn} may still change. This balance includes ${pending === 1 ? "it" : "them"}. Settle anyway?`)) return;
+          validatePayment(amount, target, converts ? exchange : null, owedIn, owed);
+          if (pending && !confirm(`${pending} pending ${pending === 1 ? "entry" : "entries"} in ${target} may still change. This balance includes ${pending === 1 ? "it" : "them"}. Settle anyway?`)) return;
           await save("/v1/settlements", {
             id: paymentID,
             groupID: g.id,
@@ -621,7 +619,7 @@ function SettlePaymentForm({
         )}
         {pending > 0 && (
           <p className="pending-warning" role="alert">
-            <span className="tag tag-pending">Pending</span> {pending} {pending === 1 ? "entry" : "entries"} in {owedIn} may still change. Settling now uses the balance that includes {pending === 1 ? "it" : "them"}.
+            <span className="tag tag-pending">Pending</span> {pending} {pending === 1 ? "entry" : "entries"} in {target} may still change. Settling now uses the balance that includes {pending === 1 ? "it" : "them"}.
           </p>
         )}
         <div className="form-row">
@@ -643,7 +641,7 @@ function SettlePaymentForm({
               setCurrency(c);
               const q = c === owedIn ? null : fx.rate(owedIn, c);
               if (owed === undefined) return;
-              setText(c === owedIn ? (owed / 100).toFixed(2) : q ? (convert(owed, q.rateE8) / 100).toFixed(2) : "");
+              setText(c === owedIn ? decimalAmount(owed) : q ? decimalAmount(convert(owed, q.rateE8)) : "");
               if (c !== owedIn) void fx.latest(owedIn, c);
             }}
           />
@@ -932,7 +930,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                 {settlingKey === "report" ? "Close payment form" : "Report a payment"}
               </button>
               {settlingKey === "report" && <SettlePaymentForm g={g} currency={g.currency}
-                open={codes} pending={0} onDone={() => setSettlingKey(null)} />}
+                converted={converted} onDone={() => setSettlingKey(null)} />}
             </section>
           )}
           {codes.map((currency) => {
@@ -965,7 +963,8 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                       {transfers.map((t) => {
                         const key = currency + ":" + t.from + ":" + t.to;
                         const recipient = g.members.find((m) => m.id === t.to);
-                        const canSettle = t.from === me?.id && !me.removed && recipient && !recipient.removed;
+                        const payer = g.members.find((m) => m.id === t.from);
+                        const canSettle = me && !me.removed && payer && !payer.removed && recipient && !recipient.removed;
                         const isOpen = canSettle && settlingKey === key;
                         return (
                           <div key={key} className="suggested-payment">
@@ -1010,8 +1009,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                                 to={t.to}
                                 amount={t.amount}
                                 currency={currency}
-                                open={codes}
-                                pending={pendingHere.pending.length}
+                                converted={converted}
                                 onDone={() => setSettlingKey(null)}
                               />
                             )}

@@ -22,6 +22,14 @@ export function localDay(date: Date) {
     String(date.getDate()).padStart(2, "0")].join("-");
 }
 
+// Keep the ledger day in the first ten characters and preserve the instant.
+export function paymentStamp(date: Date) {
+  const offset = -date.getTimezoneOffset();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const zone = (offset < 0 ? "-" : "+") + two(Math.floor(Math.abs(offset) / 60)) + ":" + two(Math.abs(offset) % 60);
+  return localDay(date) + "T" + date.toTimeString().slice(0, 8) + zone;
+}
+
 export function shiftDay(day: string, days: number) {
   const date = new Date(day + "T00:00:00Z");
   date.setUTCDate(date.getUTCDate() + days);

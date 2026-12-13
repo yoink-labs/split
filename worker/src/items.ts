@@ -58,7 +58,7 @@ export function reconcileBill(entry: Entry) {
     bill.items.reduce((sum,i)=>sum+i.amount,bill.tax+bill.tip)===entry.amount &&
     entry.splits.reduce((sum,split)=>sum+split.amount,0)===entry.amount;
 }
-export function breakdown(entries:Entry[],members:{id:string;name:string}[],currency:string) {
+export function breakdown(entries:Entry[],members:{id:string;name:string}[],currency:string, simplifyPayments = true) {
   // Refunds count against spending: they lower the total, the receiver's paid and each credited share.
   const expenses=entries.filter(e=>e.currency===currency && isSpend(e));
   const net=balances(entries,currency,{includeHandled:true});
@@ -69,8 +69,8 @@ export function breakdown(entries:Entry[],members:{id:string;name:string}[],curr
     months[month]=(months[month]??0)+amount;
   }
   const pending=expenses.filter(e=>e.pending);
-  return {currency,total:expenses.reduce((sum,e)=>sum+entrySign(e)*e.amount,0),categories,months,settlements:simplify(balances(entries,currency)),
-    ...(pending.length?{pending:{count:pending.length,confirmedSettlements:simplify(balances(entries,currency,{includePending:false}))}}:{}),
+  return {currency,total:expenses.reduce((sum,e)=>sum+entrySign(e)*e.amount,0),categories,months,settlements:simplify(balances(entries,currency),simplifyPayments),
+    ...(pending.length?{pending:{count:pending.length,confirmedSettlements:simplify(balances(entries,currency,{includePending:false}),simplifyPayments)}}:{}),
     members:members.map(m=>({...m,paid:expenses.reduce((s,e)=>s+entrySign(e)*entryPayers(e).filter(p=>p.memberID===m.id).reduce((n,p)=>n+p.amount,0),0),
       share:expenses.reduce((s,e)=>s+entrySign(e)*(e.splits.find(p=>p.memberID===m.id)?.amount??0),0),net:net[m.id]??0,
       expenses:expenses.filter(e=>entryPayers(e).some(p=>p.memberID===m.id) || e.splits.some(p=>p.memberID===m.id)).map(e=>e.id)}))};

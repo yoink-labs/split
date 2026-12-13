@@ -35,6 +35,16 @@ async function snapshot(user: string) {
 
 const decision = (action: string) => '/v1/settlements/' + payment.id + '/' + action;
 
+it('rejects a payment rounded to zero but honors the posted statement amount', async () => {
+  await setup(true);
+  const exchange = {target:'USD', rateE8:1, source:'Frankfurter', date:'2026-11-27'};
+  const foreign = {...payment, id:'tiny-payment', currency:'ARS', exchange};
+  await expect(call('payer-user','/v1/settlements',foreign)).rejects.toThrow('at least one cent');
+  expect((await snapshot('payer-user')).entries).toHaveLength(0);
+  await call('payer-user','/v1/settlements',{...foreign,exchange:{...exchange,statementAmount:1}});
+  expect(balances((await snapshot('payer-user')).entries,'USD')).toEqual({[payer]:1,[recipient]:-1});
+});
+
 it('applies a third-party report immediately and records acknowledgment exactly once', async () => {
   await setup(true);
   await expect(call('outsider','/v1/settlements',payment)).rejects.toMatchObject({status:403});

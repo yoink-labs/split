@@ -141,6 +141,8 @@ struct BalancePhrase: View {
         Group {
             if amounts.values.allSatisfy({ $0 == 0 }) {
                 Text(settled).foregroundStyle(.secondary)
+            } else if result.missing.isEmpty && result.amount == 0 {
+                Text("Open balances in other currencies").foregroundStyle(.secondary)
             } else if !result.missing.isEmpty {
                 Text(fx.homeDisplayText(amounts, magnitude: true)).foregroundStyle(.secondary)
             } else {

@@ -1,5 +1,6 @@
 // Maximize disjoint zero-sum groups. Each such component needs n-1 transfers.
-export function transferPlan(balance:Record<string,number>) {
+export function transferPlan(balance:Record<string,number>, simplify = true) {
+  if (!simplify) return directPlan(balance);
   const seats=Object.keys(balance).filter(id=>balance[id]).sort();
   const parts:string[][]=[];
   const rest:string[]=[];
@@ -37,4 +38,29 @@ export function transferPlan(balance:Record<string,number>) {
     }
   }
   return result;
+}
+
+/**
+ * Transfers for a group with "simplify debts" off, matching the iOS `Ledger.directPlan`:
+ * debtors and creditors in id order are paired greedily, without the fewest-transfers search.
+ */
+export function directPlan(balance: Record<string, number>) {
+  const remaining = { ...balance };
+  const ids = Object.keys(remaining).filter((id) => remaining[id]).sort();
+  const debtors = ids.filter((id) => remaining[id] < 0);
+  const creditors = ids.filter((id) => remaining[id] > 0);
+  const out: { from: string; to: string; amount: number }[] = [];
+  let d = 0, c = 0;
+  while (d < debtors.length && c < creditors.length) {
+    const from = debtors[d], to = creditors[c];
+    const amount = Math.min(-remaining[from], remaining[to]);
+    if (amount > 0) {
+      out.push({ from, to, amount });
+      remaining[from] += amount;
+      remaining[to] -= amount;
+    }
+    if (remaining[from] === 0) d++;
+    if (remaining[to] === 0) c++;
+  }
+  return out;
 }

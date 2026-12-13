@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activityDayLabel, historyBounds, instantDate, instantText, localDay } from "../src/dates.ts";
+import { activityDayLabel, historyBounds, instantDate, instantText, localDay, paymentStamp } from "../src/dates.ts";
 
 test("activity labels and filters use the same viewer day across midnight", () => {
   const stamp = "2026-11-21T00:30:00.000Z";
@@ -8,6 +8,8 @@ test("activity labels and filters use the same viewer day across midnight", () =
   const previous = process.env.TZ;
   try {
     process.env.TZ = "America/Los_Angeles";
+    assert.equal(paymentStamp(new Date(stamp)), "2026-11-20T16:30:00-08:00");
+    assert.equal(new Date(paymentStamp(new Date(stamp))).toISOString(), stamp);
     const west = localDay(new Date(stamp));
     assert.equal(west, "2026-11-20");
     assert.equal(activityDayLabel(west, now), "Yesterday");
@@ -17,6 +19,7 @@ test("activity labels and filters use the same viewer day across midnight", () =
     });
 
     process.env.TZ = "Asia/Tokyo";
+    assert.equal(paymentStamp(new Date(stamp)), "2026-11-21T09:30:00+09:00");
     const east = localDay(new Date(stamp));
     assert.equal(east, "2026-11-21");
     assert.equal(activityDayLabel(east, now), "Today");

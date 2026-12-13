@@ -303,7 +303,10 @@ enum Money {
         guard signed, minor != 0 else { return text(minor, currency) }
         return (minor > 0 ? "+" : "−") + text(abs(minor), currency)
     }
-    static func input(_ minor: Int64) -> String { String(format: "%.2f", Double(minor) / 100) }
+    static func input(_ minor: Int64) -> String {
+        let cents = minor.magnitude % 100
+        return (minor < 0 ? "-" : "") + "\(minor.magnitude / 100)." + (cents < 10 ? "0" : "") + String(cents)
+    }
     static func compactInput(_ minor: Int64) -> String {
         let value = Double(minor) / 100
         if abs(value) >= 1_000 { return String(format: "%.0f", value) }
@@ -315,11 +318,13 @@ enum Ledger {
     static func allocate(total: Int64, weights: [Int64], maximumTotal: Int64 = Money.maxAmount, maximumWeights: Int = 50) throws -> [Int64] {
         guard total > 0, total <= maximumTotal, !weights.isEmpty, weights.count <= maximumWeights,
               weights.allSatisfy({ $0 >= 0 && $0 <= Money.maxAmount }), weights.contains(where: { $0 > 0 }) else { throw LedgerError.invalid("Enter a positive amount and at least one participant.") }
-        let sum = weights.reduce(Decimal(0)) { $0 + Decimal($1) }
-        let raw = weights.map { Decimal(total) * Decimal($0) / sum }
-        var amounts = raw.map { value -> Int64 in var x = value, rounded = Decimal(); NSDecimalRound(&rounded, &x, 0, .down); return NSDecimalNumber(decimal: rounded).int64Value }
-        let order = raw.indices.sorted { a, b in
-            let left = raw[a] - Decimal(amounts[a]), right = raw[b] - Decimal(amounts[b])
+        // Products can exceed Int64. Compare exact remainders so repeating
+        // fractions tie in input order, as they do on the Worker.
+        let sum = weights.reduce(0, +)
+        let parts = weights.map { sum.dividingFullWidth(total.multipliedFullWidth(by: $0)) }
+        var amounts = parts.map(\.quotient)
+        let order = parts.indices.sorted { a, b in
+            let left = parts[a].remainder, right = parts[b].remainder
             return left == right ? a < b : left > right
         }
         let remainder = Int(total - amounts.reduce(0,+))

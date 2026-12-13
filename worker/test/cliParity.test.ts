@@ -235,6 +235,20 @@ describe('CLI parity', () => {
     expect((await handle(new Request(env.APP_URL + '/v1/groups/' + bare + '/delete', { method: 'POST' }), env, 'route-alex')).status).toBe(200);
   });
 
+  it('honors direct payments in balances and breakdowns when simplification is off', async () => {
+    const { run } = runner(await authorize('direct-plan'));
+    const { id: group, members } = await run('groups_create', { name: 'Trip', self: 'A', placeholders: ['B','C','D'] });
+    const [a,b,c,d] = members.map((m: {id:string}) => m.id).sort();
+    await run('expenses_add', { group, title: 'Dinner', payer: d, participants: [a], amount: '3.00' });
+    await run('expenses_add', { group, title: 'Taxi', payer: c, participants: [b], amount: '1.00' });
+    expect((await run('balances', { group }))[0].settlements).toHaveLength(2);
+    await run('groups_update', { group, simplify: 'off' });
+    const direct = [{from:a,to:c,amount:100}, {from:a,to:d,amount:200}, {from:b,to:d,amount:100}];
+    for (const command of ['balances', 'groups_breakdown']) {
+      expect((await run(command, { group }))[0].settlements).toEqual(direct);
+    }
+  });
+
   it('lets an active nonpayer mark an expense handled and gives the creditor a response', async () => {
     const arul = runner(await authorize('handled-arul')), maya = runner(await authorize('handled-maya'));
     const outsider = runner(await authorize('handled-out'));

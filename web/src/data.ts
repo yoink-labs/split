@@ -3,7 +3,8 @@ import type { PaymentMethod } from '../../worker/src/paymentTypes';
 export type { PaymentMethod } from '../../worker/src/paymentTypes';
 import type { Entry } from "../../worker/src/ledger";
 import { balanceLine, entryPayers, handledLines, simplify } from "../../worker/src/ledger";
-import { settlementEntry } from "../../worker/src/exchange";
+import { settlementEntry, type Exchange } from "../../worker/src/exchange";
+import { convert } from "../../worker/src/fx";
 
 export {
   allocate,
@@ -275,7 +276,26 @@ export const memberPath = (g: Group, id: string) => "/g/" + g.id + "/m/" + id;
 export const entryPath = (e: Expense) => "/g/" + e.groupID + "/e/" + e.id;
 
 /** Cents as the plain decimal text an amount field holds, e.g. 1250 → "12.50". */
-export const decimalAmount = (amount: number) => (amount / 100).toFixed(2);
+export function decimalAmount(amount: number) {
+  const digits = String(Math.abs(amount)).padStart(3, "0");
+  return (amount < 0 ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
+}
+
+/** A currency with its own ledger stays separate. Other payments use the group rate. */
+export function paymentBalance(groupCurrency: string, currency: string, entries: Entry[]) {
+  const converts = currency !== groupCurrency && !entries.some(e => e.currency === currency);
+  const target = converts ? groupCurrency : currency;
+  const pending = entries.filter(e => e.currency === target && e.pending && !e.handled).length;
+  return { converts, target, pending };
+}
+
+export function validatePayment(amount: number, target: string, exchange: Exchange | null, owedIn: string, owed?: number) {
+  const credited = exchange ? exchange.statementAmount ?? convert(amount, exchange.rateE8) : amount;
+  if (amount <= 0 || credited <= 0) throw new Error("Enter a payment worth at least one cent in " + target + ".");
+  if (owed === undefined) return;
+  if (target !== owedIn) throw new Error("This payment would settle " + target + ". Choose " + owedIn + " or report a separate payment.");
+  if (credited > owed) throw new Error("Enter a payment up to " + money(owed, owedIn) + ".");
+}
 
 export function minor(input: string) {
   if (!/^\d{1,10}(?:[.,]\d{0,2})?$/.test(input.trim()))
@@ -452,31 +472,8 @@ export const shortDate = (stamp: string) => {
   });
 };
 
-/**
- * Transfers for a group with "simplify debts" off, matching the iOS `Ledger.directPlan`:
- * debtors and creditors in id order are paired greedily, without the fewest-transfers search.
- */
-export function directPlan(balance: Record<string, number>) {
-  const remaining = { ...balance };
-  const ids = Object.keys(remaining).filter((id) => remaining[id]).sort();
-  const debtors = ids.filter((id) => remaining[id] < 0);
-  const creditors = ids.filter((id) => remaining[id] > 0);
-  const out: { from: string; to: string; amount: number }[] = [];
-  let d = 0, c = 0;
-  while (d < debtors.length && c < creditors.length) {
-    const from = debtors[d], to = creditors[c];
-    const amount = Math.min(-remaining[from], remaining[to]);
-    if (amount > 0) {
-      out.push({ from, to, amount });
-      remaining[from] += amount;
-      remaining[to] -= amount;
-    }
-    if (remaining[from] === 0) d++;
-    if (remaining[to] === 0) c++;
-  }
-  return out;
-}
+export { directPlan } from "../../worker/src/settle";
 
 /** Suggested transfers for one currency, honoring the group's "simplify debts" setting. */
 export const groupTransfers = (g: Group, balance: Record<string, number>) =>
-  g.simplify === false ? directPlan(balance) : simplify(balance);
+  simplify(balance, g.simplify);

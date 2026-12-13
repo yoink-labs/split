@@ -5,7 +5,7 @@ import { breakdown, entryItems, grossItems } from '../items';
 import { Entry, entryPayers, entrySign } from '../ledger';
 
 interface Member { id: string; name: string; userID: string|null; removed?: boolean; payment?: Record<string,string> }
-interface Group { id: string; name: string; currency: string; kind?: string; description?: string; startDate?: string | null; endDate?: string | null; members: Member[] }
+interface Group { simplify?: boolean; id: string; name: string; currency: string; kind?: string; description?: string; startDate?: string | null; endDate?: string | null; members: Member[] }
 
 /** Integer minor units as a two-decimal string, without floating point. */
 export function decimal(minor: number) {
@@ -34,14 +34,14 @@ export function exportGroup(viewer: string, group: Group, entries: Entry[], form
         spending: e.kind !== 'settlement' ? spendingDetails(e, viewer, e.refundOf ? originals.get(e.refundOf) : undefined) : undefined,
       })),
       settlements,
-      summary: currencies(sorted, group).map(c => breakdown(sorted.map(settlementEntry), group.members, c))
+      summary: currencies(sorted, group).map(c => breakdown(sorted.map(settlementEntry), group.members, c, group.simplify))
     }, null, 2) + '\n' };
   }
   if (format === 'summary') {
     const rows: (string|number)[][] = [['Currency', 'Member', 'Status', 'Paid', 'Share', 'Net']];
     const transfers: (string|number)[][] = [];
     for (const c of currencies(sorted, group)) {
-      const report = breakdown(sorted.map(settlementEntry), group.members, c);
+      const report = breakdown(sorted.map(settlementEntry), group.members, c, group.simplify);
       for (const m of report.members) rows.push([c, m.name, group.members.find(x => x.id === m.id)?.removed ? 'archived' : 'active', m.paid, m.share, m.net]);
       for (const t of report.settlements) transfers.push([c, nameOf(t.from), nameOf(t.to), t.amount]);
     }

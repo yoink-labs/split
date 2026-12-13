@@ -424,7 +424,7 @@ struct GroupDetail: View {
         let settled = balances.values.allSatisfy { $0 == 0 }
         let wide = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
         let approximate = balances.contains { $0.key != fx.home && $0.value != 0 }
-        let title = !net.missing.isEmpty ? "Your balance" : settled || net.amount == 0 ? "All square" : net.amount > 0 ? "You’re owed" : "You owe"
+        let title = !net.missing.isEmpty ? "Your balance" : settled ? "All square" : net.amount == 0 ? "Net balance" : net.amount > 0 ? "You’re owed" : "You owe"
         let figure = VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.headline)
@@ -799,6 +799,7 @@ struct GroupBalancesView: View {
 
     private func currencySection(_ group: ExpenseGroup, currency: String) -> some View {
         let values = Ledger.balances(entries, currency: currency)
+        let active = group.members.filter { $0.removed != true }
         let transfers = group.simplify == false
             ? Ledger.directPlan(values, currency: currency)
             : Ledger.plan(values, currency: currency)
@@ -808,7 +809,9 @@ struct GroupBalancesView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Suggested payments · \(currency)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(transfers) { transfer in
-                            let mine = group.members.contains { $0.id == transfer.from && $0.userID == store.currentUserID && $0.userID != nil && $0.removed != true }
+                            let canReport = active.contains { $0.isUser(store.currentUserID) }
+                                && active.contains { $0.id == transfer.from }
+                                && active.contains { $0.id == transfer.to }
                             let row = HStack(spacing: 10) {
                                 Avatar(name: name(transfer.from, group), size: 30)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -825,7 +828,7 @@ struct GroupBalancesView: View {
                                     }
                                 }
                                 .lineLimit(1).fixedSize()
-                                if mine {
+                                if canReport {
                                     Text("Settle")
                                         .font(.caption.weight(.bold))
                                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -835,10 +838,10 @@ struct GroupBalancesView: View {
                             }
                             .frame(minHeight: 48)
                             .contentShape(Rectangle())
-                            if mine {
+                            if canReport {
                                 Button { settling = transfer } label: { row }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel("Settle \(Money.display(transfer.amount, currency)) to \(name(transfer.to, group))")
+                                    .accessibilityLabel("Report \(Money.display(transfer.amount, currency)) from \(name(transfer.from, group)) to \(name(transfer.to, group))")
                             } else {
                                 row.accessibilityElement(children: .combine)
                             }
@@ -1038,7 +1041,7 @@ struct SettleUpView: View {
     @EnvironmentObject private var session: SessionStore
     @Environment(\.dismiss) private var dismiss
     @State private var paymentID = UUID().uuidString
-    @State private var paymentDate = ISO8601DateFormatter().string(from: Date())
+    @State private var paymentDate = ViewerDate.paymentStamp(.now, in: .current)
     @State private var from = ""
     @State private var to = ""
     @State private var amount = ""
@@ -1047,12 +1050,11 @@ struct SettleUpView: View {
     @State private var error: String?
     @State private var saving = false
     @State private var initialized = false
-    @State private var payQuote: Exchange?
+    @State private var payQuote: FXQuote?
     @State private var payRateText = ""
     @State private var payManual = false
     @State private var payRateError: String?
     @State private var confirmingPending = false
-    @State private var acknowledgedPending = false
     @EnvironmentObject private var fx: FXStore
     /// The currency this payment settles, and the pending entries that may still change it.
     private var settleCurrency: String { converts ? currentGroup.currency : currency }
@@ -1062,8 +1064,9 @@ struct SettleUpView: View {
     private var converts: Bool { !currency.isEmpty && currency != currentGroup.currency && !currencies.contains(currency) }
     private var payExchange: Exchange? {
         guard converts else { return nil }
-        if payManual { return Exchange.units(payRateText).map { Exchange(target: currentGroup.currency, rateE8: $0, date: String(ISO8601DateFormatter().string(from: Date()).prefix(10)), source: "Manual") } }
-        return payQuote
+        if payManual { return Exchange.units(payRateText).map { Exchange(target: currentGroup.currency, rateE8: $0, date: String(paymentDate.prefix(10)), source: "Manual") } }
+        guard payQuote?.base == currency, payQuote?.quote == currentGroup.currency else { return nil }
+        return payQuote?.exchange
     }
 
     private var entries: [LedgerEntry] { store.entries(in: store.group(group.id) ?? group) }
@@ -1155,7 +1158,7 @@ struct SettleUpView: View {
         .onAppear(perform: initialize)
         .onChange(of: group.id) { _, _ in initialize() }
         .alert("Settle up while entries are pending?", isPresented: $confirmingPending) {
-            Button("Settle anyway") { acknowledgedPending = true; save() }
+            Button("Settle anyway") { save(acknowledgedPending: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("\(pendingForPayment.count) pending \(pendingForPayment.count == 1 ? "entry" : "entries") (\(Money.display(pendingForPayment.reduce(0) { $0 + $1.settling.signedAmount }, settleCurrency))) may still change. If one is refunded or adjusted later, balances will move again.")
@@ -1165,39 +1168,41 @@ struct SettleUpView: View {
     private var formCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: Spacing.s) {
-                    Menu {
-                        Picker("Paid by", selection: $from) {
-                            ForEach(activeMembers) { member in
-                                Text(member.name).tag(member.id)
+                if transfer == nil {
+                    HStack(spacing: Spacing.s) {
+                        Menu {
+                            Picker("Paid by", selection: $from) {
+                                ForEach(activeMembers) { member in
+                                    Text(member.name).tag(member.id)
+                                }
                             }
+                        } label: {
+                            personChip(payer)
                         }
-                    } label: {
-                        personChip(payer)
-                    }
-                    .onChange(of: from) { _, payer in
-                        if to == payer { to = activeMembers.first { $0.id != payer }?.id ?? "" }
-                    }
-                    .accessibilityLabel("Paid by")
-                    .accessibilityValue(payer?.name ?? "Nobody chosen")
-                    Image(systemName: "arrow.right")
-                        .font(.headline)
-                        .foregroundStyle(Palette.evergreen)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
-                    Menu {
-                        Picker("Who gets it?", selection: $to) {
-                            ForEach(activeMembers.filter { $0.id != from }) { member in
-                                Text(member.name).tag(member.id)
+                        .onChange(of: from) { _, payer in
+                            if to == payer { to = activeMembers.first { $0.id != payer }?.id ?? "" }
+                        }
+                        .accessibilityLabel("Paid by")
+                        .accessibilityValue(payer?.name ?? "Nobody chosen")
+                        Image(systemName: "arrow.right")
+                            .font(.headline)
+                            .foregroundStyle(Palette.evergreen)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                        Menu {
+                            Picker("Who gets it?", selection: $to) {
+                                ForEach(activeMembers.filter { $0.id != from }) { member in
+                                    Text(member.name).tag(member.id)
+                                }
                             }
+                        } label: {
+                            personChip(recipient)
                         }
-                    } label: {
-                        personChip(recipient)
+                        .accessibilityLabel("Who gets it?")
+                        .accessibilityValue(recipient?.name ?? "Nobody chosen")
                     }
-                    .accessibilityLabel("Who gets it?")
-                    .accessibilityValue(recipient?.name ?? "Nobody chosen")
+                    .padding(.vertical, Spacing.xxs)
                 }
-                .padding(.vertical, Spacing.xxs)
                 Divider().overlay(Palette.line)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     TextField("0.00", text: $amount)
@@ -1267,17 +1272,23 @@ struct SettleUpView: View {
                 }
             }
             Button(payManual ? "Use published rate" : "Edit rate") {
-                if !payManual, let payQuote { payRateText = NSDecimalNumber(decimal: payQuote.rate).stringValue }
+                if !payManual, let payQuote { payRateText = NSDecimalNumber(decimal: payQuote.exchange.rate).stringValue }
                 payManual.toggle()
             }
             .font(.caption.weight(.semibold))
         }
         .task(id: [currency, fx.home]) { await fx.refresh(currencies: [currency], into: fx.home) }
         .task(id: currency) {
-            payQuote = nil; payRateError = nil; payManual = false
+            payQuote = nil; payRateError = nil; payManual = false; payRateText = ""
             guard converts else { return }
-            do { payQuote = try await fx.quote(base: currency, target: currentGroup.currency, date: String(ISO8601DateFormatter().string(from: Date()).prefix(10))).exchange }
-            catch { payRateError = "No published rate right now. Edit the rate to enter your own." }
+            do {
+                let quote = try await fx.quote(base: currency, target: currentGroup.currency, date: String(paymentDate.prefix(10)))
+                guard !Task.isCancelled else { return }
+                payQuote = quote
+            } catch {
+                guard !Task.isCancelled else { return }
+                payRateError = "No published rate right now. Edit the rate to enter your own."
+            }
         }
     }
 
@@ -1340,7 +1351,7 @@ struct SettleUpView: View {
         return person?.userID == session.userID ? "You" : (person?.name ?? "Member")
     }
 
-    private func save() {
+    private func save(acknowledgedPending: Bool = false) {
         guard !saving else { return }
         guard from != to else { error = "Choose two different people."; return }
         guard let value = Money.parse(amount), value > 0 else { error = "Enter a payment greater than zero."; return }
@@ -1348,6 +1359,25 @@ struct SettleUpView: View {
             error = "Choose both people."; return
         }
         if converts && payExchange == nil { error = "Wait for the rate, or edit it to enter your own."; return }
+        let credited: Int64
+        do { credited = try payExchange?.convertedAmount(value) ?? value }
+        catch { self.error = error.localizedDescription; return }
+        guard credited > 0 else { error = "Check the amount and exchange rate."; return }
+        if let transfer {
+            guard from == transfer.from, to == transfer.to, settleCurrency == transfer.currency else {
+                error = "Use the suggested people and balance currency, or report a separate payment from Settle up."
+                return
+            }
+            guard let current = suggestions.first(where: { $0.to == to && $0.currency == settleCurrency }) else {
+                error = "This suggestion has changed. Reopen balances to see the latest payments."
+                return
+            }
+            let limit = min(transfer.amount, current.amount)
+            guard credited <= limit else {
+                error = "Enter a payment up to \(Money.display(limit, transfer.currency))."
+                return
+            }
+        }
         if !acknowledgedPending && !pendingForPayment.isEmpty { confirmingPending = true; return }
         saving = true; error = nil
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)

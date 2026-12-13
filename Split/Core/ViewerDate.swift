@@ -3,6 +3,11 @@ import Foundation
 enum ViewerDate {
     static let utc = TimeZone(secondsFromGMT: 0)!
 
+    /// Keep the reporter’s local day and the absolute instant in one timestamp.
+    static func paymentStamp(_ date: Date, in zone: TimeZone) -> String {
+        date.ISO8601Format(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: zone))
+    }
+
     static func instant(_ stamp: String) -> Date? {
         (try? Date(stamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
             ?? (try? Date(stamp, strategy: .iso8601))

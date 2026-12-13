@@ -22,6 +22,8 @@ export function readExchange(e:Entry):Exchange {
   }
   let value: number;
   try { value=convert(e.amount,x.rateE8); } catch { throw new InputError('Converted amount is outside the supported range.'); }
+  if(e.kind==='settlement' && (charged ?? value)===0)
+    throw new InputError('The payment must be worth at least one cent in the settlement currency.');
   if(value<(published ? 0 : 1) || value>100_000_000_000) throw new InputError('Converted amount is outside the supported range.');
   return {target:x.target,rateE8:x.rateE8,date:x.date,source:x.source,...(charged===undefined ? {} : {statementAmount:charged})};
 }

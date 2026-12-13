@@ -85,3 +85,16 @@ test("shared rows keep stable identifiers, accessible row buttons, batch selecti
   assert.match(markup, /ledger-category-tag[^>]*>Dining<\/span>/);
   assert.match(markup, /ledger-sign">−<\/span>\$24\.01/);
 });
+
+test("payment warnings and limits follow the credited currency and posted amount", async () => {
+  const { paymentBalance, validatePayment, settlementEntry } = await vite.ssrLoadModule("/src/data.ts");
+  const entries = [settlementEntry({ ...expense, pending: true }), { currency: "CAD" }];
+  assert.deepEqual(paymentBalance("USD", "USD", entries), { converts: false, target: "USD", pending: 1 });
+  assert.deepEqual(paymentBalance("USD", "EUR", entries), { converts: true, target: "USD", pending: 1 });
+  assert.deepEqual(paymentBalance("USD", "CAD", entries), { converts: false, target: "CAD", pending: 0 });
+  assert.throws(() => validatePayment(100, "CAD", null, "USD", 100), /separate payment/);
+  assert.throws(() => validatePayment(100, "USD", expense.exchange, "USD", 129), /up to/);
+  assert.throws(() => validatePayment(1, "USD", { rateE8: 1 }, "USD"), /at least one cent/);
+  validatePayment(100, "USD", { ...expense.exchange, statementAmount: 129 }, "USD", 129);
+  validatePayment(50, "USD", expense.exchange, "USD", 129);
+});

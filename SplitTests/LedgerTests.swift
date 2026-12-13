@@ -127,6 +127,8 @@ final class LedgerTests: XCTestCase {
         XCTAssertNil(ExpenseStore.inviteToken("abcdef"))
     }
     func testRemaindersNeverLoseMoney() throws {
+        XCTAssertEqual(try Ledger.allocate(total: 101, weights: [301, 1, 1]), [101, 0, 0])
+        XCTAssertEqual(try Ledger.allocate(total: Money.maxAmount, weights: [Money.maxAmount, 1]), [Money.maxAmount - 1, 1])
         for total in 1...1000 {
             for count in 1...12 {
                 let parts=try Ledger.allocate(total:Int64(total),weights:Array(repeating:1,count:count))
@@ -180,6 +182,8 @@ final class LedgerTests: XCTestCase {
     }
 
     func testDecimalInput() {
+        XCTAssertEqual(Money.input(-1), "-0.01")
+        XCTAssertEqual(Money.input(.max), "92233720368547758.07")
         XCTAssertEqual(Money.parse("1234,56"),123456)
         XCTAssertEqual(Money.parse("0.01"),1)
         XCTAssertNil(Money.parse("1.001"));XCTAssertNil(Money.parse("-2"));XCTAssertNil(Money.parse("1,000.00"));XCTAssertNil(Money.parse("NaN"))

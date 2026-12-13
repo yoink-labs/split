@@ -22,4 +22,4 @@ export interface Args {
   methods?: { platform: string; handle: string; preferred?: boolean }[]; paypal?: string; venmo?: string; mercado?: string; alias?: string;
 }
 export interface Member { id: string; userID: string|null; name: string; removed?: boolean }
-export interface Group extends GroupSchedule { kind?: string; defaultWeights?:Record<string,number>; tripRates?:Record<string,number>; id: string; name: string; currency: string; members: Member[]; canDelete?: boolean }
+export interface Group extends GroupSchedule { simplify?: boolean; kind?: string; defaultWeights?:Record<string,number>; tripRates?:Record<string,number>; id: string; name: string; currency: string; members: Member[]; canDelete?: boolean }

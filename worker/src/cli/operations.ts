@@ -547,7 +547,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     if(a.member && !members.some(m=>m.id===a.member)) throw new InputError('Choose a group member.');
     return [...new Set([group.currency,...entries.map(e=>e.exchange?.target??e.currency)])].map(currency=>{
       const settled=entries.map(settlementEntry);
-      const report=breakdown(settled,members,currency);
+      const report=breakdown(settled,members,currency,group.simplify);
       const phases=groupKind(group)==='trip' ? Object.fromEntries(tripPhases.map(phase => {
         const rows=settled.filter(e => e.currency===currency && expenseTripPhase(group,e)===phase &&
           (!a.member || entryPayers(e).some(p => p.memberID===a.member) || e.splits.some(s => s.memberID===a.member)));
@@ -659,9 +659,9 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
       const pending = entries.filter(e => e.pending && !e.handled && (e.exchange?.target ?? e.currency) === currency);
       const needsAttention = disputes.filter(d => entries.some(e => e.id === d.entryID && (e.exchange?.target ?? e.currency) === currency));
       const attention = needsAttention.length ? {disputesToResolve:needsAttention} : {};
-      if (!pending.length) return { currency, net, settlements: simplify(net), ...attention };
+      if (!pending.length) return { currency, net, settlements: simplify(net, group.simplify), ...attention };
       const confirmedNet = balances(entries,currency,{includePending:false});
-      return { currency, net, settlements: simplify(net), ...attention, confirmedNet, confirmedSettlements: simplify(confirmedNet),
+      return { currency, net, settlements: simplify(net, group.simplify), ...attention, confirmedNet, confirmedSettlements: simplify(confirmedNet, group.simplify),
         pending: pending.map(e => ({ id: e.id, title: e.title, kind: e.kind, amount: e.amount, currency: e.currency, ...(e.pendingNote ? { note: e.pendingNote } : {}) })) };
     });
   }

@@ -307,10 +307,11 @@ struct BalanceHero: View {
         let approximate = incomingApproximate || outgoingApproximate
         let missingRates = !incoming.missing.isEmpty || !outgoing.missing.isEmpty
         let net = incoming.amount - outgoing.amount
+        let settled = owed.values.allSatisfy { $0 == 0 } && owe.values.allSatisfy { $0 == 0 }
 
         let headline = VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: Spacing.xs) {
-                Text(missingRates ? "Your balance" : net > 0 ? "You’re owed" : net < 0 ? "You owe" : "All square")
+                Text(missingRates ? "Your balance" : net > 0 ? "You’re owed" : net < 0 ? "You owe" : settled ? "All square" : "Net balance")
                     .font(.headline)
                     .foregroundStyle(Palette.onHero)
                 if groupCount > 0 {

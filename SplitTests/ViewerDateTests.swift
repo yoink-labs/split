@@ -8,6 +8,9 @@ final class ViewerDateTests: XCTestCase {
 
     func testActivityDayChangesWithViewerZone() throws {
         let event = try XCTUnwrap(ViewerDate.instant("2026-11-21T00:30:00.000Z"))
+        XCTAssertEqual(ViewerDate.paymentStamp(event, in: west), "2026-11-20T16:30:00-08:00")
+        XCTAssertEqual(ViewerDate.paymentStamp(event, in: east), "2026-11-21T09:30:00+09:00")
+        XCTAssertEqual(ViewerDate.instant(ViewerDate.paymentStamp(event, in: west)), event)
         let now = try XCTUnwrap(ViewerDate.instant("2026-11-21T12:00:00Z"))
         XCTAssertEqual(ViewerDate.dayLabel(event, now: now, in: west), "Yesterday")
         XCTAssertEqual(ViewerDate.dayLabel(event, now: now, in: east), "Today")

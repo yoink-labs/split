@@ -44,7 +44,7 @@ export function transferPlan(balance:Record<string,number>, simplify = true) {
  * Transfers for a group with "simplify debts" off, matching the iOS `Ledger.directPlan`:
  * debtors and creditors in id order are paired greedily, without the fewest-transfers search.
  */
-export function directPlan(balance: Record<string, number>) {
+function directPlan(balance: Record<string, number>) {
   const remaining = { ...balance };
   const ids = Object.keys(remaining).filter((id) => remaining[id]).sort();
   const debtors = ids.filter((id) => remaining[id] < 0);

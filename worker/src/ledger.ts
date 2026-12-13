@@ -14,6 +14,12 @@ export type GroupCategory = { path: string; archived: boolean };
 export interface HandledAmount { debtor: string; creditor: string; currency: string; amount: number }
 export interface Entry { handledAmounts?: HandledAmount[]; handledBaseline?: HandledAmount[]; nightPrices?: Record<string,number>; phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
 export class InputError extends Error {}
+/** Integer minor units as a two-decimal string, without floating point. */
+export function decimalAmount(minor: number) {
+  const digits = String(Math.abs(minor)).padStart(3, '0');
+  return (minor < 0 ? '-' : '') + digits.slice(0, -2) + '.' + digits.slice(-2);
+}
+
 export function allocate(total: number, weights: number[], maximumTotal = 100_000_000_000, maximumWeights = 50): number[] {
   if (!Number.isSafeInteger(total) || total <= 0 || total > maximumTotal || !weights.length || weights.length > maximumWeights || weights.some(w => !Number.isSafeInteger(w) || w < 0 || w > 100_000_000_000) || weights.every(w => w === 0)) throw new InputError('Enter valid amounts and at least one participant.');
   const sum = weights.reduce((a,b) => a + BigInt(b), 0n);

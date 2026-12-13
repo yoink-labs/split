@@ -298,7 +298,7 @@ struct FriendDetail: View {
             }
         }
         let figure = VStack(alignment: .leading, spacing: 2) {
-            Text(settled ? "All square" : !net.missing.isEmpty || net.amount == 0 ? "Net balance" : net.amount > 0 ? "Owes you" : "You owe")
+            Text(balanceTitle(net: net.amount, settled: settled, missingRates: !net.missing.isEmpty, positive: "Owes you"))
                 .font(.headline)
                 .foregroundStyle(Palette.onHero.opacity(0.85))
             if settled {

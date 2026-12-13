@@ -240,7 +240,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
   const nameOf = (id: string) => members.find(m => m.id === id)?.name ?? id;
   const expenseDetails = (entry: Entry) => ({
     phase: expenseTripPhase(group, entry),
-    date: new Date(entry.createdAt).toISOString().slice(0,10),
+    date: entry.createdAt.slice(0,10),
     payerNames: entryPayers(entry).map(p => ({...p, name: nameOf(p.memberID)})),
     ...(entry.splits.some(s => s.nights !== undefined) ? {splitMode: 'nights', nightRate: nightRate(entry)} : {}),
     ...(entry.exchange ? { settlementAmount: settlementEntry(entry).amount } : {})

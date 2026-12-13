@@ -2,16 +2,11 @@
 import { exportSettlements, spendingDetails } from '../financeExport';
 import { settlementEntry } from '../exchange';
 import { breakdown, entryItems, grossItems } from '../items';
-import { Entry, entryPayers, entrySign } from '../ledger';
+import { decimalAmount as decimal, Entry, entryPayers, entrySign } from '../ledger';
 
 interface Member { id: string; name: string; userID: string|null; removed?: boolean; payment?: Record<string,string> }
 interface Group { simplify?: boolean; id: string; name: string; currency: string; kind?: string; description?: string; startDate?: string | null; endDate?: string | null; members: Member[] }
 
-/** Integer minor units as a two-decimal string, without floating point. */
-export function decimal(minor: number) {
-  const digits = String(Math.abs(minor)).padStart(3, '0');
-  return (minor < 0 ? '-' : '') + digits.slice(0, -2) + '.' + digits.slice(-2);
-}
 // RFC 4180 quoting, and a leading apostrophe so spreadsheets never evaluate text as a formula.
 function cell(value: string | number) {
   const text = typeof value === 'number' ? decimal(value) : value;

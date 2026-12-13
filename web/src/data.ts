@@ -10,6 +10,7 @@ export {
   allocate,
   balances,
   currencies,
+  decimalAmount,
   entryPayers,
   simplify,
 } from "../../worker/src/ledger";
@@ -275,12 +276,6 @@ export const memberName = (g: Group, id: string) =>
 export const memberPath = (g: Group, id: string) => "/g/" + g.id + "/m/" + id;
 export const entryPath = (e: Expense) => "/g/" + e.groupID + "/e/" + e.id;
 
-/** Cents as the plain decimal text an amount field holds, e.g. 1250 → "12.50". */
-export function decimalAmount(amount: number) {
-  const digits = String(Math.abs(amount)).padStart(3, "0");
-  return (amount < 0 ? "-" : "") + digits.slice(0, -2) + "." + digits.slice(-2);
-}
-
 /** A currency with its own ledger stays separate. Other payments use the group rate. */
 export function paymentBalance(groupCurrency: string, currency: string, entries: Entry[]) {
   const converts = currency !== groupCurrency && !entries.some(e => e.currency === currency);
@@ -471,8 +466,6 @@ export const shortDate = (stamp: string) => {
     ...(Number(day.slice(0, 4)) === new Date().getFullYear() ? {} : { year: "numeric" }),
   });
 };
-
-export { directPlan } from "../../worker/src/settle";
 
 /** Suggested transfers for one currency, honoring the group's "simplify debts" setting. */
 export const groupTransfers = (g: Group, balance: Record<string, number>) =>

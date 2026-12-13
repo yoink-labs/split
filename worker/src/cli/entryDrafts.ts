@@ -3,8 +3,7 @@ import { impliedRate, rateE8 as parseRate, type Exchange } from '../fx';
 import { itemRefund, itemSplit, type Bill } from '../items';
 import { refundRoom, refundsOf } from '../refundMath';
 import { optionalDay } from '../http';
-import { allocate, type Entry, InputError, readStay, reviseNightSplit, spreadLength, type StayDates, validateEntry } from '../ledger';
-import { decimal } from './export';
+import { allocate, decimalAmount as decimal, type Entry, InputError, readStay, reviseNightSplit, spreadLength, type StayDates, validateEntry } from '../ledger';
 import type { Args, Group } from './operationTypes';
 
 // Share multipliers travel as decimals; the ledger stores integer weights where 100 is one share.

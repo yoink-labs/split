@@ -1000,7 +1000,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
                               )}
                             </div>
 
-                            {recipient && <PaymentOptions person={recipient} amount={t.amount} currency={currency} />}
+                            {canSettle && t.from === me.id && <PaymentOptions person={recipient} amount={t.amount} currency={currency} />}
 
                             {isOpen && (
                               <SettlePaymentForm

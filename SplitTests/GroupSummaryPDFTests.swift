@@ -90,6 +90,22 @@ final class GroupSummaryPDFTests: XCTestCase {
             group: group, entries: [expense, unrated], fx: fx, memberID: "three"))?.string)
         XCTAssertTrue(mine.contains(expense.title))
         XCTAssertFalse(mine.contains(unrated.title))
+
+        let solo = LedgerEntry(groupID: group.id, title: "Taxi", amount: 900, currency: "USD", paidBy: "three",
+                               splits: [Portion(memberID: "three", amount: 900)], createdAt: "2026-08-03T12:00:00Z")
+        var options = GroupSummaryPDF.Sections(totals: false, balances: false, consumption: false, includeAll: true)
+        func titles(_ order: GroupSummaryPDF.HistoryOrder) throws -> [String] {
+            options.historyOrder = order
+            let entries = [expense, unrated, solo]
+            let data = try GroupSummaryPDF.render(group: group, entries: entries, fx: fx, sections: options, memberID: "three")
+            let text = try XCTUnwrap(PDFDocument(data: data)?.string)
+            return try entries.map { (try XCTUnwrap(text.range(of: $0.title)).lowerBound, $0.title) }
+                .sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+        XCTAssertEqual(try titles(.share), [solo.title, expense.title, unrated.title])
+        XCTAssertEqual(try titles(.total), [expense.title, solo.title, unrated.title])
+        XCTAssertEqual(try titles(.newest), [solo.title, unrated.title, expense.title])
+        XCTAssertEqual(try titles(.oldest), [expense.title, unrated.title, solo.title])
         XCTAssertTrue(text.contains("Trip expense 29"))
         XCTAssertTrue(text.contains("Dinner and museum with friends."))
         XCTAssertTrue(text.contains("Market dumplings"))

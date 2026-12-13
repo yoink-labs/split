@@ -192,6 +192,35 @@ function peopleList(parts: Part[], person: PersonLabel) {
   ));
 }
 
+const historyOrders = {
+  share: "Your share, highest first",
+  total: "Total cost, highest first",
+  newest: "Newest first",
+  oldest: "Oldest first",
+};
+type HistoryOrder = keyof typeof historyOrders;
+
+// Input is oldest first. Keep that order for ties and compare only like currencies.
+function personalHistory(
+  entries: Expense[], projected: ReadonlyMap<string, Expense | null>, memberID: string,
+  includeAll: boolean, order: HistoryOrder,
+) {
+  const rows = entries.filter((e) => includeAll || [...entryPayers(e), ...e.splits].some((p) => p.memberID === memberID));
+  if (order === "oldest") return rows;
+  if (order === "newest") return rows.reverse();
+  return rows.map((entry) => {
+    const preferred = projected.get(entry.id);
+    const value = preferred ?? entry;
+    const amount = order === "share" ? sumBy(value.splits, memberID) : value.amount;
+    return {
+      entry, currency: preferred ? "" : entry.currency,
+      payment: Number(entry.kind === "settlement"),
+      cost: entry.kind === "refund" ? -amount : amount,
+    };
+  }).sort((a, b) => a.payment - b.payment || a.currency.localeCompare(b.currency) || b.cost - a.cost)
+    .map(({ entry }) => entry);
+}
+
 export function GroupSummary() {
   const { data, user } = useLedger();
   const { gid } = useParams();
@@ -252,7 +281,7 @@ export function GroupSummary() {
     }
   }
 
-  function setReportOption(key: "view" | "audience" | ReportSection, value?: string) {
+  function setReportOption(key: "view" | "audience" | "scope" | "order" | ReportSection, value?: string) {
     const next = new URLSearchParams(query);
     if (value) next.set(key, value);
     else next.delete(key);
@@ -262,12 +291,13 @@ export function GroupSummary() {
   const format = homeMoney.format;
   const expenses = entries.filter((e) => e.kind === "expense" || e.kind === "refund");
   const payments = entries.filter((e) => e.kind === "settlement");
-  // A personal report lists only what the member paid, shared or received.
-  const history = personal
-    ? entries.filter((e) => [...entryPayers(e), ...e.splits].some((p) => p.memberID === personal.id))
+  const projected = new Map(entries.map((e) => [e.id, homeMoney.project(e)] as const));
+  const includeAll = query.get("scope") === "all";
+  const order = (Object.keys(historyOrders) as HistoryOrder[]).find((key) => key === query.get("order")) ?? "share";
+  const history = personal && included("history")
+    ? personalHistory(entries, projected, personal.id, includeAll, order)
     : entries;
   const receipts = personal ? history : expenses;
-  const projected = new Map(entries.map((e) => [e.id, homeMoney.project(e)] as const));
   const visibleEntries = !included("history") ? [] : mode === "receipts" ? receipts : history;
   const unrated = visibleEntries.filter((e) => !projected.get(e.id));
   const spendRated = expenses.every((e) => projected.get(e.id));
@@ -518,6 +548,22 @@ export function GroupSummary() {
               </label>
             ))}
           </fieldset>
+          {personal && included("history") && (
+            <fieldset className="sum-history-options">
+              <legend>Personal history</legend>
+              <label>Show
+                <select value={includeAll ? "all" : "mine"} onChange={(event) => setReportOption("scope", event.target.value)}>
+                  <option value="mine">Transactions involving you</option>
+                  <option value="all">All transactions</option>
+                </select>
+              </label>
+              <label>Sort by
+                <select value={order} onChange={(event) => setReportOption("order", event.target.value)}>
+                  {Object.entries(historyOrders).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+            </fieldset>
+          )}
           <fieldset>
             <legend>Spending breakdowns</legend>
             {BREAKDOWNS.map(({ id, label }) => (
@@ -537,7 +583,13 @@ export function GroupSummary() {
           <div className="sum-kicker">Split · {reportTitle}</div>
           <h1 className="sum-title">{g.name}</h1>
           {personal && <p className="sum-for">Personal report for {person(personal.id)}</p>}
-          {personal && included("history") && <p className="sum-small">Only transactions that involve you are listed. Shaded rows show your share or payment.</p>}
+          {personal && included("history") && (
+            <p className="sum-small">
+              {includeAll ? "All transactions" : "Transactions involving you"} · {historyOrders[order]}<br />
+              Shaded rows show your share or payment. Group totals and balances include everyone.
+              {unrated.length > 0 && (order === "share" || order === "total") && " Unconverted amounts follow by currency."}
+            </p>
+          )}
           {g.description && <p className="sum-desc">{g.description}</p>}
           <dl className="sum-meta">
             <Meta label="Kind">{kindLabel(g)}</Meta>
@@ -836,7 +888,13 @@ function LedgerEntry(props: EntryProps) {
     <div className={"sum-entry" + (involved ? " sum-involved" : "") + (e.handled ? " handled" : "") + (e.bill ? " long" : "")}>
       <EntryHead {...props} />
       <RateLines e={e} home={home} />
-      {involved && e.kind !== "settlement" && <p className="sum-small">Split method · {label}</p>}
+      {involved && e.kind !== "settlement" && (
+        <p className="sum-small">
+          <b>{e.kind === "refund" ? "Your credit" : "Your share"} {projected
+            ? m.converted(sumBy(projected.splits, self))
+            : money(sumBy(e.splits, self), e.currency)}</b> · Split method · {label}
+        </p>
+      )}
       {(e.kind !== "settlement" || involved) && (
         <table className="sum-parts">
           <colgroup>

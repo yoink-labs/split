@@ -33,6 +33,17 @@ struct GroupPDFExportView: View {
                 Toggle("Balances and suggested payments", isOn: $sections.balances)
                 Toggle("Transaction history", isOn: $sections.history)
                 if sections.history {
+                    if personal && memberID != nil {
+                        Picker("Show", selection: $sections.includeAll) {
+                            Text("Transactions involving you").tag(false)
+                            Text("All transactions").tag(true)
+                        }
+                        Picker("Sort by", selection: $sections.historyOrder) {
+                            ForEach(GroupSummaryPDF.HistoryOrder.allCases, id: \.self) { order in
+                                Text(order.rawValue).tag(order)
+                            }
+                        }
+                    }
                     Picker("History detail", selection: $layout) {
                         ForEach(GroupSummaryPDF.Layout.allCases, id: \.self) { option in
                             Text(option.rawValue).tag(option)

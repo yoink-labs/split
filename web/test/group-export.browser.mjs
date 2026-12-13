@@ -70,6 +70,28 @@ for (const [name, launch, touch] of [
       assert.match(report, /Payments recorded/);
       assert.match(report, /Palermo Airbnb.*\$1,094\.60/);
 
+      await activate(page.getByRole("button", { name: "Personal", exact: true }));
+      await page.locator(".sum-for").waitFor();
+      await activate(page.getByRole("button", { name: "Detailed ledger", exact: true }));
+      await page.locator(".sum-kicker").filter({ hasText: "Detailed ledger" }).waitFor();
+      await activate(page.getByText("Customize report", { exact: true }));
+      const titles = page.locator(".sum-entry-title b");
+      assert.equal(await page.getByLabel("Sort by").inputValue(), "share");
+      assert.equal(await page.getByRole("combobox", { name: "Show" }).inputValue(), "mine");
+      assert.equal(await titles.first().innerText(), "Flights to Buenos Aires");
+      await page.getByRole("combobox", { name: "Show" }).selectOption("all");
+      await page.locator(".sum-head").getByText(/All transactions.*Your share, highest first/).waitFor();
+      await page.getByLabel("Sort by").selectOption("total");
+      await page.locator(".sum-head").getByText(/All transactions.*Total cost, highest first/).waitFor();
+      assert.equal(await titles.first().innerText(), "Palermo Airbnb");
+      const [personal] = await Promise.all([
+        page.waitForEvent("download", { timeout: 15_000 }),
+        activate(page.getByRole("button", { name: "Download PDF", exact: true })),
+      ]);
+      const ledger = execFileSync("pdftotext", ["-layout", await personal.path(), "-"], { encoding: "utf8" });
+      assert.match(ledger, /All transactions.*Total cost, highest first/);
+      assert.match(ledger, /Palermo Airbnb[\s\S]*Your share \$252\.60[\s\S]*Flights to Buenos Aires/);
+
       await activate(page.getByRole("button", { name: "Print", exact: true }));
       assert.equal(await page.locator("html").getAttribute("data-qa-printed"), "");
     } finally {

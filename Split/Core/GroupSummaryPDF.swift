@@ -9,6 +9,13 @@ enum GroupSummaryPDF {
         case receipts = "With itemized receipts"
     }
 
+    enum HistoryOrder: String, CaseIterable {
+        case share = "Your share, highest first"
+        case total = "Total cost, highest first"
+        case newest = "Newest first"
+        case oldest = "Oldest first"
+    }
+
     struct Sections {
         var totals = true
         var balances = true
@@ -18,6 +25,8 @@ enum GroupSummaryPDF {
         var people = false
         /// Who consumed what: receipt items with their tax and tip, and every other expense as one line.
         var consumption = true
+        var includeAll = false
+        var historyOrder: HistoryOrder = .share
 
         var isEmpty: Bool { !(totals || balances || history || categories || months || people || consumption) }
     }
@@ -42,7 +51,9 @@ enum GroupSummaryPDF {
         if let memberID {
             writer.text("Personal report for \(name(memberID))", .body)
             if sections.history {
-                writer.text("Only transactions that involve you are listed. Shaded rows show your share or payment.", .detail)
+                let scope = sections.includeAll ? "All transactions" : "Transactions involving you"
+                writer.text("\(scope)  /  \(sections.historyOrder.rawValue)", .detail)
+                writer.text("Shaded rows show your share or payment. Group totals and balances include everyone.", .detail)
             }
         }
         let kind = switch group.kind { case "trip": "Trip"; case "home": "Household"; case "friend": "Friends"; default: "Group" }
@@ -98,8 +109,31 @@ enum GroupSummaryPDF {
         }
         guard sections.history else { return writer.finish(showRateNote: showsConversion) }
 
-        // A personal report lists only what the member paid, shared or received.
-        let history = memberID.map { id in rows.filter { involves($0.recorded, id) } } ?? rows
+        var history = rows
+        if let memberID {
+            if !sections.includeAll { history.removeAll { !involves($0.recorded, memberID) } }
+            switch sections.historyOrder {
+            case .oldest: break
+            case .newest: history.reverse()
+            case .share, .total:
+                // Stable ties retain oldest-first order. Never compare unconverted currencies.
+                let byShare = sections.historyOrder == .share
+                history = history.map { row in
+                    let entry = row.preferred ?? row.recorded
+                    let share = entry.splits.filter { $0.memberID == memberID }.reduce(Int64(0)) { $0 + $1.amount }
+                    let cost = byShare ? entry.sign * share : entry.signedAmount
+                    let currency = row.preferred == nil ? entry.currency : ""
+                    return (row: row, payment: entry.isSettlement, currency: currency, cost: cost)
+                }.sorted { lhs, rhs in
+                    if lhs.payment != rhs.payment { return !lhs.payment }
+                    if lhs.currency != rhs.currency { return lhs.currency < rhs.currency }
+                    return lhs.cost > rhs.cost
+                }.map { $0.row }
+                if history.contains(where: { $0.preferred == nil }) {
+                    writer.text("Unconverted amounts follow by currency.", .detail)
+                }
+            }
+        }
         renderHistory(history, layout: layout, home: home, writer: writer, name: name, memberID: memberID)
         return writer.finish(showRateNote: showsConversion)
     }
@@ -295,12 +329,14 @@ enum GroupSummaryPDF {
             let total = line(entry.isSettlement ? "Payment amount" : entry.isRefund ? "Refund amount" : "Expense total", entry.amount, projected?.amount)
             let paid = Dictionary(entry.allPayers.map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
             let shares = Dictionary(entry.splits.map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
+            let preferredShares = Dictionary((projected?.splits ?? []).map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
             let involved = memberID.map { involves(entry, $0) } ?? false
-            if involved && !entry.isSettlement {
-                header += writer.lines("Split method: \(entry.bill == nil ? entry.splitMode.title : "By item")", .detail)
+            if involved, let memberID, !entry.isSettlement {
+                let label = entry.isRefund ? "Your credit" : "Your share"
+                let mine = amount(shares[memberID] ?? 0, preferredShares[memberID])
+                header += writer.lines("\(label) \(mine)  /  Split method: \(entry.bill == nil ? entry.splitMode.title : "By item")", .detail)
             }
             let preferredPaid = Dictionary((projected?.allPayers ?? []).map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
-            let preferredShares = Dictionary((projected?.splits ?? []).map { ($0.memberID, $0.amount) }, uniquingKeysWith: +)
             let people = Set(paid.keys).union(shares.keys).sorted { (name($0), $0) < (name($1), $1) }
             let tableHeader = entry.isRefund
                 ? writer.tableRow("Person", "Received", "Credit", style: .detail)

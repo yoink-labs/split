@@ -9,28 +9,6 @@ enum GroupSummaryPDF {
         case receipts = "With itemized receipts"
     }
 
-    enum HistoryOrder: String, CaseIterable {
-        case share = "Your share, highest first"
-        case total = "Total cost, highest first"
-        case newest = "Newest first"
-        case oldest = "Oldest first"
-    }
-
-    struct Sections {
-        var totals = true
-        var balances = true
-        var history = true
-        var categories = false
-        var months = false
-        var people = false
-        /// Who consumed what: receipt items with their tax and tip, and every other expense as one line.
-        var consumption = true
-        var includeAll = false
-        var historyOrder: HistoryOrder = .share
-
-        var isEmpty: Bool { !(totals || balances || history || categories || months || people || consumption) }
-    }
-
     @MainActor
     static func render(group: ExpenseGroup, entries: [LedgerEntry], fx: FXStore, layout: Layout = .receipts,
                        sections: Sections = .init(), memberID: String? = nil) throws -> Data {
@@ -109,30 +87,10 @@ enum GroupSummaryPDF {
         }
         guard sections.history else { return writer.finish(showRateNote: showsConversion) }
 
-        var history = rows
-        if let memberID {
-            if !sections.includeAll { history.removeAll { !involves($0.recorded, memberID) } }
-            switch sections.historyOrder {
-            case .oldest: break
-            case .newest: history.reverse()
-            case .share, .total:
-                // Stable ties retain oldest-first order. Never compare unconverted currencies.
-                let byShare = sections.historyOrder == .share
-                history = history.map { row in
-                    let entry = row.preferred ?? row.recorded
-                    let share = entry.splits.filter { $0.memberID == memberID }.reduce(Int64(0)) { $0 + $1.amount }
-                    let cost = byShare ? entry.sign * share : entry.signedAmount
-                    let currency = row.preferred == nil ? entry.currency : ""
-                    return (row: row, payment: entry.isSettlement, currency: currency, cost: cost)
-                }.sorted { lhs, rhs in
-                    if lhs.payment != rhs.payment { return !lhs.payment }
-                    if lhs.currency != rhs.currency { return lhs.currency < rhs.currency }
-                    return lhs.cost > rhs.cost
-                }.map { $0.row }
-                if history.contains(where: { $0.preferred == nil }) {
-                    writer.text("Unconverted amounts follow by currency.", .detail)
-                }
-            }
+        let history = memberID.map { personalHistory(rows, memberID: $0, sections: sections) } ?? rows
+        if memberID != nil, sections.historyOrder == .share || sections.historyOrder == .total,
+           history.contains(where: { $0.preferred == nil }) {
+            writer.text("Unconverted amounts follow by currency.", .detail)
         }
         renderHistory(history, layout: layout, home: home, writer: writer, name: name, memberID: memberID)
         return writer.finish(showRateNote: showsConversion)
@@ -272,7 +230,7 @@ enum GroupSummaryPDF {
         return "Charged amount override \(Money.text(amount, exchange.target))"
     }
 
-    private static func renderHistory(_ rows: [(recorded: LedgerEntry, preferred: LedgerEntry?)], layout: Layout,
+    private static func renderHistory(_ rows: [HistoryRow], layout: Layout,
                                       home: String, writer: PDFWriter, name: (String) -> String, memberID: String?) {
         if layout == .summary, memberID == nil, !rows.isEmpty {
             writer.section("Expense and payment history")
@@ -414,11 +372,6 @@ enum GroupSummaryPDF {
                 writer.rule()
             }
         }
-    }
-
-    /// Whether the member paid, shares in or received this entry.
-    private static func involves(_ entry: LedgerEntry, _ memberID: String) -> Bool {
-        entry.allPayers.contains { $0.memberID == memberID } || entry.splits.contains { $0.memberID == memberID }
     }
 
     private static func displayDay(_ day: String) -> String {

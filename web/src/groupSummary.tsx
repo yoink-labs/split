@@ -24,6 +24,7 @@ import {
   type Group,
 } from "./data";
 import { fx, rateText, sourceLabel } from "./fx";
+import { historyOrders, involves, personalHistory, sumBy, type HistoryOrder } from "./groupSummaryHistory";
 import { downloadReportPDF } from "./groupSummaryPDF";
 import { handledDetail, handledTitle } from "./handledStatus";
 import { homeRate, memberBalances, useHomeMoney } from "./homeMoney";
@@ -62,8 +63,6 @@ const REPORT_TITLE: Record<Mode, string> = {
 
 type Part = { memberID: string; amount: number };
 type Format = (amount: number, approximate?: boolean, signed?: boolean) => string;
-const sumBy = (parts: Part[], id: string) =>
-  parts.filter((p) => p.memberID === id).reduce((s, p) => s + p.amount, 0);
 const rateSource = (r: { date: string; source: string }) => sourceLabel(r as Parameters<typeof sourceLabel>[0]);
 const kindLabel = (g: Group) => (g.kind === "trip" ? "Trip" : g.kind === "home" ? "Long-term group" : "Friends");
 
@@ -190,35 +189,6 @@ function peopleList(parts: Part[], person: PersonLabel) {
   return [...new Set(parts.map((p) => p.memberID))].map((id, index) => (
     <Fragment key={id}>{index > 0 && ", "}{person(id)}</Fragment>
   ));
-}
-
-const historyOrders = {
-  share: "Your share, highest first",
-  total: "Total cost, highest first",
-  newest: "Newest first",
-  oldest: "Oldest first",
-};
-type HistoryOrder = keyof typeof historyOrders;
-
-// Input is oldest first. Keep that order for ties and compare only like currencies.
-function personalHistory(
-  entries: Expense[], projected: ReadonlyMap<string, Expense | null>, memberID: string,
-  includeAll: boolean, order: HistoryOrder,
-) {
-  const rows = entries.filter((e) => includeAll || [...entryPayers(e), ...e.splits].some((p) => p.memberID === memberID));
-  if (order === "oldest") return rows;
-  if (order === "newest") return rows.reverse();
-  return rows.map((entry) => {
-    const preferred = projected.get(entry.id);
-    const value = preferred ?? entry;
-    const amount = order === "share" ? sumBy(value.splits, memberID) : value.amount;
-    return {
-      entry, currency: preferred ? "" : entry.currency,
-      payment: Number(entry.kind === "settlement"),
-      cost: entry.kind === "refund" ? -amount : amount,
-    };
-  }).sort((a, b) => a.payment - b.payment || a.currency.localeCompare(b.currency) || b.cost - a.cost)
-    .map(({ entry }) => entry);
 }
 
 export function GroupSummary() {
@@ -946,7 +916,7 @@ function LedgerEntry(props: EntryProps) {
 function ReceiptItems({ person, e, home, projected, format, self }: EntryProps) {
   if (!e.bill) return null;
   const { items, people } = billConsumption(e.bill, e.paidBy);
-  const involved = self !== undefined && [...entryPayers(e), ...e.splits].some((p) => p.memberID === self);
+  const involved = self !== undefined && involves(e, self);
   const paid = self ? sumBy(entryPayers(e), self) : 0;
   const myPayments = involved && e.bill
     ? paid ? allocate(paid, items.map((item) => item.gross)) : items.map(() => 0)

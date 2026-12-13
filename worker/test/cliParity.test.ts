@@ -139,6 +139,14 @@ describe('CLI parity', () => {
     expect(await alex.run('settlements_pending', { group })).toEqual([]);
     const activity = (await alex.run('activity', { group })).filter((e: any) => e.kind === 'settlement');
     expect(activity).toEqual([expect.objectContaining({id:first.id,paymentStatus:'approved'})]);
+
+    // Reports from the apps retain the reporter’s ledger day across UTC midnight.
+    const id = 'local-date-payment';
+    await handle(req('/v1/settlements', {
+      id, groupID: group, title: 'Payment', kind: 'settlement', paidBy: mayaSeat, currency: 'USD',
+      amount: 100, splitMode: 'exact', splits: [{ memberID: me.id, amount: 100 }], createdAt: '2026-11-20T16:30:00-08:00',
+    }), env, 'pay-alex');
+    expect((await alex.run('expenses_show', { group, expense: id })).date).toBe('2026-11-20');
   });
 
   it('plans a Splitwise import without saving, suggests only unique matches and keeps explicit mappings', async () => {

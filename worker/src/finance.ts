@@ -6,7 +6,7 @@ import { HTTPError, json } from './http';
 import { currencies, validID } from './ledger';
 import { grossItems, itemPortions } from './items';
 import type { Entry } from './ledger';
-import { exportSettlements, spendingDetails } from './financeExport';
+import { exportSettlements, spendingDetails, viewerAdjustments, viewerBalances } from './financeExport';
 import { purchaseRoute, viewerAmounts } from './receipts';
 
 interface Snapshot {
@@ -78,7 +78,10 @@ export async function financeRoute(request: Request, env: Env, user: string, han
     return {
       ...details,
       id: entry.id, groupID: group.id, kind: entry.kind, title: entry.title, date: entry.createdAt, group: group.name,
-      ...(collection === '/expenses' ? { members: Array.from(group.members, ([id, name]) => ({ id, name })) } : {}),
+      ...(collection === '/expenses' ? {
+        members: Array.from(group.members, ([id, name]) => ({ id, name })),
+        ...viewerAdjustments(entry, viewer),
+      } : {}),
       amount: entry.amount, currency: entry.currency, splits: entry.splits, receiptIDs,
       category: entry.category, notes: entry.notes, ...(entry.pending ? { pending: true } : {}),
       ...(entry.handled ? { handled: true } : {}),
@@ -98,6 +101,8 @@ export async function financeRoute(request: Request, env: Env, user: string, han
   });
   return json({
     page, pageSize, total: candidates.length,
+    ...(collection === '/expenses' && page === 1 && !query && !receiptsOnly
+      ? { balances: viewerBalances(snapshot.entries, groups) } : {}),
     ...(collection === '/refunds' ? { refunds: rows } : { expenses: rows }),
   });
 }

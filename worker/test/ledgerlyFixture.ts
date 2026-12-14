@@ -70,6 +70,11 @@ export async function seedLedgerlyTrip(env: Env) {
     const result = await call(row.paidBy === maya ? 'maya' : 'alex', '/v1/entries', row);
     if (!result.ok) throw new Error(row.id + ': ' + await result.text());
   }
+  // Equal amounts in opposite directions leave the group repayment unchanged.
+  await call('alex', '/v1/entries/lisbon-airbnb/handled', {handled: true, paid: {[alex]: 2000}});
+  await call('maya', '/v1/entries/lisbon-dinner/handled-amounts', {
+    action: 'report', report: 'dinner-outside', creditor: alex, amount: 2000, currency: 'USD',
+  });
   await call('alex', '/v1/settlements', repayment);
   return {finance: await device('alex', 'finance'), cli: await device('alex', 'cli')};
 }

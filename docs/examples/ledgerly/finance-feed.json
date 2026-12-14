@@ -3,9 +3,14 @@
     "page": 1,
     "pageSize": 25,
     "total": 4,
+    "balances": [],
     "expenses": [
       {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 101
+        },
         "paid": 101,
         "share": 0,
         "payers": [
@@ -52,6 +57,10 @@
       },
       {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": -1500
+        },
         "paid": 500,
         "share": 2000,
         "payers": [
@@ -106,6 +115,10 @@
       },
       {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": -9001
+        },
         "paid": 0,
         "share": 10001,
         "payers": [
@@ -162,6 +175,14 @@
             "name": "Sam"
           }
         ],
+        "handledBaseline": [
+          {
+            "debtor": "seat-alex-lisbon",
+            "creditor": "seat-maya-lisbon",
+            "amount": 2000,
+            "currency": "USD"
+          }
+        ],
         "amount": 30001,
         "currency": "EUR",
         "splits": [
@@ -176,6 +197,7 @@
         ],
         "receiptIDs": [],
         "category": "Lodging",
+        "handled": true,
         "exchange": {
           "target": "USD",
           "rateE8": 110000000,
@@ -185,6 +207,10 @@
       },
       {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 1300
+        },
         "paid": 6001,
         "share": 3001,
         "payers": [
@@ -245,6 +271,14 @@
             "name": "Sam"
           }
         ],
+        "handledAmounts": [
+          {
+            "debtor": "seat-maya-lisbon",
+            "creditor": "seat-alex-lisbon",
+            "amount": 2000,
+            "currency": "USD"
+          }
+        ],
         "amount": 6001,
         "currency": "EUR",
         "splits": [
@@ -276,6 +310,10 @@
     "refunds": [
       {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 1101
+        },
         "paid": 0,
         "share": 1001,
         "payers": [
@@ -357,7 +395,7 @@
         "exchange": null,
         "conversion": null,
         "status": "pending",
-        "reportedAt": "2026-11-29T18:50:48.687Z",
+        "reportedAt": "2026-12-14T16:15:00.303Z",
         "reporterMemberID": "seat-alex-lisbon",
         "effective": true,
         "allocationType": "group_balance",

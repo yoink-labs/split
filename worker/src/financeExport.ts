@@ -1,6 +1,38 @@
 import { settlementEntry } from './exchange';
-import { entryPayers, entrySign, type Entry } from './ledger';
+import { balanceLine, entryPayers, entrySign, type Entry, type HandledAmount } from './ledger';
 import { viewerAmounts } from './receipts';
+
+// Use the entire membership-checked snapshot, including effective payments.
+// An edit can remove the viewer's share without removing their earlier payment.
+export function viewerBalances(entries: Entry[], groups: ReadonlyMap<string, { viewer?: string }>) {
+  const totals = new Map<string, { groupID: string; viewerMemberID: string; currency: string; amount: number }>();
+  for (const entry of entries) {
+    const viewer = groups.get(entry.groupID)?.viewer;
+    if (!viewer) continue;
+    const { currency, amount } = balanceLine(entry, viewer);
+    if (!amount) continue;
+    const key = entry.groupID + ':' + currency;
+    const total = totals.get(key);
+    if (total) total.amount += amount;
+    else totals.set(key, { groupID: entry.groupID, viewerMemberID: viewer, currency, amount });
+  }
+  return [...totals.values()].filter(row => row.amount !== 0);
+}
+
+export function viewerAdjustments(entry: Entry, viewer: string) {
+  if (entry.handled && !entry.handledBaseline) return {};
+  const currency = entry.exchange?.target ?? entry.currency;
+  const current = (lines: HandledAmount[]) => lines
+    .filter(line => line.currency === currency && line.debtor !== line.creditor &&
+      (line.debtor === viewer || line.creditor === viewer))
+    .map(({ debtor, creditor, amount }) => ({ debtor, creditor, amount, currency }));
+  const amounts = current(entry.handledAmounts ?? []);
+  return {
+    ...(amounts.length ? { handledAmounts: amounts } : {}),
+    // An empty baseline is distinct from fully handled. Reopening suspends it.
+    ...(entry.handled && entry.handledBaseline ? { handledBaseline: current(entry.handledBaseline) } : {}),
+  };
+}
 
 export function spendingDetails(entry: Entry, viewer: string, original?: Entry) {
   const exchange = entry.exchange;
@@ -9,6 +41,7 @@ export function spendingDetails(entry: Entry, viewer: string, original?: Entry) 
   const spendCategory = original?.category ?? entry.category ?? null;
   return {
     viewerMemberID: viewer,
+    balance: balanceLine(converted ?? entry, viewer),
     paid,
     share,
     payers: entryPayers(entry),

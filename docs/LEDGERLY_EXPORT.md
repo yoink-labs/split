@@ -21,6 +21,14 @@ All IDs are opaque strings. Use `id` to upsert the same entry across sources and
 
 JSON amounts are integers in Split’s stored minor units, two decimal places per currency. For example, `6001` in `EUR` is EUR 60.01. Codes are uppercase currency strings. Expenses, refunds and payments carry positive total magnitudes. Payer and split amounts are nonnegative magnitudes; both arrays sum separately to the total in their own currency. For the member’s categorized spend use `signedShare` in the native currency. In the converted currency, use `conversion.share` with the sign from `kind`. Use `share` for spend attribution, `paid` for cash advanced or received, and settlement rows for repayments. Ledgerly owns account matching and budgets.
 
+### “I still owe”
+
+Read `balances` from the **first unfiltered page** of `GET /v1/integrations/finance/expenses`. It covers the whole ledger even when the page contains only 25 expenses. It is absent on later pages, searches and receipt-only requests.
+
+Each row contains `groupID`, `viewerMemberID`, `currency` and a signed integer `amount` in settlement minor units. Negative means the viewer owes money. Positive means the viewer is owed money. Only nonzero group and currency pairs appear. To display “I still owe”, apply the group filter, take the magnitude of each negative balance, then sum those amounts by currency. A credit in one group cannot pay a debt in another.
+
+Replace the entire balance list on refresh. An empty array clears any previous debt. A missing field indicates that this response supplies no balance snapshot. The snapshot already includes pending entries, refunds, effective group payments and amounts handled outside Split. Adding those again would double count them. It also covers a payment that still counts after an edit removed the viewer's share and the purchase disappeared from the expense feed.
+
 ### Expenses and refunds
 
 “Optional” means omitted in JSON. Nullable fields are present and can contain JSON `null`.
@@ -31,7 +39,9 @@ JSON amounts are integers in Split’s stored minor units, two decimal places pe
 | `date`, `group` | `entries[].createdAt`, `group.name` | Recorded entry timestamp string and display name. The entry date can predate when it was added to Split. |
 | `amount`, `currency` | `entries[]` | Integer native total and native currency string. |
 | `category`, `notes` | `entries[]` | Optional strings recorded on the entry. |
-| `pending`, `handled` | `entries[]` | Optional booleans emitted when true. Pending spending can change and is included in balances. Handled expenses still count as spend and are excluded from outstanding transfers. |
+| `pending`, `handled` | `entries[]` | Optional booleans emitted when true. Pending spending counts in balances. Handled expenses still count as spending and can have a remaining balance when the amounts already paid differ from the current shares. |
+| `balance` | `entries[].spending.balance` | The viewer’s signed contribution from this entry alone, as `{currency, amount}`. Uses the same sign and units as `balances`. Includes active outside adjustments. Separate refunds and group payments have their own effects. |
+| `handledAmounts`, `handledBaseline` | `entries[]` | Optional arrays of `{debtor, creditor, currency, amount}`. Finance includes only active transfers involving the viewer, with group member IDs and positive settlement minor units. CLI retains the group’s raw lines. |
 | `viewerMemberID` | Root and `entries[].spending` | Connected member ID string. |
 | `members` | `group.members` | Expense rows include the full authorized group roster projected to `{id: string, name: string}[]`, including nonpaying debtors, seats absent from the expense, and archived seats retained by the ledger. |
 | `paid`, `share`, `signedShare` | `entries[].spending` | Integers. `paid` is the member’s contribution on an expense or receipt of funds on a refund. `share` is the member’s expense portion or refund credit. Each is zero when the member has no amount. `signedShare` adds expense share and subtracts refund share. |
@@ -46,6 +56,8 @@ JSON amounts are integers in Split’s stored minor units, two decimal places pe
 | `cardAmount` | `entries[].spending.cardAmount` | Null or `{amount: integer, currency: string, provenance: "recorded_statement"}`. This is the entry-level recorded statement amount. A refund amount of this provenance represents a credit magnitude. |
 
 `rateE8 / 100000000` is target currency units per native currency unit. `source` is one of `Manual`, `Trip`, `BCRA`, `Frankfurter`, `Frankfurter blended`, or `Statement`. Rate-only conversions are stored ledger estimates. They use Split’s exact integer conversion and cent allocation. An explicit `statementAmount` overrides the converted total even when the retained rate came from another source. Split reallocates that total to payer and split portions for balance calculations. Those converted portions represent allocations of the entry total. Split has no bank verification, statement transaction ID, individual posted amount for each payer, or posted amount inferred from an entry’s native amount. For native purchases without recorded FX, `cardAmount` is null.
+
+Use `handledAmounts` to explain individual reports. Unanswered and approved reports count once. Declined and reversed reports disappear. `handledBaseline` records transfers implied by what people already paid when marking the expense handled. An empty array means no such transfer for the viewer, so their original contribution still counts. A handled expense with no baseline is fully handled and contributes zero. Reopening suspends the baseline. Finance omits it until it applies again. Replace the arrays on refresh, including when they disappear. Neither array changes `paid`, `share` or `signedShare`, and neither creates a bank payment to match.
 
 The existing Finance charge write can record a posted amount for an eligible foreign expense that the connected member authored and paid in full. It uses an idempotency key and a basis check, and records its change in Split’s history. The read exports expose the current stored amount.
 
@@ -77,7 +89,7 @@ node worker/test/capture-ledgerly.mjs
 npm test --prefix worker -- test/ledgerly.test.ts
 ```
 
-The capture writes the actual CLI file and a JSON object containing the three Finance HTTP responses. Runtime-generated timestamps vary. Alex paid the shared dinner and owes part of Maya’s Airbnb charge. The partial Airbnb refund reduces Alex’s lodging share by EUR 10.01 (USD 11.01 at the recorded rate). The taxi has two payers, the pastry has no share for Alex, and Sam’s unrelated museum ticket appears only in the full group export. The USD 79.99 repayment clears the net from multiple entries and has zero expense links.
+The capture writes the actual CLI file and a JSON object containing the three Finance HTTP responses. Runtime-generated timestamps vary. Maya reported paying Alex USD 20.00 outside Split for dinner, leaving Alex a USD 13.00 credit. Alex already paid USD 20.00 toward the Airbnb, leaving USD 90.01 due before the separate EUR 10.01 refund (USD 11.01 at the recorded rate). The taxi has two payers, the pastry has no share for Alex, and Sam’s unrelated museum ticket appears only in the full group export. The USD 79.99 repayment clears the net, so `balances` is empty.
 
 ## Compatibility
 

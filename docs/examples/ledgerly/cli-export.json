@@ -1,12 +1,13 @@
 {
-  "exportedAt": "2026-11-29T18:50:48.831Z",
+  "exportedAt": "2026-12-14T16:15:00.431Z",
   "group": {
     "id": "lisbon-weekend",
     "name": "Lisbon Weekend",
     "kind": "trip",
     "currency": "USD",
-    "createdAt": "2026-11-29T18:50:48.651Z",
+    "createdAt": "2026-12-14T16:15:00.274Z",
     "canDelete": true,
+    "isCreator": true,
     "simplify": true,
     "archived": false,
     "defaultWeights": {},
@@ -67,6 +68,14 @@
         "statementAmount": 6602
       },
       "category": "Food",
+      "handledAmounts": [
+        {
+          "debtor": "seat-maya-lisbon",
+          "creditor": "seat-alex-lisbon",
+          "amount": 2000,
+          "currency": "USD"
+        }
+      ],
       "recurrence": null,
       "receiptIDs": [],
       "editable": true,
@@ -102,6 +111,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 1300
+        },
         "paid": 6001,
         "share": 3001,
         "payers": [
@@ -164,6 +177,7 @@
       "kind": "expense",
       "splitMode": "exact",
       "createdAt": "2026-08-02T11:00:00.000Z",
+      "handled": true,
       "exchange": {
         "target": "USD",
         "rateE8": 110000000,
@@ -171,6 +185,14 @@
         "source": "Manual"
       },
       "category": "Lodging",
+      "handledBaseline": [
+        {
+          "debtor": "seat-alex-lisbon",
+          "creditor": "seat-maya-lisbon",
+          "amount": 2000,
+          "currency": "USD"
+        }
+      ],
       "recurrence": null,
       "receiptIDs": [],
       "editable": false,
@@ -206,6 +228,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": -9001
+        },
         "paid": 0,
         "share": 10001,
         "payers": [
@@ -306,6 +332,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 1101
+        },
         "paid": 0,
         "share": 1001,
         "payers": [
@@ -410,6 +440,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": -1500
+        },
         "paid": 500,
         "share": 2000,
         "payers": [
@@ -475,6 +509,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 101
+        },
         "paid": 101,
         "share": 0,
         "payers": [
@@ -535,6 +573,10 @@
       ],
       "spending": {
         "viewerMemberID": "seat-alex-lisbon",
+        "balance": {
+          "currency": "USD",
+          "amount": 0
+        },
         "paid": 0,
         "share": 0,
         "payers": [
@@ -574,7 +616,7 @@
       "likeCount": 0,
       "likedByMe": false,
       "paymentStatus": "pending",
-      "reportedAt": "2026-11-29T18:50:48.687Z",
+      "reportedAt": "2026-12-14T16:15:00.303Z",
       "reporterMemberID": "seat-alex-lisbon",
       "items": [
         {
@@ -611,7 +653,7 @@
       "exchange": null,
       "conversion": null,
       "status": "pending",
-      "reportedAt": "2026-11-29T18:50:48.687Z",
+      "reportedAt": "2026-12-14T16:15:00.303Z",
       "reporterMemberID": "seat-alex-lisbon",
       "effective": true,
       "allocationType": "group_balance",

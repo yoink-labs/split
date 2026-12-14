@@ -10,6 +10,8 @@ is noted next to each release. The CLI is versioned separately with
 
 ## [Unreleased]
 
+- Split’s Finance feed gives Ledgerly the remaining balance by group and currency, including partial payments and corrections made outside Split. Spending totals stay the same.
+
 - **View as** a member on a group (iOS and web): a summary card with what they paid, their share, their net balance, who they owe or who owes them, and their spending by category; every transaction shows their share. Trip rows only show a **Pre-trip** or **Post-trip** chip now, since most expenses happen during the trip.
 
 - The CLI and MCP tools accept every currency the app supports (161, including JPY and CHF) instead of eight. Finance serves a combined expense’s receipt photos, and a card-charge update from an archived member returns a coded `not_active_member` error. `groups breakdown --member` lists expenses the member co-paid without a share.

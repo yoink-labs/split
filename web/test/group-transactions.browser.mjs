@@ -95,7 +95,7 @@ function browserSuite(viewport) {
     const { text } = read(selector);
     // The shared table places the date before the title at both widths.
     // The baseline table starts with the title instead.
-    const dateColumn = /(?:^|\n\n)\t*[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?\n+(?:\d{4}\n+)?/;
+    const dateColumn = /(?:^|\n+)\t*[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?\n+(?:\d{4}\n+)?/;
     const blocks = text.search(dateColumn) === 0 ? text.split(dateColumn).filter(Boolean) : text.split(/\n\s*\n/);
     return blocks.map((block) => {
       const title = block.split("\n")[0].trim();

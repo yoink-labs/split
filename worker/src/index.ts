@@ -166,7 +166,8 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
         const key=aliases.get(id)??id;
         if(active.has(key)) defaults[key]=(defaults[key]??0)+w;
       }
-      return {...g,kind:groupKind({...g,startDate,endDate}),canDelete:creator===userID && roster.some(m=>m.userID===userID && !m.removedAt),simplify:Boolean(simplify),archived:Boolean(archivedAt),
+      const isCreator=creator===userID && roster.some(m=>m.userID===userID && !m.removedAt);
+      return {...g,kind:groupKind({...g,startDate,endDate}),canDelete:isCreator,isCreator,simplify:Boolean(simplify),archived:Boolean(archivedAt),
         ...(description?{description}:{}),...(startDate?{startDate}:{}),...(endDate?{endDate}:{}),
         defaultWeights:defaults,
         ...(categories.has(g.id)?{categories:categories.get(g.id)}:{}),
@@ -263,14 +264,13 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
   if(settlementResponse && request.method==='POST') {
     const [,id,action]=settlementResponse;
     if(action==='approve' || action==='decline') {
-      const response=await respondToSettlement(env.DB,id,action,userID,new URL(request.url).searchParams.get('group'));
-      const row=await env.DB.prepare('SELECT group_id,payer_id,payload FROM settlement_requests WHERE id=?').bind(id).first<{group_id:string;payer_id:string;payload:string}>();
+      const {status,changed:row}=await respondToSettlement(env.DB,id,action,userID,new URL(request.url).searchParams.get('group'));
       if(row) {
         const e=JSON.parse(row.payload);
         await notifyActivity(env,{groupID:row.group_id,kind:'payments',refID:id+':'+action,actorUserID:userID,
           recipients:[{memberID:row.payer_id,variant:action==='approve'?'confirmed':'declined'}],amount:e.amount,currency:e.currency});
       }
-      return response;
+      return json({ok:true,status});
     }
   }
   if((path==='/v1/entries' || path==='/v1/settlements') && request.method==='POST') {
@@ -354,7 +354,7 @@ export async function handle(request:Request,env:Env,userID:string):Promise<Resp
     if(old.combinedCount) throw new HTTPError(409,'Split this expense back into its originals first.');
     const deleted=await env.DB.prepare('SELECT entry_id FROM deleted_entries WHERE entry_id=?').bind(revise[1]).first();
     if(deleting && old.kind==='settlement' && await env.DB.prepare('SELECT 1 FROM settlement_requests WHERE id=?').bind(revise[1]).first())
-      throw new HTTPError(403,'Only the recipient can deny a reported payment.');
+      throw new HTTPError(403,'The recipient or group creator can reverse a pending payment in Settle up.');
     const disputeID=dispute?.disputeID;
     if(disputeID && deleting) throw new HTTPError(409,'Resolve this dispute before deleting the expense.');
     if(saved.author!==userID && b.photos!==undefined)

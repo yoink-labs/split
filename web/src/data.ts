@@ -68,6 +68,7 @@ export interface Group {
   simplify?: boolean;
   archived?: boolean;
   canDelete?: boolean;
+  isCreator?: boolean;
   members: Person[];
   defaultWeights?: Record<string, number>;
   tripRates?: Record<string, number>;

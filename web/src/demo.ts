@@ -672,7 +672,7 @@ export function createDemoState() {
     directory,
     invitations,
     snapshot: { userID: DEMO_USER, avatarURL: "preset:cobalt", invitationCount: invitations.length, discoverable: true, paymentMethods: [{ platform: "venmo", handle: "harris-k", preferred: true }],
-      groups: [gBA, gHome, gTokyo, airbnbGroup].map((group) => ({ ...group, canDelete: true, members: group.members.map((person) =>
+      groups: [gBA, gHome, gTokyo, airbnbGroup].map((group) => ({ ...group, canDelete: true, isCreator: true, members: group.members.map((person) =>
         person.userID === DEMO_USER ? { ...person, paymentMethods: [{ platform: "venmo", handle: "harris-k", preferred: true }] } : person
       ) })), entries: [...entries, ...airbnbEntries, ...householdHistory(gHome.id, gHome.members.map((m) => m.id))] } as Snapshot,
     comments,

@@ -35,6 +35,7 @@ export function GroupLedger({
 }) {
   const { user } = useLedger();
   const canCombine = g.members.some((member) => member.userID === user && !member.removed);
+  const [combining, setCombining] = useState(false);
   const [selectedIDs, select] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false);
   const eligible = useMemo(() => {
@@ -98,6 +99,11 @@ export function GroupLedger({
     <section className="group-ledger" aria-labelledby="group-ledger-title">
       <header className="workspace-section-head">
         <h2 id="group-ledger-title" ref={heading} tabIndex={-1}>{view === "summary" ? "Ledger" : "Transactions"}</h2>
+        {view === "transactions" && canCombine && (eligible.size > 1 || combining) &&
+          <button type="button" className="btn btn-sm" aria-pressed={combining}
+            onClick={() => { select([]); setCombining(!combining); }}>
+            {combining ? "Cancel selection" : "Combine expenses"}
+          </button>}
       </header>
 
       {view === "summary" ? (
@@ -116,8 +122,8 @@ export function GroupLedger({
                 <div className="ledger-scopes" role="group" aria-label="Filter by your involvement">
                   <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes && !perspective}
                     onClick={() => { setInvolved(false); setOwes(false); if (perspective) onClearPerspective(); }}>Everyone</button>
-                  <button type="button" className="btn btn-sm" aria-pressed={involved} onClick={() => setInvolved(!involved)}>I’m involved</button>
-                  <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => setOwes(!owes)}>I owe</button>
+                  <button type="button" className="btn btn-sm" aria-pressed={involved} onClick={() => { setInvolved(!involved); setOwes(false); }}>I’m involved</button>
+                  <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => { setOwes(!owes); setInvolved(false); }}>I owe</button>
                 </div>
               )}
             </div>
@@ -168,7 +174,7 @@ export function GroupLedger({
               </p>
               <button type="button" className="btn btn-xs btn-ghost" onClick={clearFilters}>Clear filters</button>
             </div>}
-            {owes && <p className="muted ledger-note">Shows expenses where your share exceeds what you paid, excluding expenses marked handled. Settle Up shows what you owe after payments.</p>}
+            {owes && <p className="muted ledger-note">These entries reduce your balance. See Settle up for what you owe after payments.</p>}
             {status === "pending" && <p className="muted ledger-note">Pending amounts may change after confirmation or a refund.</p>}
           </section>
 
@@ -178,7 +184,7 @@ export function GroupLedger({
             g={g} entries={rows} all={entries} label={label || "Transactions table"}
             header={label && <h3>{label}</h3>} pageSize={label ? 5 : undefined}
             perspective={perspective ? { member: perspective, isMe: focusIsMe } : undefined}
-            selectRow={canCombine ? entry => {
+            selectRow={canCombine && combining ? entry => {
               const checked = selectedIDs.includes(entry.id);
               const disabled = !eligible.has(entry.id) || (!!chosen.length && chosen[0].currency !== entry.currency) || (!checked && chosen.length >= 50);
               return <label className="txn-check" title={disabled ? "Choose eligible expenses in one currency" : "Select to combine"}>
@@ -199,9 +205,9 @@ export function GroupLedger({
                       ? (focusIsMe ? "Refund you received for others" : "Refund received for others")
                       : (focusIsMe ? "Credit you’re giving" : "Credit given")}
                   </small>}
-                  {entry.pending && <small className="muted">Pending</small>}
                 </strong>
-              ) : <span className="muted">{entry.handled ? handledTitle(entry) : !mine.involved ? "—" : entry.kind === "settlement" ? "Payment" : "Even"}</span>;
+              ) : <span className="muted">{!mine.involved ? "Not involved" : entry.handled ? handledTitle(entry)
+                : entry.kind === "settlement" ? (entry.paidBy === focusID ? "Sent" : "Received") : "Even"}</span>;
             } } : undefined}
           />)}
         </>

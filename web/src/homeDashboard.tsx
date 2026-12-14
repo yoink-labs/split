@@ -41,6 +41,8 @@ export function HomeOverview() {
     && (!direction || (row.entry.kind !== "settlement" && (direction === "owed" ? row.direction > 0 : row.direction < 0)))
     && (!bucket || (row.entry.kind !== "settlement" && bucketKey(row.entry.createdAt.slice(0, 10), grain) === bucket)));
   const currencies = [...ledger.totals.keys()].sort();
+  const nameCounts = new Map<string, number>();
+  for (const { name } of ledger.people.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
   if (!currencies.length) currencies.push(home.home);
 
   function revealTransaction() {
@@ -65,10 +67,7 @@ export function HomeOverview() {
         action={{ label: "Create a group", to: "/new" }} /> : <>
         <NetPosition rows={currencies.map((currency) => {
           const { owe, owed } = ledger.totals.get(currency) ?? { owe: 0, owed: 0 };
-          return {
-            currency, net: money(owed - owe, currency), owe: money(owe, currency), owed: money(owed, currency),
-            tone: owed < owe ? "neg" : owed > owe ? "pos" : undefined,
-          };
+          return { currency, owe, owed };
         })} />
         <PendingPayments />
         <PersonalSpendSection rows={spendRows} groups={groups} home={home} basis={spendBasis} onBasisChange={setSpendBasis}
@@ -106,7 +105,11 @@ export function HomeOverview() {
                       <span className={amount < 0 ? "neg num" : amount > 0 ? "pos num" : "muted"}>
                         {amount === 0 ? `Net zero in ${currency}` : `${money(Math.abs(amount), currency)}`}
                       </span>
-                    </div>)}</div>
+                    </div>)}
+                      {(nameCounts.get(balance.name) ?? 0) > 1 && <small className="muted">
+                        {[...new Set(balance.lines.map(line => line.group.name))].join(", ")}
+                      </small>}
+                    </div>
                     <span aria-hidden="true" className="personal-chevron">›</span>
                   </summary>
                   {balance.lines.map(({ group, person, currency, amount }) =>
@@ -243,12 +246,12 @@ function PersonalSpendSection({ rows, groups, home, basis, onBasisChange, onOpen
   }
 
   return <div className="personal-spend-section">
-    <section className="card personal-spend-card" aria-labelledby="personal-spend-groups">
+    {spending.groups.length > 0 && <section className="card personal-panel personal-group-picker" aria-labelledby="personal-spend-groups">
       <h2 id="personal-spend-groups">Groups</h2>
       <p className="muted">{basisLabel} {window === "month" ? "this month" : "in the last 30 days"}</p>
-      {spending.groups.length ? <ul className="personal-spend-groups">
+      <ul className="personal-spend-groups">
         {spending.groups.map(group => <li key={group.id}>
-          <button type="button" aria-pressed={open?.id === group.id} onClick={() => openGroup(group.id)}>
+          <button type="button" aria-pressed={open?.id === group.id} onClick={() => open?.id === group.id ? reset() : openGroup(group.id)}>
             <span className="personal-spend-name"><i style={{ background: group.color }} aria-hidden="true" />{group.name}</span>
             <span className="personal-spend-group-amount num">
               <strong>{spendAmount(group, home)}</strong>
@@ -256,8 +259,8 @@ function PersonalSpendSection({ rows, groups, home, basis, onBasisChange, onOpen
             </span>
           </button>
         </li>)}
-      </ul> : <p className="personal-empty muted">No groups with spending in this window.</p>}
-    </section>
+      </ul>
+    </section>}
 
     <section className="card personal-spend-card" aria-labelledby="personal-spend-breakdown">
       <header className="personal-spend-header">
@@ -285,10 +288,10 @@ function PersonalSpendSection({ rows, groups, home, basis, onBasisChange, onOpen
       </header>
       {legend.length ? <SpendingChart rows={legend} centerLabel={selected?.name ?? open?.name ?? (basis === "paid" ? "Paid" : "Spent")}
         total={total} format={row => spendAmount(row, home)} active={selected?.id} onSelect={open && selected ? undefined : select} />
-        : <p className="personal-empty muted">No spending recorded in this window yet.</p>}
+        : <p className="personal-empty muted">{window === "month" ? "No spending this month." : "No spending in the last 30 days."}</p>}
     </section>
 
-    <SpendingList id="personal-spend-list" label={label} count={tableRows.length} period={windowLabel}
+    {spending.groups.length > 0 && <SpendingList id="personal-spend-list" label={label} count={tableRows.length} period={windowLabel}
       sort={sort} onSort={next => { setSort(next); setPage(0); }} page={currentPage} onPage={setPage}
       scrollKey={`${window}/${mode}/${basis}/${groupID}/${categoryID}/${sort}/${currentPage}`}
       empty="No spending in this window."
@@ -327,6 +330,6 @@ function PersonalSpendSection({ rows, groups, home, basis, onBasisChange, onOpen
           </a>
         </li>;
       })}
-    </SpendingList>
+    </SpendingList>}
   </div>;
 }

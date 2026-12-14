@@ -52,6 +52,11 @@
 .ledger-rows tr:last-child td { border-bottom: 0; }
 .ledger-row-date { width: 7.35rem; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ledger-row-source { width: 18%; }
+.ledger-with-people .ledger-row-source { width: 24%; }
+.ledger-people { display: grid; color: var(--ink-2); overflow-wrap: anywhere; }
+.ledger-people > span + span { color: var(--muted); font-size: 12px; }
+.ledger-with-people .ledger-row-open { white-space: normal; overflow-wrap: anywhere; }
+.ledger-with-people .ledger-row-extra { overflow-wrap: anywhere; }
 .ledger-row-category { width: 15%; }
 .ledger-row-type { width: 5.5rem; }
 .ledger-type-text { color: var(--muted); }
@@ -126,8 +131,17 @@
 .ledger-row-metadata .ledger-refund-of, .ledger-row-metadata .ledger-pending-note { overflow-wrap: anywhere; max-width: 100%; }
 .ledger-row-metadata .tag { max-width: 100%; white-space: normal; }
 .ledger-mobile { display: none; }
+@container transaction-ledger (min-width: 990px) {
+  .ledger-row-metadata:has(> .ledger-mobile-category:only-child) { display: none; }
+}
 .ledger-rows-empty { color: var(--muted); padding: 14px 12px; }
 
+@container transaction-ledger (720px < width < 990px) {
+  .ledger-with-people .ledger-row-category, .ledger-with-people .ledger-category-cell { display: none; }
+  .ledger-with-people .ledger-mobile-category { display: inline; }
+  .ledger-with-people .ledger-row-amount { width: 7.25rem; }
+  .ledger-with-people .ledger-row-date { width: 7rem; }
+}
 @container transaction-ledger (max-width: 720px) {
   .ledger-sort-menu { display: block; }
   .ledger-sort-menu select { max-width: 100%; width: 9.4rem; }
@@ -135,6 +149,8 @@
   .ledger-rows .ledger-mobile { display: block; }
   .ledger-rows .ledger-mobile-meta { display: flex; margin-top: 1px; color: var(--muted); }
   .ledger-mobile-category { max-width: 60%; flex-shrink: 0; }
+  .ledger-with-people .ledger-mobile-category { max-width: 100%; }
+  .ledger-people { font-size: 12px; }
   .ledger-rows .ledger-mobile-extra { margin-top: 1px; font-size: 12px; }
   .ledger-mobile-extra small { font-size: 11px; }
   .ledger-rows :is(th, td) { padding: 8px 7px; }
@@ -182,6 +198,7 @@ html:has(.ledger-sheet[open]) { overflow: hidden; }
 .ledger-sheet-heading p { margin: 3px 0 0; font-size: 13px; }
 .ledger-sheet-close { min-width: 36px; min-height: 36px; font-size: 20px; line-height: 1; }
 .ledger-group-sections { display: contents; }
+.ledger-group-sections > * { flex-shrink: 0; }
 .ledger-sheet-body { overscroll-behavior: contain; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
 .ledger-detail-amount .ledger-value { font-size: 26px; }
 .ledger-detail-amount p { margin: 0; }

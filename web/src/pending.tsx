@@ -91,14 +91,13 @@ export function PendingSummary({ g, pending, withPending, confirmedOnly, currenc
   const changed = g.members.filter((m) => (withPending[m.id] ?? 0) !== (confirmedOnly[m.id] ?? 0));
   const signed = (amount: number) => (amount > 0 ? "+" : amount < 0 ? "−" : "") + money(Math.abs(amount), currency);
   return (
-    <div className="card pending-summary" role="note">
-      <div className="card-head">
-        <h3><span className="tag tag-pending">Pending</span> {pending.length} {pending.length === 1 ? "entry" : "entries"} · {currency}</h3>
-      </div>
+    <details className="card pending-summary">
+      <summary>
+        <span className="tag tag-pending">Pending</span>
+        <span>Balances in {currency} include {pending.length} pending {pending.length === 1 ? "entry" : "entries"}.</span>
+        <strong>Compare balances</strong>
+      </summary>
       <div className="card-pad">
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          Balances below include pending entries. The confirmed-only column leaves them out.
-        </p>
         <ul className="pending-list">
           {pending.map((e) => (
             <li key={e.id}>
@@ -120,6 +119,6 @@ export function PendingSummary({ g, pending, withPending, confirmedOnly, currenc
           </tbody>
         </table>
       </div>
-    </div>
+    </details>
   );
 }

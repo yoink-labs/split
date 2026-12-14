@@ -21,7 +21,7 @@ struct PendingSettlementsView: View {
         if !payments.isEmpty {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: "Awaiting receipt confirmation", subtitle: "Already counted. Denying reverses it.")
+                    SectionHeader(title: "Payments awaiting approval", subtitle: "Already included in balances. The recipient or group creator can approve or reverse each payment.")
                     ForEach(payments) { payment in
                         if let group = store.group(payment.groupID) {
                             paymentRow(payment, group: group)
@@ -31,12 +31,14 @@ struct PendingSettlementsView: View {
                     if let error { InlineError(text: error) }
                 }
             }
-            .alert("Deny receipt and reverse this payment?", isPresented: Binding(
+            .alert("Reverse this payment?", isPresented: Binding(
                 get: { denying != nil },
                 set: { if !$0 { denying = nil } }
             ), presenting: denying) { payment in
-                Button("Deny receipt", role: .destructive) { submit(.decline, payment) }
+                Button("Reverse payment", role: .destructive) { submit(.decline, payment) }
                 Button("Cancel", role: .cancel) {}
+            } message: { payment in
+                Text("This removes \(Money.display(payment.amount, payment.currency)) from balances. The reversal stays in group activity.")
             }
         }
         if !unsentPayments.isEmpty {
@@ -58,9 +60,12 @@ struct PendingSettlementsView: View {
     private func paymentRow(_ payment: LedgerEntry, group: ExpenseGroup) -> some View {
         let payer = group.members.first { $0.id == payment.paidBy }
         let recipient = group.members.first { $0.id == payment.splits.first?.memberID }
-        let incoming = recipient?.userID == store.currentUserID && recipient?.userID != nil && recipient?.removed != true
+        let incoming = recipient?.isUser(store.currentUserID) == true && recipient?.removed != true
+        let creator = (group.isCreator == true || store.isDemo)
+            && group.members.contains { $0.isUser(store.currentUserID) && $0.removed != true }
+        let sender = payer?.isUser(store.currentUserID) == true ? "You" : payer?.name ?? "A member"
         return VStack(alignment: .leading, spacing: 8) {
-            Text("\(payer?.name ?? "A member") paid \(incoming ? "you" : recipient?.name ?? "a member")")
+            Text("\(sender) paid \(incoming ? "you" : recipient?.name ?? "a member")")
                 .font(.subheadline.weight(.semibold))
             Text(fx.entryText(payment))
                 .font(.title3.weight(.semibold).monospacedDigit())
@@ -74,14 +79,14 @@ struct PendingSettlementsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let note = payment.notes { Text(note).font(.subheadline) }
-            if incoming {
+            if incoming || creator {
                 ActionBar {
-                    SplitActionButton(title: "Confirm received", symbol: "checkmark", prominent: true) { submit(.approve, payment) }
-                    SplitActionButton(title: "Deny receipt", symbol: "xmark") { denying = payment }
+                    SplitActionButton(title: incoming ? "Confirm received" : "Approve", symbol: "checkmark", prominent: true) { submit(.approve, payment) }
+                    SplitActionButton(title: "Reverse", symbol: "arrow.uturn.backward") { denying = payment }
                 }
                 .disabled(busy)
             } else if recipient?.userID == nil {
-                Text("Waiting for the recipient to join").font(.caption).foregroundStyle(.secondary)
+                Text("The group creator can review this payment.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

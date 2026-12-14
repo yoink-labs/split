@@ -1,5 +1,6 @@
 import { HTTPError, json, optionalDay, observeBody } from './http';
 import { InputError, validID } from './ledger';
+import { groupAliases } from './refunds';
 
 type Context = { actor: string | null; action: string; reason: string | null };
 
@@ -73,6 +74,7 @@ type HistoryRow = {
   id: number; actor: string | null; member: string | null; actorName: string | null;
   timestamp: string; type: string; entity: string; expense: string | null; action: string;
   title: string | null; reason: string | null; previous: string | null; current: string | null;
+  creator: number;
 };
 
 function fieldsOf(payload: string | null): Record<string, unknown> {
@@ -92,7 +94,11 @@ function fieldsOf(payload: string | null): Record<string, unknown> {
 }
 
 export async function readHistory(db: D1Database, group: string, user: string, query: URLSearchParams) {
-  const where = ['group_id=?'];
+  // A reversal also triggers a deletion tombstone. Show the decision once,
+  // even across page boundaries, while retaining both raw audit records.
+  const where = ['group_id=?', `NOT (type='settlement' AND action='delete' AND EXISTS (
+    SELECT 1 FROM settlement_requests s WHERE s.id=change_history.entity
+      AND s.group_id=change_history.group_id AND s.status='declined'))`];
   const args: unknown[] = [group];
   for (const key of ['expense', 'member', 'type'] as const) {
     const value = query.get(key);
@@ -143,12 +149,15 @@ export async function readHistory(db: D1Database, group: string, user: string, q
     db.prepare(active).bind(group,user),
     db.prepare(`SELECT id,actor,COALESCE(member,(SELECT id FROM members WHERE group_id=change_history.group_id AND user_id=actor)) AS member,
       COALESCE(actor_name,(SELECT name FROM members WHERE group_id=change_history.group_id AND user_id=actor)) AS actorName,
-      timestamp,type,entity,expense,action,title,reason,previous,current
+      timestamp,type,entity,expense,action,title,reason,previous,current,
+      EXISTS (SELECT 1 FROM groups g WHERE g.id=change_history.group_id AND g.creator=change_history.actor) AS creator
       FROM change_history WHERE ${where.join(' AND ')} AND EXISTS (${active}) ORDER BY id DESC LIMIT ${pageSize + 1}`)
       .bind(...args, group, user),
   ]);
   if (!seat.results.length) throw new HTTPError(403, 'You are not an active member of this group.');
-  const events = records.results.slice(0, pageSize).map(({ previous, current, ...event }) => {
+  const aliases = records.results.some(row => row.type === 'settlement') ? await groupAliases(db,group) : null;
+  const resolveSeat = (id: string) => aliases?.get(id) ?? id;
+  const events = records.results.slice(0, pageSize).map(({ previous, current, creator, ...event }) => {
     const before = fieldsOf(previous);
     const after = fieldsOf(current);
     const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])];
@@ -166,7 +175,13 @@ export async function readHistory(db: D1Database, group: string, user: string, q
     const reopenedByEdit = event.action === 'edit' && oldBill?.closed && bill && !bill.closed;
     const handledChanged = event.type === 'expense' && previous !== null && current !== null && Boolean(before.handled) !== Boolean(after.handled);
     const action = handledChanged ? 'handled' : unclaimed ? 'unclaim' : reopenedByEdit ? 'reopen' : event.action;
-    return { ...event, action, receiptChanges, currency: after.currency ?? before.currency ?? null,
+    // On approval only the status changes. Keep the route and amount visible
+    // even after the payment has been reversed and left the live ledger.
+    const payment = current ? after : before;
+    const recipient = (payment.participants as string[] | undefined)?.[0];
+    const context = event.type === 'settlement' && recipient && typeof payment.paidBy === 'string'
+      ? { payment: { from:resolveSeat(payment.paidBy), to:resolveSeat(recipient), amount:payment.amount, creator:Boolean(creator) } } : {};
+    return { ...event, ...context, action, receiptChanges, currency: after.currency ?? before.currency ?? null,
       chargedCurrency: after.chargedCurrency ?? before.chargedCurrency ?? null, changes: Object.fromEntries(fields
       .filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
       .map(key => [key, { before: before[key] ?? null, after: after[key] ?? null }])) };

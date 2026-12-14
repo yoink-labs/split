@@ -1,14 +1,13 @@
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import type { ReactNode } from "react";
 import { signedExpenseShare } from "./analytics";
-import { avatarStyleFor } from "./categories";
 import { moneyCompact, sign, type Expense, type Group, type Person } from "./data";
 import { memberEntryShareNote } from "./groupPerspective";
 import { entryIsEstimated, useHomeMoney } from "./homeMoney";
 import { handledDetail, handledTitle } from "./handledStatus";
 import { LedgerRows, type LedgerRowData } from "./ledgerRows";
 import { ledgerAmountText } from "./ledgerPresentation";
-import { openItems, transactionPayerNames, transactionTitle } from "./transactionFilters";
+import { openItems, transactionPayerNames, transactionPeople, transactionTitle } from "./transactionFilters";
 import "./analytics.css";
 
 export interface ExtraColumn {
@@ -56,7 +55,7 @@ export function TransactionTable({
     const open = openItems(entry);
     const source = transactionPayerNames(g, entry);
     const projected = project(entry);
-    const multiplier = compact ? sign(entry) : refund ? 1 : -1;
+    const multiplier = payment ? 1 : compact ? sign(entry) : refund ? 1 : -1;
     const estimated = entryIsEstimated(entry, home);
     const foreign = entry.currency !== home || estimated;
     const cents = (sourceEntry: Expense) => share && !payment
@@ -67,7 +66,7 @@ export function TransactionTable({
     const annotations = [
       shareNote && <span key="pov-share" className="ledger-pov-share">{shareNote}</span>,
       phase && phase !== "during" && <span key="phase" className="tag">{tripPhaseLabels[phase]}</span>,
-      compact && refund && <span key="refund-kind" className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>,
+      refund && <span key="refund-kind" className="tag tag-refund">{entry.refundOf ? "Refund" : "Credit"}</span>,
       original && <button key="refund" type="button" className="ledger-refund-of" onClick={() => onInspect(original.id)}>of {original.title}</button>,
       entry.pendingNote && entry.pending && <span key="pending" className="ledger-pending-note">{entry.pendingNote}</span>,
       !!entry.combinedCount && <span key="combined" className="tag">Combined</span>,
@@ -81,7 +80,7 @@ export function TransactionTable({
       entry,
       description: transactionTitle(g, entry),
       source,
-      sourceColor: source ? avatarStyleFor(source).bg : undefined,
+      people: transactionPeople(g, entry),
       type: payment ? "Payment" : refund ? (entry.refundOf ? "Refund" : "Credit") : "Expense",
       amount: {
         cents: projected ? cents(projected) : originalCents,
@@ -90,15 +89,16 @@ export function TransactionTable({
         unavailable: !projected,
       },
       original: !projected ? "Rate unavailable"
-        : foreign ? compact
+        : foreign ? compact || payment
           ? `Original ${originalCents < 0 ? "−" : ""}${moneyCompact(Math.abs(originalCents), entry.currency)}`
           : ledgerAmountText({ cents: originalCents, currency: entry.currency }) : undefined,
-      amountNote: entry.pending ? "Pending" : undefined,
+      amountNote: entry.paymentStatus === "pending" ? "Awaiting approval" : entry.paymentStatus === "approved" ? "Approved"
+        : entry.pending ? "Pending" : undefined,
       metadata: annotations.length ? annotations : undefined,
     };
   });
   return <div className={compact ? "card txn-card txn-compact" : "card txn-card"}>
-    <LedgerRows spending={compact} rows={rows} label={label} sourceLabel="Paid by" pageSize={pageSize} empty={empty}
+    <LedgerRows spending={compact} rows={rows} label={label} sourceLabel="People" pageSize={pageSize} empty={empty}
       amountLabel={amounts} mobileAmountLabel={mobileAmounts}
       selectedID={inspectedID} onInspect={onInspect} selectRow={selectRow} extra={extra} viewAll={viewAll} header={header} />
   </div>;

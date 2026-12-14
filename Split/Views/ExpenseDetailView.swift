@@ -168,17 +168,6 @@ struct EntryDetails: View {
                     }
                     if let bill = entry.bill, bill.openCount == 0 {
                         purchasesCard(bill)
-                    } else if entry.bill == nil, let item = try? Consumption.items(entry).first {
-                        Card {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Items").font(.headline)
-                                HStack {
-                                    Text(item.title)
-                                    Spacer()
-                                    Text(Money.display(item.gross, entry.currency)).monospacedDigit()
-                                }
-                            }
-                        }
                     }
                     if let notes = entry.notes, !notes.isEmpty { notesCard(notes) }
                     if entry.kind == "expense" || entry.receiptIDs?.isEmpty == false { receiptCard(entry.receiptIDs ?? []) }
@@ -297,8 +286,7 @@ struct EntryDetails: View {
             ? "\(entry.exchange?.statementAmount == nil ? "Charged" : "Originally") \(Money.display(entry.amount, entry.currency))" : nil
         return HStack(spacing: 8) {
             Text([original, dateText, liveGroup.phase(for: entry)?.title].compactMap { $0 }.joined(separator: " · "))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             countBadges
         }
@@ -380,13 +368,13 @@ struct EntryDetails: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.positive)
         } else if entry.kind == "settlement" {
-            Text("Recorded")
+            Text(entry.paymentReceiptStatus ?? "Recorded")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.evergreen)
         } else if entry.isRefund, let me {
             let (net, netText) = fx.entryNet(entry, for: me.id)
             Text(net > 0 ? "You get back \(netText)"
-                 : net < 0 ? "You owe \(netText)" : "Not involved")
+                 : net < 0 ? "You owe \(netText)" : evenPosition(me))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(net > 0 ? Palette.positive : net < 0 ? Palette.negative : Palette.muted)
                 .multilineTextAlignment(.trailing)
@@ -397,12 +385,16 @@ struct EntryDetails: View {
                  ? "You lent \(netText)"
                  : net < 0
                  ? "You owe \(netText)"
-                 : "Not involved")
+                 : evenPosition(me))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(net > 0 ? Palette.positive : net < 0 ? Palette.negative : Palette.muted)
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func evenPosition(_ member: Person) -> String {
+        MemberPerspective.involves(entry, memberID: member.id) ? "Even" : "Not involved"
     }
 
     // MARK: - Pending and refunds
@@ -632,16 +624,9 @@ struct EntryDetails: View {
                     NavigationLink(value: LedgerRoute.member(group: liveGroup.id, seat: payer.memberID)) {
                         HStack(spacing: 10) {
                             Avatar(name: personName(payer.memberID), size: 34)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName(payer.memberID))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Palette.ink)
-                                if entry.allPayers.count > 1 {
-                                    Text("paid \(fx.portionText(entry, memberID: payer.memberID, paid: true))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            Text(displayName(payer.memberID))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Palette.ink)
                             Spacer()
                             Text(fx.portionText(entry, memberID: payer.memberID, paid: true)).font(.splitAmount(15))
                             Image(systemName: "chevron.right")
@@ -663,8 +648,8 @@ struct EntryDetails: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(
-                    title: entry.isSettlement ? "Paid to" : entry.isRefund ? "Credited to" : "Split with",
-                    subtitle: entry.isSettlement || entry.isRefund ? nil : splitSubtitle
+                    title: entry.isSettlement ? "Paid to" : entry.isRefund ? "Credited to" : entry.splits.count == 1 ? "Share" : "Split with",
+                    subtitle: entry.isSettlement || entry.isRefund || (entry.splits.count == 1 && !entry.usesNights) ? nil : splitSubtitle
                 )
                 if let spread = entry.spread {
                     Text("First day \(spread.start) · End date \(spread.end) (excluded)")
@@ -689,7 +674,7 @@ struct EntryDetails: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                if entry.kind == "expense",
+                                if entry.kind == "expense", entry.allPayers.count == 1, entry.splits.count > 1,
                                    let payer = entry.allPayers.first(where: { $0.memberID == portion.memberID }) {
                                     Text("paid \(fx.portionText(entry, memberID: payer.memberID, paid: true))")
                                         .font(.caption2)

@@ -14,6 +14,7 @@ type Event = {
   timestamp: string; type: string; entity: string; expense: string | null;
   action: string; title: string | null; reason: string | null;
   currency: string | null; chargedCurrency: string | null;
+  payment?: { from: string; to: string; amount: number; creator: boolean };
   changes: Record<string, Change>;
 };
 type Page = { events: Event[]; next: number | null };
@@ -78,7 +79,7 @@ function format(field: string, side: "before" | "after", event: Event, group: Gr
   if (field === "status" && event.type === "settlement") {
     if (value === "approved" && event.action === "record") return "Settled";
     const paymentStatuses: Record<string, string> = {
-      pending: "Awaiting receipt confirmation", approved: "Confirmed", declined: "Denied", cancelled: "Canceled",
+      pending: "Awaiting approval", approved: "Approved", declined: "Reversed", cancelled: "Canceled",
     };
     return paymentStatuses[String(value)] ?? String(value);
   }
@@ -140,8 +141,8 @@ function sentence(event: Event, item: ReactNode, group: Group): {text:ReactNode;
   }
   if (event.type === "settlement") {
     if (event.action === "record") return {text:<>reported {item}</>};
-    if (event.action === "approve") return {text:<>confirmed receipt of {item}</>};
-    if (event.action === "decline") return {text:<>denied receipt of {item}</>};
+    if (event.action === "approve") return {text:<>approved {item}</>};
+    if (event.action === "decline") return {text:<>reversed {item}</>};
   }
   switch (event.action) {
     case "handled": return {text:event.changes.handled?.after ? <>marked {item} as paid outside Split</> : <>reopened {item} for settlement</>};
@@ -333,7 +334,9 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
               const category = eventCategory(event);
               const fallback = category==="payment" ? "the payment"
                 : category==="credit" ? "the refund" : category==="receipt" ? "the receipt" : category==="member" ? "a member" : "the expense";
-              const label = event.title ?? (event.type==="group" ? group.name : fallback);
+              const label = event.payment
+                ? `a payment of ${money(event.payment.amount, event.currency ?? group.currency)} from ${memberLabel(group, event.payment.from)} to ${memberLabel(group, event.payment.to)}`
+                : event.title ?? (event.type==="group" ? group.name : fallback);
               const linkedID = liveIDs?.has(event.entity) ? event.entity : event.expense;
               const href = linkedID
                 ? liveIDs?.has(linkedID) ? "/g/"+group.id+"/e/"+linkedID : activity+"&expense="+encodeURIComponent(linkedID)
@@ -347,8 +350,8 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
               const primary = hasPayerSentence ? undefined : summary.primary ?? preferredFields.find(field=>fields.includes(field));
               const change = primary ? event.changes[primary] : undefined;
               const compactField = change && (change.before!=null || change.after!=null) ? primary : undefined;
-              const detail = fields.length>0 || Boolean(event.reason);
-              const expanded = params.get("event")===String(event.id);
+              const detail = Boolean(event.reason) || fields.some(field => !event.payment || field !== "status");
+              const expanded = detail && params.get("event")===String(event.id);
               const eventID = detailID+"-event-"+event.id;
               const restorable = !expense && lifecycle && event.id===lifecycle.id && event.action==="delete" &&
                 event.actor===user && !liveIDs?.has(event.entity);
@@ -358,7 +361,7 @@ export function ChangeHistory({ group, expense, liveIDs, revision }: {
                   <span className="history-kind"><EventIcon kind={category} /></span>
                 </div>
                 <div className="history-entry-content">
-                  <p className="history-sentence"><strong>{name}</strong> {summary.text}.</p>
+                  <p className="history-sentence"><strong>{name}</strong>{event.payment?.creator && " (group creator)"} {summary.text}.</p>
                   {!expanded && (compactField || event.reason) && <div className="history-compact">
                     {compactField && <p className="history-delta"><span>{readableKey(compactField)}</span>{values(event,group,compactField)}</p>}
                     {event.reason && <p className="history-note">{event.reason}</p>}

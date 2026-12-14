@@ -105,7 +105,7 @@ struct SettleUpView: View {
                 }
                 .buttonStyle(SolidButton())
                 .disabled(saving || from.isEmpty || to.isEmpty)
-                Text("Counts right away. They can confirm or deny it.")
+                Text("Balances update immediately. The recipient or group creator can approve or reverse the payment.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)

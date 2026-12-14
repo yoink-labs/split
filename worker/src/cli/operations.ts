@@ -414,7 +414,7 @@ export async function operate(name: string, input: unknown, env: Env, user: stri
     return (snapshot.settlementRequests ?? []).filter(e => e.groupID === group.id).map(e => {
       const recipient = e.splits[0].memberID;
       const canDo: string[] = [];
-      if (seat === recipient) canDo.push('approve', 'decline');
+      if (seat && (seat === recipient || group.isCreator)) canDo.push('approve', 'decline');
       return {
         id: e.id, status: 'pending', amount: e.amount, currency: e.currency, createdAt: e.createdAt,
         reportedAt: e.reportedAt, reporter: e.reporterMemberID ? { id: e.reporterMemberID, name: nameOf(e.reporterMemberID) } : null,

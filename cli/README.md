@@ -100,7 +100,7 @@ split-finance settle up --group "$GROUP" --from "$MAYA" --to "$ALEX" --amount 7.
 split-finance activity --group "$GROUP"
 ```
 
-Replace sample IDs with the IDs in your group. Enter money as decimal major units. Responses use integer minor units, so USD 24.50 appears as `2450`. Balances stay separate by currency. Equal splits default to every member. For exact and percent splits, supply values in participant order. Use `payments record` (also spelled `settle up`) after money changes hands. The amount counts immediately once saved. The recipient can acknowledge it or decline it to reverse the payment.
+Replace sample IDs with the IDs in your group. Enter money as decimal major units. Responses use integer minor units, so USD 24.50 appears as `2450`. Balances stay separate by currency. Equal splits default to every member. For exact and percent splits, supply values in participant order. Use `payments record` (also spelled `settle up`) after money changes hands. The amount counts immediately once saved. The recipient or group creator can approve or reverse it while it is pending.
 
 ### Processing receipts, recording payments and undoing settlement
 
@@ -185,7 +185,7 @@ split-finance profile avatar --avatar preset:ocean
 
 Use `--format` to select what an export file contains. The [Ledgerly export contract](../docs/LEDGERLY_EXPORT.md) describes the accounting fields in the JSON format and includes a fictional trip example. With `--json --out`, the CLI writes the selected format to disk and prints a JSON object with the saved path.
 
-To delete a group in a terminal, `--yes` prompts you to type its name. For scripts and MCP, pass the revision from the preview as well. Reported payments count immediately. Only the linked recipient can acknowledge receipt with `approve` or reverse the payment with `decline`.
+To delete a group in a terminal, `--yes` prompts you to type its name. For scripts and MCP, pass the revision from the preview as well. Reported payments count immediately. The recipient or the active group creator can approve a pending report with `approve` or reverse it with `decline`. The first decision is final and appears in group activity.
 
 For a foreign expense, pass `--charged-amount 24.37` to `split-finance expenses add` or
 `split-finance expenses edit` to use the actual card total in the settlement currency.

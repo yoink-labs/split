@@ -166,9 +166,19 @@ struct ChangeHistoryView: View {
         let name = event.actorName ?? (event.actor == nil ? (event.action == "recurring" ? "Split" : "Unknown actor") : "Group member")
         let title = event.title ?? (event.type == "group" ? group.name : event.type)
         let amountEdit = expense != nil && event.action == "edit" && event.changes["amount"]?.before != nil
-        let fields = event.changes.keys.filter { !amountEdit || $0 != "amount" }.sorted()
+        let fields = event.changes.keys.filter { field in
+            if event.payment != nil { return ["status", "notes", "createdAt"].contains(field) }
+            return !amountEdit || field != "amount"
+        }.sorted()
         return VStack(alignment: .leading, spacing: 5) {
-            if amountEdit, let change = event.changes["amount"] {
+            if let payment = event.payment {
+                let sender = group.members.first { $0.id == payment.from }?.name ?? "Former member"
+                let recipient = group.members.first { $0.id == payment.to }?.name ?? "Former member"
+                let amount = Money.display(payment.amount, event.currency ?? group.currency)
+                let actor = payment.creator ? "\(name) (group creator)" : name
+                Text("\(actor) \(event.verb) a payment of \(amount) from \(sender) to \(recipient).")
+                    .font(.subheadline.weight(.semibold))
+            } else if amountEdit, let change = event.changes["amount"] {
                 let old = display(change.before, field: "amount", event: event, after: false)
                 let new = display(change.after, field: "amount", event: event, after: true)
                 Text("\(name) changed the amount from \(old) to \(new).").font(.subheadline.weight(.semibold))
@@ -209,6 +219,9 @@ struct ChangeHistoryView: View {
             ?? (field == "chargedAmount" ? event.chargedCurrency : event.currency) ?? group.currency
         func name(_ id: String) -> String { group.members.first { $0.id == id }?.name ?? id }
         switch (field, value) {
+        case ("status", .text("pending")) where event.type == "settlement": return "Awaiting approval"
+        case ("status", .text("approved")) where event.type == "settlement": return "Approved"
+        case ("status", .text("declined")) where event.type == "settlement": return "Reversed"
         case ("amount", .integer(let cents)), ("chargedAmount", .integer(let cents)): return Money.text(cents, code)
         case ("paidBy", .text(let id)), ("canonicalMember", .text(let id)): return name(id)
         case ("kind", .text("trip")): return "Trip"

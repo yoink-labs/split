@@ -21,8 +21,25 @@ export function transactionPayerNames(g: Group, entry: Expense) {
   return entryPayers(entry).map((part) => memberName(g, part.memberID)).join(", ");
 }
 
+export function transactionPeople(g: Group, entry: Expense) {
+  const splits = entry.splits.filter(part => part.amount > 0);
+  const names = splits.map(part => memberName(g, part.memberID));
+  const all = names.length > 2 && g.members.filter(member => !member.removed).length === names.length &&
+    splits.every(part => g.members.some(member => member.id === part.memberID && !member.removed));
+  const short = all ? `all ${names.length} members` : names.length > 3
+    ? `${names[0]} + ${names.length - 1} others` : names.join(names.length === 2 ? " and " : ", ");
+  const label = entry.kind === "settlement" ? "To" : entry.kind === "refund" ? "Credited to" : "For";
+  const payers = entryPayers(entry).map(part => memberName(g, part.memberID));
+  const solo = entry.kind === "expense" && splits.length === 1 && payers.length === 1 && splits[0].memberID === entry.paidBy;
+  return {
+    payer: `${payers.join(payers.length === 2 ? " and " : ", ")} ${entry.kind === "refund" ? "received" : "paid"}`,
+    summary: solo ? "Not split" : `${label} ${short}`,
+    detail: `${label} ${names.join(", ")}`,
+  };
+}
+
 export function transactionPosition(entry: Expense, id?: string) {
-  const involved = !!id && ([...entryPayers(entry), ...entry.splits].some(part=>part.memberID===id) ||
+  const involved = !!id && ([...entryPayers(entry), ...entry.splits].some(part=>part.memberID===id && part.amount > 0) ||
     handledLines(entry).some(line=>line.debtor===id || line.creditor===id));
   if (!involved || !id || entry.kind === "settlement") return { involved, net: 0, currency: entry.currency };
   const { amount, currency }=balanceLine(entry,id);
@@ -58,7 +75,7 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
     if (phase && expenseTripPhase(g, entry) !== phase) return false;
     if (category && transactionCategory(entry) !== category) return false;
     if (payer && !entryPayers(entry).some((part) => part.memberID === payer)) return false;
-    if (person && !entry.splits.some((part) => part.memberID === person)) return false;
+    if (person && !entry.splits.some((part) => part.memberID === person && part.amount > 0)) return false;
     if (perspectiveID && ![...entryPayers(entry), ...entry.splits].some(
       (part) => part.memberID === perspectiveID && part.amount > 0,
     )) return false;
@@ -86,6 +103,7 @@ export function filterTransactions(g: Group, entries: Expense[], filters: {
       entry.id, entry.title, transactionTitle(g, entry), entry.notes,
       entry.category, entry.kind === "settlement" ? "Settlement" : categoryMeta(entry.category).label,
       transactionPayerNames(g, entry),
+      ...entry.splits.filter(part => part.amount > 0).map(part => memberName(g, part.memberID)),
       original && `of ${original.title}`,
       entry.kind === "refund" && (entry.refundOf ? "Refund" : "Credit"),
       entry.pending && "Pending", entry.pending && entry.pendingNote,

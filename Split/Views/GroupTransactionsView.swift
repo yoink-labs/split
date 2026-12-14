@@ -134,14 +134,14 @@ struct GroupTransactionsView: View {
     }
 
     private func category(_ entry: LedgerEntry) -> String {
-        (entry.isSettlement ? "Payment" : entry.isRefund ? "Refund" : CategoryMeta.named(entry.category).name)
+        (entry.isSettlement ? entry.paymentReceiptStatus ?? "Payment" : entry.isRefund ? "Refund" : CategoryMeta.named(entry.category).name)
             + (entry.isPending ? " · Pending" : "")
     }
 
     private func payer(_ entry: LedgerEntry, names: [String: String]) -> String {
-        let payers = entry.allPayers
-        let name = names[payers.first?.memberID ?? entry.paidBy] ?? "Former member"
-        return payers.count > 1 ? "\(payers.count) people" : name
+        let payers = entry.allPayers.map { names[$0.memberID] ?? "Former member" }
+        if payers.count > 2 { return "\(payers[0]) + \(payers.count - 1) others" }
+        return payers.formatted(.list(type: .and))
     }
 
     private func amount(_ entry: LedgerEntry) -> some View {
@@ -181,7 +181,7 @@ struct GroupTransactionsView: View {
             Text(payer(entry, names: names))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(2)
                 .frame(width: payerWidth, alignment: .leading)
             amount(entry).frame(width: amountWidth, alignment: .trailing)
             chevron
@@ -193,11 +193,11 @@ struct GroupTransactionsView: View {
             EntryBadge(title: entry.title, category: entry.isSettlement ? "Payment" : entry.category, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.isSettlement ? "\(payer(entry, names: names)) → \(entry.splits.first.flatMap { names[$0.memberID] } ?? "someone")" : entry.title)
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text("\(LedgerDate.short(entry.createdAt)) · " + (entry.isSettlement ? "Payment" : entry.isRefund ? "Refund to \(payer(entry, names: names))" : "\(payer(entry, names: names)) paid"))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Text("\(LedgerDate.short(entry.createdAt)) · " + (entry.isSettlement ? category(entry) : entry.isRefund ? "Refund to \(payer(entry, names: names))" : "\(payer(entry, names: names)) paid"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 shareLabel(entry)
                 handledLabel(entry)
                 phaseLabel(entry)

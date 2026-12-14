@@ -1,4 +1,5 @@
 import { groupAliases } from '../refunds';
+import { settlementDecisionStatus } from '../settlements';
 import { resolveEntry } from '../people';
 import { HTTPError } from '../http';
 import { balances, entryBalanceDelta, expenseBalanceChanges, type handledProgress, InputError, type Entry } from '../ledger';
@@ -101,12 +102,7 @@ export async function previewGroupWrite({name,a,intent,group,entries,target,user
   if (target && name==='expenses_resolve' && a.action==='adjust')
     return {...plan,balanceChanges:expenseBalanceChanges(target,adjustedEntry(target,minor(a.amount ?? '0')))};
   if (name==='settlements_respond') {
-    const payment=await env.DB.prepare(`SELECT s.status FROM settlement_requests s
-      JOIN members m ON m.group_id=s.group_id AND m.user_id=? AND m.removed_at IS NULL
-      LEFT JOIN member_aliases alias ON alias.member_id=s.recipient_id
-      WHERE s.id=? AND s.group_id=? AND m.id=COALESCE(alias.canonical_id,s.recipient_id)`)
-      .bind(user,a.settlement,group.id).first<string>('status');
-    if (!payment) throw new HTTPError(403,'Only the payment recipient can respond.');
+    const payment=await settlementDecisionStatus(env.DB,a.settlement!,user,group.id);
     if (payment!=='pending' && payment!==(a.action==='approve' ? 'approved' : 'declined'))
       throw new HTTPError(409,'This payment report has already been resolved.');
     const change=a.action==='decline' && target && payment==='pending' ? balances([target],target.currency) : {};

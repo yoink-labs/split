@@ -6,6 +6,14 @@ struct ChangeHistoryPage: Decodable {
 }
 
 struct ChangeHistoryEvent: Decodable, Identifiable {
+    struct Payment: Decodable {
+        let from: String
+        let to: String
+        let amount: Int64
+        let creator: Bool
+    }
+
+    var payment: Payment?
     struct Change: Decodable {
         var before: HistoryValue?
         var after: HistoryValue?
@@ -35,7 +43,7 @@ struct ChangeHistoryEvent: Decodable, Identifiable {
         case "rename": "renamed"
         case "record", "recurring": "recorded"
         case "approve": "approved"
-        case "decline": "declined"
+        case "decline": type == "settlement" ? "reversed" : "declined"
         case "cancel": "canceled"
         case "combine": "combined"
         case "undo-combine": "undid the combination of"

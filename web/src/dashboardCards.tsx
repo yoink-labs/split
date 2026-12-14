@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import { moneyCompact } from "./data";
 import type { SpendSort } from "./personalSpend";
 import "./homeDashboard.css";
 
-type BalanceRow = { currency: string; net: string; owe: string; owed: string; tone?: "pos" | "neg" };
+type BalanceRow = { currency: string; owe: number; owed: number };
 type ChartSlice = { id: string; name: string; color: string; amount: number | null; converted: boolean };
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 export const SPEND_PAGE_SIZE = 20;
@@ -10,14 +11,18 @@ export const SPEND_PAGE_SIZE = 20;
 export function NetPosition({ rows, children }: { rows: BalanceRow[]; children?: ReactNode }) {
   return <section className="card personal-balance" aria-label="Net position">
     <h2>Net position</h2>
-    {rows.map(({ currency, net, owe, owed, tone }) => <div className="personal-balance-row" key={currency}>
-      <span className="personal-currency">{currency}</span>
-      <dl>
-        <div><dt>Net balance</dt><dd className={tone ? `num ${tone}` : "num"}>{net}</dd></div>
-        <div><dt>You owe</dt><dd className="num">{owe}</dd></div>
-        <div><dt>You’re owed</dt><dd className="num">{owed}</dd></div>
-      </dl>
-    </div>)}
+    {rows.map(({ currency, owe, owed }) => {
+      const net = owed - owe;
+      const tone = net < 0 ? "neg" : net > 0 ? "pos" : "";
+      return <div className="personal-balance-row" key={currency}>
+        <span className="personal-currency">{currency}</span>
+        <dl>
+          <div><dt>Net balance</dt><dd className={`num ${tone}`}>{net < 0 && "−"}{moneyCompact(Math.abs(net), currency)}</dd></div>
+          <div><dt>You owe</dt><dd className="num">{moneyCompact(owe, currency)}</dd></div>
+          <div><dt>You’re owed</dt><dd className="num">{moneyCompact(owed, currency)}</dd></div>
+        </dl>
+      </div>;
+    })}
     {children}
   </section>;
 }

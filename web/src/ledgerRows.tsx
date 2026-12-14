@@ -14,6 +14,7 @@ export interface LedgerRowData {
   description: string;
   source: string;
   sourceColor?: string;
+  people?: { payer: string; summary: string; detail: string };
   type: string;
   amount: LedgerAmount;
   original?: string;
@@ -66,6 +67,7 @@ export function LedgerRows({
   const page = Math.min(revealPage, pages - 1);
   const start = page * pageSize;
   const visible = sorted.slice(start, start + pageSize);
+  const showPeople = !!visible[0]?.people;
   const thisYear = new Date().getFullYear();
 
   useLayoutEffect(() => {
@@ -139,20 +141,25 @@ export function LedgerRows({
       </label>}
     </div>}
     {rows.length ? <div ref={frame} className="txn-frame ledger-row-frame" tabIndex={0} role="region" aria-label={label}>
-      <table className="ledger-rows">
+      <table className={showPeople ? "ledger-rows ledger-with-people" : "ledger-rows"}>
         <thead><tr>
           {selectRow && <th scope="col" className="ledger-row-select"><span className="visually-hidden">Select</span></th>}
           {sortHeader("date", "Date", "ledger-row-date")}
           {sortHeader("description", "Description")}
           {sortHeader("source", sourceLabel, "ledger-row-source ledger-desktop")}
           <th scope="col" className="ledger-row-category ledger-desktop">Category</th>
-          <th scope="col" className="ledger-row-type ledger-desktop">Type</th>
+          {!showPeople && <th scope="col" className="ledger-row-type ledger-desktop">Type</th>}
           {sortHeader("amount", amountLabel, "ledger-row-amount", mobileAmountLabel ?? (amountLabel === "Amount" ? undefined : "Amount"))}
           {extra && <th scope="col" className="ledger-row-extra ledger-desktop">{extra.header}</th>}
         </tr></thead>
         <tbody>{visible.map((row, index) => {
           const { entry, description, source, sourceColor, type, amount, amountNote, original, metadata } = row;
           const category = ledgerCategory(entry);
+          const people = row.people && <span className="ledger-people" title={row.people.payer + " · " + row.people.detail}>
+            <span>{row.people.payer}</span>
+            <span aria-hidden="true">{row.people.summary}</span>
+            <span className="visually-hidden">{row.people.detail}</span>
+          </span>;
           const dot = <span className="ledger-source-dot" aria-hidden="true" style={{ backgroundColor: sourceColor }} />;
           const selection = selectRow?.(entry);
           const supplemental = extra?.cell(entry);
@@ -180,19 +187,23 @@ export function LedgerRows({
                   event.currentTarget.focus({ preventScroll: true });
                   onInspect(entry.id);
                 }} onKeyDown={(event) => stepRow(event, index)}>{description}</button>
-              <span className="ledger-mobile ledger-mobile-meta">
-                <span className="ledger-mobile-category">{category.label}</span>
-                {source && <><span aria-hidden="true">·</span>{dot}<span className="ledger-truncate">{source}</span></>}
-              </span>
-              {metadata && <div className="ledger-row-metadata">{metadata}</div>}
+              {people ? <span className="ledger-mobile">{people}</span> :
+                <span className="ledger-mobile ledger-mobile-meta">
+                  <span className="ledger-mobile-category">{category.label}</span>
+                  {source && <><span aria-hidden="true">·</span>{dot}<span className="ledger-truncate">{source}</span></>}
+                </span>}
+              {(people || metadata) && <div className="ledger-row-metadata">
+                {people && <span className="ledger-mobile ledger-mobile-category">{category.label}</span>}
+                {metadata}
+              </div>}
             </td>
-            <td className="ledger-desktop"><span className="ledger-source" title={source}>{dot}<span className="ledger-truncate">{source}</span></span></td>
-            <td className="ledger-desktop"><span className="ledger-category-tag" title={category.label}
+            <td className="ledger-desktop">{people ?? <span className="ledger-source" title={source}>{dot}<span className="ledger-truncate">{source}</span></span>}</td>
+            <td className="ledger-desktop ledger-category-cell"><span className="ledger-category-tag" title={category.label}
               style={{ "--ledger-category": category.color } as CSSProperties}>{category.label}</span></td>
-            <td className="ledger-desktop ledger-type-text">{type}</td>
+            {!showPeople && <td className="ledger-desktop ledger-type-text">{type}</td>}
             <td className="ledger-row-amount">
-              <SignedLedgerAmount amount={amount} spending={spending} />
-              {amountNote && <small className={entry.pending ? "ledger-pending" : undefined}>{amountNote}</small>}
+              <SignedLedgerAmount amount={amount} spending={spending || (showPeople && entry.kind === "settlement")} />
+              {amountNote && <small className={entry.pending || entry.paymentStatus === "pending" ? "ledger-pending" : undefined}>{amountNote}</small>}
               {original && <small>{original}</small>}
               {supplemental && <span className="ledger-mobile ledger-mobile-extra">{supplemental}</span>}
             </td>

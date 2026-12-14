@@ -11,7 +11,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 
-const { filterTransactions, transactionTitle } = await vite.ssrLoadModule("/src/transactionFilters.ts");
+const { filterTransactions, transactionPeople, transactionPosition, transactionTitle } = await vite.ssrLoadModule("/src/transactionFilters.ts");
 const { EXPENSE_CATEGORY_NAMES } = await vite.ssrLoadModule("/src/categories.ts");
 const { shortDate } = await vite.ssrLoadModule("/src/data.ts");
 const { groupPerspectiveMembers } = await vite.ssrLoadModule("/src/groupPerspective.ts");
@@ -87,6 +87,21 @@ test("payer and participant filters represent different roles, including multi-p
   assert.deepEqual(ids({ person: "m" }), []);
   assert.deepEqual(ids({ person: "h" }), ["payment"]);
   assert.deepEqual(ids({ payer: "m", person: "a" }), ["hotel", "refund"]);
+});
+
+test("people labels, search and involvement agree on who paid and who shared the expense", () => {
+  const shared = entry("shared", { splits: [{ memberID: "a", amount: 1000 }, { memberID: "m", amount: 0 }] });
+  assert.equal(transactionPeople(group, entries[0]).payer, "Harris and Maya Lin paid");
+  assert.equal(transactionPeople(group, shared).summary, "For Arul");
+  assert.deepEqual(ids({ search: "Arul" }, [shared]), ["shared"]);
+  assert.deepEqual(ids({ search: "Maya" }, [shared]), []);
+  assert.deepEqual(ids({ person: "m" }, [shared]), []);
+  assert.equal(transactionPosition(shared, "m").involved, false);
+  assert.equal(transactionPosition(shared, "h").involved, true);
+  assert.equal(transactionPeople(group, entries[4]).summary, "To Harris");
+  const everyone = entry("everyone", { splits: group.members.map(({ id }, i) => ({ memberID: id, amount: i ? 333 : 334 })) });
+  assert.equal(transactionPeople(group, everyone).summary, "For all 3 members");
+  assert.equal(transactionPeople(group, everyone).detail, "For Harris, Maya Lin, Arul");
 });
 
 test("a group perspective matches payer or split by seat ID and leaves account filters independent", () => {

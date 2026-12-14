@@ -103,7 +103,7 @@ describe('CLI parity', () => {
     expect(await maya.run('groups_list', {})).toEqual([]);
   });
 
-  it('reports effective payments and restricts acknowledgment and reversal to the recipient', async () => {
+  it('restricts approval and reversal to the recipient and group creator', async () => {
     const alex = runner(await authorize('pay-alex')), maya = runner(await authorize('pay-maya'));
     const observer = runner(await authorize('pay-observer'));
     const { id: group, members: [me] } = await alex.run('groups_create', { name: 'Flat', self: 'Alex', placeholders: ['Maya'] });
@@ -147,6 +147,10 @@ describe('CLI parity', () => {
       amount: 100, splitMode: 'exact', splits: [{ memberID: me.id, amount: 100 }], createdAt: '2026-11-20T16:30:00-08:00',
     }), env, 'pay-alex');
     expect((await alex.run('expenses_show', { group, expense: id })).date).toBe('2026-11-20');
+    const third = await observer.run('settle_up', { group, from: me.id, to: mayaSeat, amount: '1.00' });
+    expect((await alex.run('settlements_pending', {group})).find((p: any) => p.id === third.id))
+      .toMatchObject({youAre:'payer',canDo:['approve','decline']});
+    expect(await alex.run('settlements_respond', {group,settlement:third.id,action:'approve'})).toMatchObject({status:'approved'});
   });
 
   it('plans a Splitwise import without saving, suggests only unique matches and keeps explicit mappings', async () => {

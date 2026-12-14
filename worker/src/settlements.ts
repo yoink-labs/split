@@ -32,17 +32,28 @@ export async function recordSettlement(db: D1Database, entry: Entry, user: strin
   throw new HTTPError(403,'Choose two active group members for this payment.');
 }
 
-export async function respondToSettlement(db: D1Database, id: string, action: Decision, user: string, group: string | null) {
-  const status = decisions[action];
-  const scope = `FROM settlement_requests s
+// Use the same active membership and group scope for previews, writes and retries.
+const decisionScope = `FROM settlement_requests s
+    JOIN groups g ON g.id=s.group_id
     JOIN members viewer ON viewer.group_id=s.group_id AND viewer.user_id=? AND viewer.removed_at IS NULL
     LEFT JOIN member_aliases alias ON alias.member_id=s.recipient_id
-    WHERE s.id=? AND (? IS NULL OR s.group_id=?) AND COALESCE(alias.canonical_id,s.recipient_id)=viewer.id`;
+    WHERE s.id=? AND (? IS NULL OR s.group_id=?)
+      AND (g.creator=viewer.user_id OR COALESCE(alias.canonical_id,s.recipient_id)=viewer.id)`;
+
+export async function settlementDecisionStatus(db: D1Database, id: string, user: string, group: string | null) {
+  const status = await db.prepare(`SELECT s.status ${decisionScope}`).bind(user,id,group,group).first<Status>('status');
+  if (!status) throw new HTTPError(403,'Only the recipient or group creator can approve or reverse a payment.');
+  return status;
+}
+
+export async function respondToSettlement(db: D1Database, id: string, action: Decision, user: string, group: string | null) {
+  const status = decisions[action];
   // The first decision wins. A denial tombstones the entry in this same write.
-  await db.prepare(`UPDATE settlement_requests SET status=?
-    WHERE id IN (SELECT s.id ${scope} AND s.status='pending')`).bind(status,user,id,group,group).run();
-  const result = await db.prepare(`SELECT s.status ${scope}`).bind(user,id,group,group).first<Status>('status');
-  if (!result) throw new HTTPError(403,'Only the linked payment recipient can confirm or deny receipt.');
-  if (result !== status) throw new HTTPError(409,'This payment report has already been resolved.');
-  return json({ok:true,status:result});
+  const changed = await db.prepare(`UPDATE settlement_requests SET status=?
+    WHERE id IN (SELECT s.id ${decisionScope} AND s.status='pending')
+    RETURNING group_id,payer_id,payload`).bind(status,user,id,group,group)
+    .first<{group_id:string;payer_id:string;payload:string}>();
+  if (!changed && await settlementDecisionStatus(db,id,user,group) !== status)
+    throw new HTTPError(409,'This payment report has already been resolved.');
+  return { status, changed };
 }

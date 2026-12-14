@@ -94,51 +94,47 @@ export function GroupOverview({
   }
 
   return <div className="overview-stack personal-home">
-    <NetPosition rows={currencies.map(currency => {
-      const net = myBalances[currency] ?? 0;
-      return {
-        currency, net: money(net, currency), owe: money(Math.max(0, -net), currency), owed: money(Math.max(0, net), currency),
-        tone: net < 0 ? "neg" : net > 0 ? "pos" : undefined,
-      };
-    })}>
-      {account && (pendingCount > 0 || currencies.some(currency => currency !== home.home)) && (
-        <p className="muted group-overview-balance-note">
-          {currencies.some(currency => currency !== home.home) && <>
-            Your balance in {home.home} <strong className={`num ${myNet.missing.length ? "" : myNet.amount > 0 ? "pos" : myNet.amount < 0 ? "neg" : ""}`}>
-              {home.totalText(myBalances)}</strong>
-          </>}
-          {pendingCount > 0 && <>
-            {currencies.some(currency => currency !== home.home) && " · "}
-            {pendingCount} pending · Confirmed balance <strong className="num">{home.totalText(myConfirmed, true)}</strong>
-          </>}
-        </p>
-      )}
-    </NetPosition>
-
-    <div className="personal-spend-section">
-      <section className="card personal-spend-card" aria-labelledby="overview-group-spend-title">
+    <div className="overview-top">
+      <NetPosition rows={currencies.map(currency => {
+        const net = myBalances[currency] ?? 0;
+        return { currency, owe: Math.max(0, -net), owed: Math.max(0, net) };
+      })}>
+        {account && (pendingCount > 0 || currencies.some(currency => currency !== home.home)) && (
+          <p className="muted group-overview-balance-note">
+            {currencies.some(currency => currency !== home.home) && <>
+              Your balance in {home.home} <strong className={`num ${myNet.missing.length ? "" : myNet.amount > 0 ? "pos" : myNet.amount < 0 ? "neg" : ""}`}>
+                {home.totalText(myBalances)}</strong>
+            </>}
+            {pendingCount > 0 && <>
+              {currencies.some(currency => currency !== home.home) && " · "}
+              {pendingCount} pending · Confirmed balance <strong className="num">{home.totalText(myConfirmed, true)}</strong>
+            </>}
+          </p>
+        )}
+      </NetPosition>
+      <section className="card personal-panel" aria-labelledby="overview-group-spend-title">
         <h2 id="overview-group-spend-title">Group spending</h2>
-        <p className="muted">All time · Net of refunds</p>
         <dl className="group-overview-totals">
-          <div><dt>Total group spend</dt><dd className="num">{format(groupSpend)}</dd></div>
+          <div><dt title="Total after refunds">Net spend</dt><dd className="num">{format(groupSpend)}</dd></div>
           {account && <>
-            <div><dt>Your account’s share</dt><dd className="num">{accountAmount(accountSpend?.share ?? 0)}</dd></div>
+            <div><dt>Your share</dt><dd className="num">{accountAmount(accountSpend?.share ?? 0)}</dd></div>
             <div><dt>You paid</dt><dd className="num">{accountAmount(accountSpend?.paid ?? 0)}</dd></div>
           </>}
         </dl>
         {groupSpend.excluded > 0 && <p className="muted">{groupSpend.excluded} without a {home.home} rate</p>}
-        <Link className="personal-group-row group-overview-receipts" to={receipts}>
-          <span>Unclaimed receipt items</span>
-          <strong className={openItems ? "num warn" : "num"}>{openItems}</strong>
-        </Link>
-        {openReceipts > 0 && <p className="muted">{openReceipts} open {openReceipts === 1 ? "receipt" : "receipts"}</p>}
+        {openReceipts > 0 && <Link className="group-overview-receipts" to={receipts}
+          aria-label={`Unclaimed receipt items (${openItems}) on ${openReceipts} open receipts`}>
+          {openItems} unclaimed {openItems === 1 ? "item" : "items"} on {openReceipts} open {openReceipts === 1 ? "receipt" : "receipts"}
+        </Link>}
       </section>
+    </div>
 
+    <div className="personal-spend-section">
       <section className="card personal-spend-card" aria-labelledby="overview-cats-title">
         <header className="personal-spend-header">
           <div>
             <h2 id="overview-cats-title">Spending by category</h2>
-            <p className="muted">{basis} · All time · Net of refunds in {home.home}</p>
+            <p className="muted">{perspective ? basis + " · " : ""}All time, net of refunds in {home.home}</p>
           </div>
           <Link className="btn btn-xs btn-ghost" to={analytics}>Analytics ›</Link>
         </header>

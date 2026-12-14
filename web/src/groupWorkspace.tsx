@@ -2,10 +2,10 @@ import type { Entry, HandledAmount } from "../../worker/src/ledger";
 import { instantText, paymentStamp } from "./dates";
 import { expenseTripPhase, tripPhaseLabels } from "../../worker/src/tripPhases";
 import { Picker } from "./picker";
-import { nightRate } from "../../worker/src/ledger";
+import { EntryPeople } from "./entryPeople";
 import { DisputeControls } from "./disputes";
 import { PaymentOptions } from "./paymentMethods";
-import { entryIsEstimated, useHomeMoney } from "./homeMoney";
+import { useHomeMoney } from "./homeMoney";
 import { paymentRole, PendingPayments } from "./settlements";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -22,12 +22,9 @@ import {
   paymentBalance,
   validatePayment,
   entryItems,
-  entryPayers,
   memberName,
-  memberPath,
   minor,
   money,
-  moneyCompact,
   settlementEntry,
   shortDate,
   tripRangeText,
@@ -41,7 +38,7 @@ import { CurrencySelect, RateField } from "./fxui";
 import { MoneyFlowGraph } from "./moneyFlowGraph";
 import { transferID } from "./moneyFlowLayout";
 import { ReceiptsHub } from "./receiptsHub";
-import { Avatar, AvatarStack, CategoryIcon } from "./ui";
+import { AvatarStack } from "./ui";
 
 import { GroupLedger } from "./groupLedger";
 import { GroupOverview } from "./groupOverview";
@@ -60,65 +57,6 @@ const tabNames: Record<Tab, string> = {
   overview: "Overview", analytics: "Analytics", ledger: "Ledger", transactions: "Transactions",
   receipts: "Receipts", settle: "Settle up", members: "Members", activity: "Activity", settings: "Settings",
 };
-
-const splitLabels = {
-  equal: "Split equally", exact: "Exact amounts", percent: "Split by percentage",
-  shares: "Split by shares", adjustment: "Adjusted shares", nights: "Split by nights",
-};
-
-function EntryPeople({ g, entry, onClose }: { g: Group; entry: Expense; onClose: () => void }) {
-  const homeMoney = useHomeMoney();
-  function person(id: string) {
-    const member = g.members.find(m => m.id === id);
-    return <Link className="entry-person" to={memberPath(g, id)} onClick={onClose}>
-      <Avatar name={member?.name ?? "?"} avatarURL={member?.avatarURL} size={26} />
-      <strong>{memberName(g, id)}</strong>
-    </Link>;
-  }
-  if (entry.kind === "settlement") return <div className="panel">
-    <div className="row"><span className="muted">From</span>{person(entry.paidBy)}</div>
-    <div className="row"><span className="muted">To</span>{person(entry.splits[0].memberID)}</div>
-  </div>;
-
-  const refund = entry.kind === "refund";
-  const nights = entry.splits.some(split => split.nights !== undefined);
-  const label = refund ? "Credit breakdown" : entry.bill ? "Split by item" : nights ? splitLabels.nights : splitLabels[entry.splitMode];
-  const projected = homeMoney.project(entry);
-  const amounts = projected ?? entry;
-  const paid = new Map(entryPayers(amounts).map(part => [part.memberID, part.amount]));
-  const shares = new Map(amounts.splits.map(part => [part.memberID, part]));
-  const members = new Set([...paid.keys(), ...shares.keys()]);
-  const format = (amount?: number) => amount === undefined ? "—" : projected
-    ? homeMoney.format(amount, entryIsEstimated(entry, homeMoney.home)) : moneyCompact(amount, entry.currency);
-
-  return <section>
-    <h4 className="drawer-section-title">{label}</h4>
-    {entry.spread && <p className="muted">First day {entry.spread.start} · End date {entry.spread.end} (excluded)</p>}
-    <div className="panel entry-breakdown">
-      <table aria-label={label}>
-        <thead><tr>
-          <th scope="col">Person</th>
-          <th scope="col">{refund ? "Received" : "Paid"}</th>
-          <th scope="col">{refund ? "Credit" : "Share"}</th>
-        </tr></thead>
-        {[...members].map(id => {
-          const share = shares.get(id);
-          return <tbody key={id}>
-            <tr>
-              <th scope="row">{person(id)}</th>
-              <td className="num">{format(paid.get(id))}</td>
-              <td className="num">{format(share?.amount)}</td>
-            </tr>
-            {share?.nights !== undefined && <tr><td colSpan={3} className="muted entry-stay">
-              {share.stay && `${share.stay.start} to ${share.stay.end} · `}
-              {share.nights} × {moneyCompact(nightRate(entry), entry.currency)}/night
-            </td></tr>}
-          </tbody>;
-        })}
-      </table>
-    </div>
-  </section>;
-}
 
 function ExpenseDrawer({
   g,
@@ -804,6 +742,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
 
   const range = g.kind === "trip" ? tripRangeText(g.startDate, g.endDate) : "";
   const activeMembers = g.members.filter((m) => !m.removed);
+  const canReport = me && !me.removed && activeMembers.length >= 2;
 
   return (
     <>
@@ -945,7 +884,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
             <h2>Settle up</h2>
             <div className="head-actions">
               <Link className="btn btn-sm btn-ghost" to={`/g/${g.id}?${tabParams("activity", {type:"settlement"})}`}>Payment history</Link>
-              {me && !me.removed && g.members.filter((m) => !m.removed).length >= 2 && (
+              {canReport && (
                 <button type="button" className="btn btn-sm btn-primary" aria-expanded={settlingKey === "report"}
                   onClick={() => setSettlingKey(settlingKey === "report" ? null : "report")}>
                   {settlingKey === "report" ? "Close payment form" : "Report a payment"}
@@ -953,7 +892,7 @@ function Workspace({ g, expenseID }: { g: Group; expenseID?: string }) {
               )}
             </div>
           </header>
-          {settlingKey === "report" && me && !me.removed && <section className="card card-pad">
+          {settlingKey === "report" && canReport && <section className="card card-pad">
             <SettlePaymentForm g={g} currency={g.currency} converted={converted} onDone={() => setSettlingKey(null)} />
           </section>}
           <PendingPayments group={g} />

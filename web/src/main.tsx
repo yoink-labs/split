@@ -29,7 +29,7 @@ import {
   type Snapshot,
   type PaymentMethod,
 } from "./data";
-import { createDemoState, DEMO_USER } from "./demo";
+import { createDemoState, DEMO_USER, demoPaymentEvents, type DemoPaymentEvent } from "./demo";
 import { paymentRole } from "./settlements";
 import { ConverterScreen } from "./fxui";
 import { canCombineExpense, combinationSuggestions, combinedEntry, type CombinationEvent } from "../../worker/src/combinationMath";
@@ -116,7 +116,7 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
   const latestImportData = useRef(data);
   useEffect(() => { latestImportData.current = data; }, [data]);
   const combinationsRef = useRef(new Map<string, { originals: Expense[]; groupID: string; events: CombinationEvent[] }>());
-  const paymentHistory = useRef<{entry: Expense; action: string; timestamp: string}[]>([]);
+  const paymentHistory = useRef<DemoPaymentEvent[]>([]);
   const handledAmountsRef = useRef(new Map<string, (HandledAmount & {id:string;decision:string|null})[]>());
   const commentsRef = useRef<Record<string, ExpenseComment[]>>(initial.comments);
   const claimEmails = useRef<Record<string, Record<string, string>>>({});
@@ -172,7 +172,8 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
       if (history) {
         const [, groupID, query] = history;
         const filter = new URLSearchParams(query);
-        const actor = data.groups.find(group => group.id === groupID)?.members.find(m => m.userID === DEMO_USER);
+        const group = data.groups.find(group => group.id === groupID);
+        const actor = group?.members.find(m => m.userID === DEMO_USER);
         const sampleExpense = initial.snapshot.entries.find(entry => entry.id === "demo-airbnb-stay");
         const sample = sampleExpense && sampleExpense.groupID === groupID ? [{
           id: "demo-airbnb-added", timestamp: "2026-11-21T00:30:00.000Z", actorName: actor?.name,
@@ -192,14 +193,7 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
               changes: { sources: { before: undo ? sources : null, after: undo ? null : sources } },
             }];
           }));
-        const payments = paymentHistory.current.filter(row => row.entry.groupID === groupID).map(({entry, action, timestamp}) => ({
-          id: entry.id + action, timestamp, actorName: actor?.name, actor: DEMO_USER, member: actor?.id,
-          type: "settlement", entity: entry.id, expense: entry.id, action, currency: entry.currency,
-          payment: {from: entry.paidBy, to: entry.splits[0].memberID, amount: entry.amount,
-            creator: data.groups.find(g => g.id === groupID)?.isCreator},
-          changes: {status: {before: action === "record" ? null : "pending",
-            after: action === "record" ? "pending" : action === "approve" ? "approved" : "declined"}},
-        }));
+        const payments = group ? demoPaymentEvents(paymentHistory.current, group, actor) : [];
         const events = [...sample, ...combined, ...payments].filter(event => {
           const time = Date.parse(event.timestamp);
           const day = event.timestamp.slice(0, 10);
@@ -729,7 +723,8 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
       // Create entry
       const paymentResponse = path.match(/^\/v1\/settlements\/([\w-]+)\/(approve|decline)$/);
       if (paymentResponse) {
-        const [, id, action] = paymentResponse;
+        const id = paymentResponse[1];
+        const action = paymentResponse[2] === "approve" ? "approve" : "decline";
         const entry = data.settlementRequests?.find((payment) => payment.id === id);
         const group = data.groups.find(g => g.id === entry?.groupID);
         if (!entry || !group || !paymentRole(group, entry, DEMO_USER)) {
@@ -748,10 +743,11 @@ function DemoLedger({ onExit }: { onExit: () => void }) {
 
       if (path === "/v1/settlements" && body) {
         const entry = body as Expense;
+        const reportedAt = new Date().toISOString();
         const payment: Expense = { ...entry, editable: false, paymentStatus: "pending",
-          reportedAt: new Date().toISOString(), reporterMemberID: myMember(entry.groupID)?.id };
+          reportedAt, reporterMemberID: myMember(entry.groupID)?.id };
         if (!paymentHistory.current.some(row => row.entry.id === entry.id)) {
-          paymentHistory.current.unshift({entry, action:"record", timestamp: payment.reportedAt!});
+          paymentHistory.current.unshift({entry, action:"record", timestamp: reportedAt});
         }
         setData((prev) => prev.entries.some((item) => item.id === entry.id) ? prev : ({
           ...prev,

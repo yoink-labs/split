@@ -113,11 +113,7 @@ struct EntryDetails: View {
             let receiver = displayName(entry.paidBy)
             return entry.refundOf == nil ? "Credit from \(receiver)" : "\(receiver) received the refund"
         }
-        let names = entry.allPayers.map { displayName($0.memberID) }
-        guard let first = names.first else { return "No payer recorded" }
-        if names.count == 1 { return "\(first) paid" }
-        if names.count == 2 { return "\(first) and \(names[1]) paid" }
-        return "\(first) and \(names.count - 1) others paid"
+        return "\(entry.payerSummary(name: displayName)) paid"
     }
     private var splitSubtitle: String? {
         if entry.usesNights { return "Split by nights" }
@@ -670,7 +666,9 @@ struct EntryDetails: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 if let nights = portion.nights {
-                                    Text("\(nights) × \(Money.text(entry.nightRate, entry.currency))/night")
+                                    Text(entry.nightPrices == nil
+                                        ? "\(nights) × \(Money.text(entry.nightRate, entry.currency))/night"
+                                        : "\(nights) \(nights == 1 ? "night" : "nights")")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

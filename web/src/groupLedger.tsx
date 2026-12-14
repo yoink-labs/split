@@ -57,8 +57,9 @@ export function GroupLedger({
   const [type, setType] = useState<TransactionType>("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [involved, setInvolved] = useState(false);
-  const [owes, setOwes] = useState(false);
+  const [scope, setScope] = useState<"all" | "involved" | "owes">("all");
+  const involved = scope === "involved";
+  const owes = scope === "owes";
 
   const rows = view === "transactions"
     ? filterTransactions(g, entries, {
@@ -83,8 +84,7 @@ export function GroupLedger({
     setType("");
     setFrom("");
     setTo("");
-    setInvolved(false);
-    setOwes(false);
+    setScope("all");
     if (category || perspective) onClearFilters();
     filtersToggle.current?.focus({ preventScroll: true });
   }
@@ -121,9 +121,9 @@ export function GroupLedger({
               {memberID && (
                 <div className="ledger-scopes" role="group" aria-label="Filter by your involvement">
                   <button type="button" className="btn btn-sm" aria-pressed={!involved && !owes && !perspective}
-                    onClick={() => { setInvolved(false); setOwes(false); if (perspective) onClearPerspective(); }}>Everyone</button>
-                  <button type="button" className="btn btn-sm" aria-pressed={involved} onClick={() => { setInvolved(!involved); setOwes(false); }}>I’m involved</button>
-                  <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => { setOwes(!owes); setInvolved(false); }}>I owe</button>
+                    onClick={() => { setScope("all"); if (perspective) onClearPerspective(); }}>Everyone</button>
+                  <button type="button" className="btn btn-sm" aria-pressed={involved} onClick={() => setScope(involved ? "all" : "involved")}>I’m involved</button>
+                  <button type="button" className="btn btn-sm" aria-pressed={owes} onClick={() => setScope(owes ? "all" : "owes")}>I owe</button>
                 </div>
               )}
             </div>

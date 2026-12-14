@@ -175,6 +175,11 @@ struct LedgerEntry: Codable, Identifiable, Equatable {
         if let payers, !payers.isEmpty { return payers }
         return [Payer(memberID: paidBy, amount: amount)]
     }
+    func payerSummary(name: (String) -> String) -> String {
+        let names = allPayers.map { name($0.memberID) }
+        if names.count > 2 { return "\(names[0]) + \(names.count - 1) others" }
+        return names.formatted(.list(type: .and))
+    }
     var isSettlement: Bool { kind == "settlement" }
     var isHandled: Bool { handled == true }
     /// A refund or credit: `paidBy` received the money back and `splits` are each person's credit.

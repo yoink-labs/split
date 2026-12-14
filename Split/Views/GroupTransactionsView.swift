@@ -139,9 +139,7 @@ struct GroupTransactionsView: View {
     }
 
     private func payer(_ entry: LedgerEntry, names: [String: String]) -> String {
-        let payers = entry.allPayers.map { names[$0.memberID] ?? "Former member" }
-        if payers.count > 2 { return "\(payers[0]) + \(payers.count - 1) others" }
-        return payers.formatted(.list(type: .and))
+        entry.payerSummary { names[$0] ?? "Former member" }
     }
 
     private func amount(_ entry: LedgerEntry) -> some View {

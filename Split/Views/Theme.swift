@@ -575,10 +575,9 @@ struct EntryRow: View {
     /// One line, truncated at the end, so long names never break the row into
     /// narrow columns: "Jason Huang paid · Buenos Aires and Rio… · Nov 28".
     private var metaLine: some View {
-        let payers = entry.allPayers.map { name($0.memberID) }.formatted(.list(type: .and))
         let who = entry.isSettlement ? "\(name(entry.paidBy)) paid \(entry.splits.first.map { name($0.memberID) } ?? "someone")"
             : entry.isRefund ? (entry.refundOf == nil ? "Credit from \(name(entry.paidBy))" : "Refund to \(name(entry.paidBy))")
-            : "\(payers) paid"
+            : "\(entry.payerSummary(name: name)) paid"
         var parts = [who]
         if let paymentStatus = entry.paymentReceiptStatus { parts.append(paymentStatus) }
         if showDate { parts.append(LedgerDate.short(entry.createdAt)) }

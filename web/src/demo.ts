@@ -8,10 +8,27 @@ import {
   type Group,
   type InboxReceipt,
   type Invitation,
+  type Person,
   type Snapshot,
 } from "./data";
 
 export const DEMO_USER = "demo-user-harris";
+
+export type DemoPaymentEvent = {
+  entry: Expense;
+  action: "record" | "approve" | "decline";
+  timestamp: string;
+};
+
+export function demoPaymentEvents(history: DemoPaymentEvent[], group: Group, actor?: Person) {
+  const statuses = { record: "pending", approve: "approved", decline: "declined" };
+  return history.filter(row => row.entry.groupID === group.id).map(({ entry, action, timestamp }) => ({
+    id: entry.id + action, timestamp, actorName: actor?.name, actor: DEMO_USER, member: actor?.id,
+    type: "settlement", entity: entry.id, expense: entry.id, action, currency: entry.currency,
+    payment: { from: entry.paidBy, to: entry.splits[0].memberID, amount: entry.amount, creator: !!group.isCreator },
+    changes: { status: { before: action === "record" ? null : "pending", after: statuses[action] } },
+  }));
+}
 
 /** Generates a crisp realistic thermal receipt image as a Blob for demo mode. */
 function makeReceiptBlob(title: string, subtitle: string, lines: [string, string][], tax: string, tip: string, total: string): Blob {

@@ -115,7 +115,7 @@ On either client, tap **You** or a person in a group to see their charges. Peopl
 | --- | --- |
 | [Web app](web) | Responsive React client, system/light/dark appearance, Clerk sign-in and in-memory group data |
 | [SwiftUI app](Split) | iOS 18+, system appearance and Dynamic Type, protected per-account cache, and FIFO outbox for new groups, expenses and payments |
-| [Split Worker](worker/src/index.ts) | Authenticated ledger and membership API, invitation landing page, universal-link association and CLI/MCP routes |
+| [Split Worker](worker/src/index.ts) | Authenticated ledger and membership API ([API reference](docs/API.md)), invitation landing page, universal-link association and CLI/MCP routes |
 | [D1 migrations](worker/migrations) | Groups, stable member IDs, private contact records, identity aliases, expenses, hashed invites, revisions via conditional updates, deletion tombstones, private receipt images and device credentials |
 | Clerk | Existing Yoink Labs sign-in. The Worker verifies signed sessions with public JWKS and reads the signed-in user’s verified profile through the Clerk backend API |
 

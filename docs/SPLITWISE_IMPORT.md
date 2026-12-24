@@ -46,8 +46,9 @@ Checked against real (anonymised) exports attached to
 - On the web and iOS, imported expenses and payments settle in your Home
   currency. Split saves the original charge and a published rate from the
   transaction date or the previous available date.
-- English Splitwise categories map onto Split's (Dining out → Dining, Taxi →
-  Transport, Hotel → Travel, …); other names are kept.
+- Split maps English, German, Spanish and French Splitwise categories to its
+  own (Wasser → Utilities, Alimentos → Groceries, Cinéma → Entertainment).
+  Unknown names are kept up to 50 characters.
 
 After parsing, Split checks the source balances against the export's
 **Total balance** rows. The preview shows estimated spending, payments, and

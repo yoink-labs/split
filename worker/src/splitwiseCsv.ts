@@ -45,9 +45,57 @@ const key = (s: string) => s.trim().toLowerCase();
 // so columns are matched by position and rows by shape. These lists only add confidence.
 const PAYMENT = ['payment', 'zahlung', 'pago', 'paiement', 'pagamento', 'betaling', 'betalning', 'płatność', 'platba', 'платеж', 'ödeme'];
 const TOTAL = ['total balance', 'gesamtbilanz', 'saldo total', 'solde total', 'saldo totale', 'totaal saldo', 'saldo całkowite', 'общий баланс'];
-const CATEGORY: Record<string, string> = {'dining out': 'Dining', 'groceries': 'Groceries', 'liquor': 'Liquor', 'rent': 'Rent', 'mortgage': 'Rent', 'household supplies': 'Home', 'furniture': 'Home', 'maintenance': 'Home', 'pets': 'Home', 'services': 'Home', 'electronics': 'Home', 'home - other': 'Home', 'electricity': 'Utilities', 'heat/gas': 'Utilities', 'water': 'Utilities', 'tv/phone/internet': 'Utilities', 'trash': 'Utilities', 'cleaning': 'Utilities', 'utilities - other': 'Utilities', 'taxi': 'Transport', 'bus/train': 'Transport', 'car': 'Transport', 'gas/fuel': 'Transport', 'parking': 'Transport', 'bicycle': 'Transport', 'transportation - other': 'Transport', 'plane': 'Travel', 'hotel': 'Travel', 'movies': 'Entertainment', 'music': 'Entertainment', 'sports': 'Entertainment', 'games': 'Entertainment', 'entertainment - other': 'Entertainment', 'clothing': 'Shopping', 'gifts': 'Gifts', 'medical expenses': 'Health', 'education': 'Education', 'childcare': 'Education', 'insurance': 'Fees', 'taxes': 'Fees', 'food and drink - other': 'Dining', 'life - other': 'Other', 'other': 'Other', 'entertainment': 'Entertainment'};
-/** Splitwise's English category names mapped onto Split's; anything else keeps its own name. */
-export function splitCategory(name: string) { return CATEGORY[key(name)] ?? name.slice(0, 50); }
+// Splitwise get_categories by ID (en, de, es, fr). Keep in sync with SplitwiseImport.swift.
+const CATEGORY: Record<string, string> = {
+  'dining out': 'Dining', 'restaurant': 'Dining', 'restaurantes': 'Dining', 'sorties': 'Dining',
+  'groceries': 'Groceries', 'lebensmittel': 'Groceries', 'alimentos': 'Groceries', 'courses': 'Groceries',
+  'liquor': 'Liquor', 'alkohol': 'Liquor', 'licor': 'Liquor', 'alcool': 'Liquor',
+  'rent': 'Rent', 'miete': 'Rent', 'alquiler': 'Rent', 'location': 'Rent',
+  'mortgage': 'Rent', 'zinsen': 'Rent', 'hipoteca': 'Rent', 'prêt immobilier': 'Rent',
+  'household supplies': 'Home', 'haushaltsgegenstände': 'Home', 'suministros del hogar': 'Home', 'articles ménagers': 'Home',
+  'furniture': 'Home', 'möbel': 'Home', 'muebles': 'Home', 'meubles': 'Home',
+  'maintenance': 'Home', 'instandhaltung': 'Home', 'mantenimiento': 'Home', 'entretien': 'Home',
+  'pets': 'Home', 'haustiere': 'Home', 'mascotas': 'Home', 'animaux': 'Home',
+  'services': 'Home', 'dienstleistungen': 'Home', 'servicios': 'Home',
+  'electronics': 'Home', 'elektronik': 'Home', 'electrónica': 'Home', 'électronique': 'Home',
+  'home - other': 'Home', 'zuhause - sonstiges': 'Home', 'casa - otro': 'Home', 'maison - autre': 'Home',
+  'electricity': 'Utilities', 'elektrizität': 'Utilities', 'electricidad': 'Utilities', 'électricité': 'Utilities',
+  'heat/gas': 'Utilities', 'heizung/gas': 'Utilities', 'calefacción': 'Utilities', 'chauffage/gaz': 'Utilities',
+  'water': 'Utilities', 'wasser': 'Utilities', 'agua': 'Utilities', 'eau': 'Utilities',
+  'tv/phone/internet': 'Utilities', 'fernsehen/telefon/internet': 'Utilities', 'tv/teléfono/internet': 'Utilities', 'tv/téléphone/internet': 'Utilities',
+  'trash': 'Utilities', 'müll': 'Utilities', 'basura': 'Utilities', 'poubelles': 'Utilities',
+  'cleaning': 'Utilities', 'reinigung': 'Utilities', 'limpieza': 'Utilities', 'nettoyage': 'Utilities',
+  'utilities - other': 'Utilities', 'nebenkosten - sonstiges': 'Utilities', 'utilidades - otro': 'Utilities', 'services publics - autre': 'Utilities',
+  'taxi': 'Transport',
+  'bus/train': 'Transport', 'bus/zug': 'Transport', 'autobús/tren': 'Transport',
+  'car': 'Transport', 'auto': 'Transport', 'coche': 'Transport', 'voiture': 'Transport',
+  'gas/fuel': 'Transport', 'treibstoff': 'Transport', 'gasolina': 'Transport', 'essence': 'Transport',
+  'parking': 'Transport', 'parken': 'Transport', 'estacionamiento': 'Transport',
+  'bicycle': 'Transport', 'fahrrad': 'Transport', 'bicicleta': 'Transport', 'vélo': 'Transport',
+  'transportation - other': 'Transport', 'verkehrsmittel - sonstiges': 'Transport', 'transporte - otro': 'Transport', 'transport - autre': 'Transport',
+  'plane': 'Travel', 'flugzeug': 'Travel', 'avión': 'Travel', 'avion': 'Travel',
+  'hotel': 'Travel', 'hôtel': 'Travel',
+  'movies': 'Entertainment', 'kino': 'Entertainment', 'películas': 'Entertainment', 'cinéma': 'Entertainment',
+  'music': 'Entertainment', 'musik': 'Entertainment', 'música': 'Entertainment', 'musique': 'Entertainment',
+  'sports': 'Entertainment', 'sport': 'Entertainment', 'deportes': 'Entertainment',
+  'games': 'Entertainment', 'spiele': 'Entertainment', 'juegos': 'Entertainment', 'jeux': 'Entertainment',
+  'entertainment - other': 'Entertainment', 'unterhaltung - sonstiges': 'Entertainment', 'entretenimiento - otro': 'Entertainment', 'loisirs - autre': 'Entertainment',
+  'clothing': 'Shopping', 'kleidung': 'Shopping', 'ropa': 'Shopping', 'vêtements': 'Shopping',
+  'gifts': 'Gifts', 'geschenke': 'Gifts', 'regalos': 'Gifts', 'cadeaux': 'Gifts',
+  'medical expenses': 'Health', 'medikamente': 'Health', 'gastos médicos': 'Health', 'dépenses médicales': 'Health',
+  'education': 'Education', 'bildung': 'Education', 'formación': 'Education', 'scolarité': 'Education',
+  'childcare': 'Education', 'kinderbetreuung': 'Education', 'guardería': 'Education', 'enfants': 'Education',
+  'insurance': 'Fees', 'versicherung': 'Fees', 'seguro': 'Fees', 'assurance': 'Fees',
+  'taxes': 'Fees', 'steuern': 'Fees', 'impuestos': 'Fees', 'impôts/taxes': 'Fees',
+  'food and drink - other': 'Dining', 'essen und trinken - sonstiges': 'Dining', 'comidas y bebidas - otro': 'Dining', 'nourriture et boissons - autre': 'Dining',
+  'life - other': 'Other', 'leben - sonstiges': 'Other', 'vida - otro': 'Other', 'vie - autre': 'Other',
+  'other': 'Other', 'sonstiges': 'Other', 'otro': 'Other', 'autre': 'Other',
+  'entertainment': 'Entertainment', 'unterhaltung': 'Entertainment', 'entretenimiento': 'Entertainment', 'loisirs': 'Entertainment',
+};
+export function splitCategory(name: string) {
+  const label = key(name);
+  return Object.hasOwn(CATEGORY, label) ? CATEGORY[label] : name.slice(0, 50);
+}
 /** The header is the first row with 6+ cells whose first cell isn't a date and fourth isn't an amount. */
 function isHeader(row: string[]) {
   return row.length >= 6 && row.slice(0, 5).every(c => c.trim()) && !isoDay(row[0]) && minor(row[3]) === null;

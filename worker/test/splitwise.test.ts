@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { handle } from '../src/index';
 import { balances, type Entry } from '../src/ledger';
 import { saveProfile } from '../src/people';
-import { csvTable, detectSplitwise, groupNameFromFile, importGroupID, importedBalances, isoDay, mainCurrency, minor, parseSplitwise, reconcile, settledImportRow } from '../src/splitwiseCsv';
+import { csvTable, detectSplitwise, groupNameFromFile, importGroupID, importedBalances, isoDay, mainCurrency, minor, parseSplitwise, reconcile, settledImportRow, splitCategory } from '../src/splitwiseCsv';
 import trip from '../../fixtures/splitwise/buenos-aires-trip_2026-11-18_export.csv?raw';
 import piso from '../../fixtures/splitwise/piso-compartido_2026-11-18_export.csv?raw';
 import wg from '../../fixtures/splitwise/wg-kasse_2026-11-18_export.csv?raw';
@@ -59,6 +59,15 @@ describe('Splitwise CSV', () => {
     expect(mainCurrency(g)).toBe('ARS');
   });
 
+  it('maps translated categories and keeps up to 50 characters of custom names', () => {
+    expect(splitCategory('Alimentos')).toBe('Groceries');
+    expect(splitCategory('Services publics - Autre')).toBe('Utilities');
+    expect(splitCategory('Cinéma')).toBe('Entertainment');
+    expect(splitCategory('constructor')).toBe('constructor');
+    const custom = 'Club XYZ'.repeat(7);
+    expect(splitCategory(custom)).toBe(custom.slice(0, 50));
+  });
+
   it('handles non-ASCII names, CRLF, translated labels, friend preambles and spreadsheet re-saves', async () => {
     const p = await parseSplitwise(piso, 'piso-compartido_2026-11-18_export.csv');
     expect(p.members).toEqual(['José Núñez', 'Zoë Brontë', 'Ana-María', 'Søren']);
@@ -66,7 +75,7 @@ describe('Splitwise CSV', () => {
     expect(reconcile(p)).toEqual([]);
     const german = await parseSplitwise(wg, 'wg-kasse_2026-11-18_export.csv');
     expect(german.rows.map(r => r.payment)).toEqual([false, false, false, true]);
-    expect(german.rows[1].category).toBeUndefined();
+    expect(german.rows.map(r => r.category)).toEqual(['Utilities', undefined, 'Utilities', undefined]);
     expect(german.totals.EUR).toEqual({ Person1: -49, Person2: -20, Person3: 69 });
     expect(reconcile(german)).toEqual([]);
     const f = await parseSplitwise(friend, 'friend-maya_2026-11-18_export.csv');

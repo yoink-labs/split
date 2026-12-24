@@ -33,6 +33,14 @@ final class SplitwiseImportTests: XCTestCase {
         XCTAssertEqual(group.totals["ARS"]?["Maya"], 11_285_455)
     }
 
+    func testTranslatedAndCustomCategories() {
+        XCTAssertEqual(SplitwiseCSV.category("Alimentos"), "Groceries")
+        XCTAssertEqual(SplitwiseCSV.category("Services publics - Autre"), "Utilities")
+        XCTAssertEqual(SplitwiseCSV.category("Cinéma"), "Entertainment")
+        let custom = String(repeating: "Club XYZ", count: 7)
+        XCTAssertEqual(SplitwiseCSV.category(custom), String(custom.prefix(50)))
+    }
+
     func testTranslatedNonASCIIFriendAndResavedFiles() throws {
         let piso = try SplitwiseCSV.parse(try fixture("piso-compartido_2026-11-18_export.csv"), fileName: "piso-compartido_2026-11-18_export.csv")
         XCTAssertEqual(piso.members, ["José Núñez", "Zoë Brontë", "Ana-María", "Søren"])
@@ -40,7 +48,7 @@ final class SplitwiseImportTests: XCTestCase {
         XCTAssertTrue(piso.reconciled)
         let german = try SplitwiseCSV.parse(try fixture("wg-kasse_2026-11-18_export.csv"), fileName: "wg-kasse_2026-11-18_export.csv")
         XCTAssertEqual(german.rows.map(\.payment), [false, false, false, true])
-        XCTAssertNil(german.rows[1].category)
+        XCTAssertEqual(german.rows.map(\.category), ["Utilities", nil, "Utilities", nil])
         XCTAssertTrue(german.reconciled)
         let friend = try SplitwiseCSV.parse(try fixture("friend-maya_2026-11-18_export.csv"), fileName: "friend-maya_2026-11-18_export.csv")
         XCTAssertEqual(friend.members, ["Alex", "Maya"])

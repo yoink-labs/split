@@ -33,7 +33,6 @@ export type Expense = Entry & {
   paymentStatus?: "pending" | "approved" | "settled";
   reportedAt?: string;
   reporterMemberID?: string | null;
-  recurrence?: string | null;
   commentCount?: number;
   likeCount?: number;
   likedByMe?: boolean;

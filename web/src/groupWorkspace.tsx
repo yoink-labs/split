@@ -39,6 +39,7 @@ import { MoneyFlowGraph } from "./moneyFlowGraph";
 import { transferID } from "./moneyFlowLayout";
 import { ReceiptsHub } from "./receiptsHub";
 import { AvatarStack } from "./ui";
+import { canRepeat, REPEAT_CADENCES } from "./repeat";
 
 import { GroupLedger } from "./groupLedger";
 import { GroupOverview } from "./groupOverview";
@@ -89,6 +90,8 @@ function ExpenseDrawer({
   const [handledError, setHandledError] = useState("");
   const [refunding, setRefunding] = useState(false);
   const [confirmingPaid, setConfirmingPaid] = useState(false);
+  const [repeatBusy, setRepeatBusy] = useState(false);
+  const [repeatError, setRepeatError] = useState("");
   const refund = entry.kind === "refund";
   const original = refund && entry.refundOf ? entries.find((e) => e.id === entry.refundOf) : undefined;
   const linked = entry.kind === "expense" ? refundsOf(entries, entry.id) : [];
@@ -176,7 +179,16 @@ function ExpenseDrawer({
   const phase = expenseTripPhase(g, entry);
 
   async function setRecurrence(cadence: string) {
-    await save(`/v1/groups/${g.id}/repeat`, { entryID: entry.id, cadence });
+    if (repeatBusy) return;
+    setRepeatBusy(true);
+    setRepeatError("");
+    try {
+      await save(`/v1/groups/${g.id}/repeat`, { entryID: entry.id, cadence });
+    } catch (error) {
+      setRepeatError(error instanceof Error ? error.message : "Could not update the repeat schedule.");
+    } finally {
+      setRepeatBusy(false);
+    }
   }
 
   return (
@@ -374,16 +386,22 @@ function ExpenseDrawer({
           {entry.paymentStatus === "pending" && <PendingPayments group={g} paymentID={entry.id} onReverse={onClose} />}
 
           {/* Recurring schedule for ordinary fixed-currency expenses */}
-          {entry.editable && entry.kind === "expense" && !entry.bill && !entry.exchange && !entry.spread && (
+          {canRepeat(entry) && (
             <div className="card card-pad" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <div>
                 <strong style={{ fontSize: 13 }}>Repeat schedule</strong>
-                <p className="muted" style={{ fontSize: 12 }}>Great for rent, utilities & subscriptions</p>
+                <p className="muted" style={{ fontSize: 12 }}>
+                  {entry.recurrence && entry.recurrence !== "off"
+                    ? `Repeats ${entry.recurrence}`
+                    : "Great for rent, utilities & subscriptions"}
+                </p>
+                {repeatError && <p role="alert" className="error-banner">{repeatError}</p>}
               </div>
               <Picker label="Recurrence"
                 value={entry.recurrence ?? "off"}
+                disabled={repeatBusy}
                 onChange={(selected) => void setRecurrence(selected)}
-                 options={[{ value: "off", label: "Off" }, { value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }, { value: "monthly", label: "Monthly" }, { value: "yearly", label: "Yearly" }]} />
+                options={REPEAT_CADENCES} />
             </div>
           )}
 

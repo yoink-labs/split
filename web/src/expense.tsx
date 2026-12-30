@@ -24,6 +24,7 @@ import { ConverterDialog, CurrencySelect, RateField } from "./fxui";
 import { today, useRates, type Exchange } from "./fx";
 import { useHomeMoney } from "./homeMoney";
 import { minorInput } from "./receiptText";
+import { canRepeat, REPEAT_CADENCES } from "./repeat";
 
 export function ExpenseForm() {
   const { gid, eid } = useParams(),
@@ -246,6 +247,21 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
   }
 
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [repeatBusy, setRepeatBusy] = useState(false);
+  const [repeatError, setRepeatError] = useState("");
+  const repeatAllowed = existing ? canRepeat(existing) : false;
+  async function setRepeat(cadence: string) {
+    if (!existing || repeatBusy) return;
+    setRepeatBusy(true);
+    setRepeatError("");
+    try {
+      await save(`/v1/groups/${g.id}/repeat`, { entryID: existing.id, cadence });
+    } catch (error) {
+      setRepeatError(error instanceof Error ? error.message : "Could not update the repeat schedule.");
+    } finally {
+      setRepeatBusy(false);
+    }
+  }
   const [extrasOpen, setExtrasOpen] = useState(Boolean(existing?.notes || existing?.handled || existing?.pending || query.has("receipt")));
   const settlementCurrency = existing?.exchange?.target ?? (currency === existing?.currency ? existing.currency : g.currency);
   const savedExchange = currency === existing?.currency ? existing.exchange : undefined;
@@ -577,6 +593,17 @@ function Composer({ g, existing }: { g: Group; existing?: Expense }) {
                     setDate(e.target.value);
                   }} />
               </label>
+              {repeatAllowed && <div className="field">
+                <span>Repeat</span>
+                <Picker label="Repeat" value={existing?.recurrence ?? "off"} disabled={repeatBusy}
+                  onChange={(cadence) => void setRepeat(cadence)} options={REPEAT_CADENCES} />
+                <small className="muted">
+                  {existing?.recurrence && existing.recurrence !== "off"
+                    ? `Repeats ${existing.recurrence}. Doesn’t change the amount or split.`
+                    : "Doesn’t change the amount or split."}
+                </small>
+                {repeatError && <p role="alert" className="error-banner">{repeatError}</p>}
+              </div>}
               {g.kind === "trip" && (
                 <div className="field">
                   <span>Trip phase</span>

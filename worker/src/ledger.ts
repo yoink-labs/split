@@ -12,7 +12,7 @@ export interface Payer { memberID: string; amount: number }
 export type EntryKind = 'expense' | 'settlement' | 'refund';
 export type GroupCategory = { path: string; archived: boolean };
 export interface HandledAmount { debtor: string; creditor: string; currency: string; amount: number }
-export interface Entry { handledAmounts?: HandledAmount[]; handledBaseline?: HandledAmount[]; nightPrices?: Record<string,number>; phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
+export interface Entry { handledAmounts?: HandledAmount[]; handledBaseline?: HandledAmount[]; nightPrices?: Record<string,number>; phase?:TripPhase; spread?: StayDates; combinedCount?:number; handled?: boolean; pending?: boolean; pendingNote?: string; refundOf?: string; refundItems?: string[]; exchange?:Exchange; bill?:Bill; category?:string; receiptIDs?:string[]; payers?:Payer[]; notes?:string; recurrence?: string | null; id: string; groupID: string; title: string; amount: number; currency: string; paidBy: string; splits: Portion[]; kind: EntryKind; splitMode: SplitMode; createdAt: string }
 export class InputError extends Error {}
 /** Integer minor units as a two-decimal string, without floating point. */
 export function decimalAmount(minor: number) {

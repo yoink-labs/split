@@ -5,16 +5,14 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { client } from './lib/client.mjs';
-import { tools, reviewedWrites } from './lib/catalog.mjs';
+import { tools, reviewedWrites, spelling, flags, flagName, outputs } from './lib/catalog.mjs';
+import { completion } from './lib/completion.mjs';
 import { serve } from './lib/stdio.mjs';
 import { photoData, resolvePhotos } from './lib/photos.mjs';
 export { photoData };
 
 import version from './release/version.json' with { type: 'json' };
 export { version };
-const spelling = tool => tool.name.replaceAll('_',' ');
-const flags = { chargedAmount: 'charged-amount', spreadStart: 'spread-start', spreadEnd: 'spread-end', nightPrices: 'night-prices', disputeReply: 'dispute-reply' };
-const flagName = key => flags[key] ?? key;
 const positionalExpense = tool => tool.name === 'expenses_dispute';
 function usage(tool) {
   const { properties, required } = tool.inputSchema;
@@ -30,10 +28,10 @@ function usage(tool) {
   if (outputs.has(tool.name)) args.push('[--out PATH]');
   return 'split-finance ' + [spelling(tool), ...args].join(' ');
 }
-const outputs = new Set(['groups_export', 'receipts_get']);
 
 const help = ['Split by Yoink Labs', 'Usage: split-finance [--json] COMMAND [flags]', '',
   'split-finance login [--name NAME] [--no-open]', 'split-finance auth status', 'split-finance logout [--yes]', 'split-finance mcp',
+  'split-finance completion zsh|bash|fish',
   ...tools.map(usage), '', 'Use split-finance COMMAND --help for argument details. JSON arrays must be shell-quoted.',
   'SPLIT_API_URL selects a server. SPLIT_TOKEN supplies a device credential.', '',
   'Source, issues and contributing: https://github.com/yoink-labs/split'].join('\n');
@@ -282,6 +280,12 @@ export async function main(argv = process.argv.slice(2), io = terminal()) {
   const wantsHelp = argv.includes('--help') || argv.includes('-h');
   try {
     if (words[0] === '--version') return compact ? print({ version }, true) : console.log('split-finance ' + version);
+    if (words[0] === 'completion') {
+      if (wantsHelp) return console.log('Usage: split-finance completion zsh|bash|fish\n\nPrint a shell completion script for zsh, bash or fish.');
+      if (words.length !== 2 || !['zsh','bash','fish'].includes(words[1]))
+        throw new Error('Usage: split-finance completion zsh|bash|fish');
+      return console.log(completion(words[1]));
+    }
     const tool = tools.find(t => spelling(t).split(' ').every((word,i) => words[i] === word));
     if (wantsHelp || !words.length) {
       const message = tool ? [usage(tool), tool.description, ...Object.entries(tool.inputSchema.properties).map(([key, spec]) => {

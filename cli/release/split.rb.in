@@ -10,6 +10,9 @@ class Split < Formula
   def install
     libexec.install "cli"
     bin.install_symlink libexec/"cli/bin/split-finance"
+    (zsh_completion/"_split_finance").write Utils.safe_popen_read(bin/"split-finance", "completion", "zsh")
+    (bash_completion/"split-finance").write Utils.safe_popen_read(bin/"split-finance", "completion", "bash")
+    (fish_completion/"split-finance.fish").write Utils.safe_popen_read(bin/"split-finance", "completion", "fish")
   end
 
   def caveats
@@ -23,6 +26,8 @@ class Split < Formula
   test do
     assert_equal "split-finance @VERSION@", shell_output("#{bin}/split-finance --version").strip
     assert_match "Usage: split-finance", shell_output("#{bin}/split-finance --help")
+    assert_match "#compdef split-finance", (zsh_completion/"_split_finance").read
+    assert_match "'--group:", (zsh_completion/"_split_finance").read
     refute_predicate bin/"split", :exist?
     refute_predicate bin/"split", :symlink?
   end

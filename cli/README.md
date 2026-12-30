@@ -58,6 +58,8 @@ If you paid or recorded the expense, use `split-finance disputes dismiss --group
 
 `split-finance --help` lists commands. Each has `--json` and command-specific help, such as `split-finance expenses edit --help`. JSON results go to stdout. Interactive prompts go to stderr. With `--json --yes --revision VALUE`, stdout carries one JSON result and stderr stays empty, including for a stale revision (nonzero exit). Quote JSON arrays in your shell. Group, member and expense IDs come from list or create results.
 
+`split-finance completion zsh|bash|fish` prints a completion script for commands and flags. For zsh, save it as `_split_finance` in a directory in `$fpath` or source it directly; for bash run `source <(split-finance completion bash)`, and for fish run `split-finance completion fish | source`. Homebrew installs all three completions.
+
 ```sh
 split-finance groups create --name Weekend --self Alex --kind trip --currency USD --placeholders '["Maya"]'
 split-finance groups show --group "$GROUP"

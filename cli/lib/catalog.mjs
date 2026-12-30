@@ -1,5 +1,9 @@
-// The CLI help, CLI parser and both MCP transports share these tool definitions.
+// The CLI help, CLI parser, shell completions and both MCP transports share these tool definitions.
 import { currencies } from './currencies.mjs';
+export const spelling = tool => tool.name.replaceAll('_', ' ');
+export const flags = { chargedAmount: 'charged-amount', spreadStart: 'spread-start', spreadEnd: 'spread-end', nightPrices: 'night-prices', disputeReply: 'dispute-reply' };
+export const flagName = key => flags[key] ?? key;
+export const outputs = new Set(['groups_export', 'receipts_get']);
 const text = (description, maxLength = 120) => ({ type: 'string', description, minLength: 1, maxLength });
 const id = description => ({ ...text(description, 80), pattern: '^[a-zA-Z0-9_-]{8,80}$' });
 const money = { ...text('Amount in major currency units, e.g. "12.50".'), pattern: '^(0|[1-9][0-9]{0,9})([.][0-9]{1,2})?$' };
